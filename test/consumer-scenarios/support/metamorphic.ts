@@ -14,9 +14,11 @@ import { panic } from "better-result";
  *   for the flow. A comment one of whose ends a pending deletion held when a
  *   later batch inserted content is no longer compared: directly that end
  *   had moved, so the insertion lies inside the comment in one replay only.
- *   One stated difference is allowed: a body's last paragraph after a table
- *   pending deletion stays, empty, in the tracked replay
- *   (`finalAfterDeletedTable`).
+ *   Two stated differences are allowed: a body's last paragraph after a
+ *   table pending deletion stays, empty, in the tracked replay
+ *   (`finalAfterDeletedTable`); and where a batch puts blocks on both sides
+ *   of a place, the tracked replay may read as the operations applied
+ *   directly one at a time instead (`directInTurn`).
  * - `rejectAll`: the tracked replay, and a `suggested` one, with every change
  *   rejected read as the fixture with every change rejected.
  * - `acceptSuggested`: the `suggested` replay with every suggestion accepted
@@ -1183,6 +1185,8 @@ type Shadows = {
   suggestedHeldComments: Set<string>;
   /** Every batch replayed that tracked applied something of, as sent. */
   trace: TraceEntry[];
+  /** The same batches, with only what tracked applied. */
+  applied: TraceEntry[];
 };
 
 const openShadows = async (
@@ -1197,6 +1201,7 @@ const openShadows = async (
   heldComments: new Set(),
   suggestedHeldComments: new Set(),
   trace: [],
+  applied: [],
 });
 
 const contractBatch = (
@@ -1334,6 +1339,90 @@ export const withoutHeldComments = <View extends { comments: string[] }>(
   ),
 });
 
+const applyBatch = ({
+  reviewer,
+  story,
+  mode,
+  operations,
+}: ReplayTargetsOptions & { mode: Mode }): Result => {
+  const batch = contractBatch(mode, operations);
+  return story.type === "main"
+    ? reviewer.applyDocumentOperations(batch, {
+        snapshot: reviewer.snapshot(),
+        undefinedReferences: "refuse",
+      })
+    : reviewer.applyDocumentOperationsToStory({
+        snapshot: reviewer.snapshotStory(story) ?? panic("The story exists."),
+        undefinedReferences: "refuse",
+        story,
+        batch,
+      });
+};
+
+/** Which side of its anchor an operation puts a new block on, if any. */
+const insertionSide = ({
+  type,
+  position,
+}: AnyOperation): "before" | "after" | undefined => {
+  if (type === "insertBeforeBlock") return "before";
+  if (type === "insertAfterBlock") return "after";
+  if (type === "insertTable") return position === "before" ? "before" : "after";
+  return undefined;
+};
+
+/**
+ * `operations` so that applying them one at a time keeps the blocks put after
+ * one anchor in the order listed: each lands right after the anchor, before
+ * those already there.
+ */
+const inTurnOrder = (operations: readonly AnyOperation[]): AnyOperation[] => {
+  const after = new Map<string, AnyOperation[]>();
+  for (const operation of operations) {
+    if (insertionSide(operation) !== "after") continue;
+    const listed = after.get(blockIdOf(operation)) ?? [];
+    listed.push(operation);
+    after.set(blockIdOf(operation), listed);
+  }
+  return operations.map((operation) =>
+    insertionSide(operation) === "after"
+      ? (after.get(blockIdOf(operation))?.pop() ?? operation)
+      : operation,
+  );
+};
+
+/**
+ * The direct replay with every operation applied on its own, when a batch of
+ * the flow puts blocks on both sides of a place. A direct batch orders the
+ * blocks of one gap as it lists them (the family "insertions into one gap
+ * from both sides"), while a paragraph pending deletion between the sides
+ * keeps them apart: then the tracked batch gives what the operations give
+ * directly one at a time. `null` when no batch is like that, or one of its
+ * operations does not apply on its own.
+ */
+const directInTurn = async (
+  fixture: Uint8Array,
+  applied: readonly TraceEntry[],
+): Promise<Reviewer | null> => {
+  const bothSides = applied.some(({ operations }) => {
+    const sides = new Set(operations.map(insertionSide));
+    return sides.has("before") && sides.has("after");
+  });
+  if (!bothSides) return null;
+  const reviewer = await openReviewer(fixture);
+  for (const { story, operations } of applied) {
+    for (const operation of inTurnOrder(operations)) {
+      const result = applyBatch({
+        reviewer,
+        story,
+        mode: "direct",
+        operations: [operation],
+      });
+      if (!appliedIds(result).has(operation.id)) return null;
+    }
+  }
+  return reviewer;
+};
+
 /**
  * Replay one batch: tracked (and suggested) as sent, direct with only what
  * tracked applied. Whether tracked applied anything.
@@ -1376,20 +1465,7 @@ const replayInto = (
     reviewer: Reviewer,
     mode: Mode,
     selected: readonly AnyOperation[],
-  ): Result => {
-    const batch = contractBatch(mode, selected);
-    return story.type === "main"
-      ? reviewer.applyDocumentOperations(batch, {
-          snapshot: reviewer.snapshot(),
-          undefinedReferences: "refuse",
-        })
-      : reviewer.applyDocumentOperationsToStory({
-          snapshot: reviewer.snapshotStory(story) ?? panic("The story exists."),
-          undefinedReferences: "refuse",
-          story,
-          batch,
-        });
-  };
+  ): Result => applyBatch({ reviewer, story, mode, operations: selected });
   const tracked = apply(shadows.tracked, "tracked-changes", operations);
   const suggested = shadows.suggested
     ? apply(shadows.suggested, "suggested", operations)
@@ -1425,6 +1501,10 @@ const replayInto = (
   }
   if (applied.size === 0) return false;
   shadows.trace.push(entry);
+  shadows.applied.push({
+    story,
+    operations: operations.filter(({ id }) => applied.has(id)),
+  });
   if (shadows.parted === null) {
     const differing = operations.filter(
       (operation, index) =>
@@ -1660,6 +1740,7 @@ const shadowProblems = async (
   );
   const problems: string[] = [];
   const tolerated = new Set<string>();
+  let inTurn: Reviewer | null = null;
   for (const [name, story] of stories) {
     let found: string[];
     switch (check) {
@@ -1667,15 +1748,22 @@ const shadowProblems = async (
       case "acceptSuggested": {
         const other = check === "directTracked" ? shadows.tracked : accepted;
         if (!other) return { problems: [], tolerated: [] };
-        const outcome = await acceptedAgainstDirect({
-          direct: shadows.direct,
-          other,
-          held:
-            check === "directTracked"
-              ? shadows.heldComments
-              : shadows.suggestedHeldComments,
-          story,
-        });
+        const held =
+          check === "directTracked"
+            ? shadows.heldComments
+            : shadows.suggestedHeldComments;
+        const against = (direct: Reviewer) =>
+          acceptedAgainstDirect({ direct, other, held, story });
+        let outcome = await against(shadows.direct);
+        if (outcome.found.length > 0) {
+          inTurn ??= await directInTurn(fixture, shadows.applied);
+          const alone = inTurn === null ? outcome : await against(inTurn);
+          if (alone.found.length === 0)
+            outcome = {
+              found: [],
+              tolerated: [...alone.tolerated, "insertionsFromBothSides"],
+            };
+        }
         found = outcome.found;
         for (const tolerance of outcome.tolerated) tolerated.add(tolerance);
         break;

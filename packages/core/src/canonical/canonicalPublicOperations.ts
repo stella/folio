@@ -2255,9 +2255,9 @@ type ResolveBlockInsertionOptions = {
 
 /**
  * Where the gap a block put before `boundary` lands in starts as the batch
- * runs (`insertionGap`): before the blocks right before it that accepting
- * removes whole, back to the last place among them an earlier operation of
- * the batch put a paragraph, which stays.
+ * runs (`insertionGap`): before the tables right before it that accepting
+ * removes, back to the last place among them an earlier operation of the
+ * batch put a paragraph, which stays.
  */
 const gapStartAsTheBatchRuns = (
   doc: PMNode,
@@ -2291,8 +2291,8 @@ const blockInsertionPlace = (
   const table = staysInCell
     ? null
     : findOutermostTableBoundary(projection.doc, paragraph.start - 1);
-  // Put before a paragraph or a table, a block lands before the blocks right
-  // before it that accepting removes whole, at the start of its gap, as the
+  // Put before a paragraph or a table, a block lands before the tables right
+  // before it that accepting removes, at the start of its gap, as the
   // legacy engine puts it: accepted, both sides of those blocks are one
   // place, and a block put after one of them follows this one there.
   const atGapStart = (boundary: number, position: number) => {
@@ -2906,8 +2906,8 @@ const landingBeside = ({
     : findOutermostTableBoundary(projection.doc, paragraph.start - 1);
   if (table !== null) {
     if (deleted.size === 0) return undefined;
-    // Before the table, before the blocks right before it that accepting
-    // removes whole (`insertionGap`), as a block put there lands.
+    // Before the table, before the tables right before it that accepting
+    // removes (`insertionGap`), as a block put there lands.
     const $gap = projection.doc.resolve(
       side === "before"
         ? gapStartAsTheBatchRuns(projection.doc, table.before, landedEarlier)
@@ -4904,7 +4904,7 @@ const resolveTableInsertion = ({
   const outer = findOutermostTableBoundary(projection.doc, paragraph.start - 1);
   if (outer !== null) {
     if (stopsPendingJoin(outer[side])) return pendingJoinRefusal();
-    // Before a table, walk back over blocks accepting removes whole to the
+    // Before a table, walk back over tables accepting removes to the
     // start of the accepted gap, as paragraph insertions before a table do.
     if (side === "before") {
       const start = gapStartAsTheBatchRuns(
