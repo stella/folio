@@ -29,7 +29,8 @@ jobs:
     name: Enforce package quarantine
     if: github.repository != 'stella/.github' || github.event_name == 'workflow_call'
     runs-on: ${{ fromJSON(inputs.runs-on) }}
-    timeout-minutes: 10
+    # Self-hosted runners can spend part of the job budget in startup hooks.
+    timeout-minutes: ${{ contains(fromJSON(inputs.runs-on), 'self-hosted') && 30 || 10 }}
     permissions:
       contents: read
     env:
@@ -69,11 +70,13 @@ jobs:
           sparse-checkout-cone-mode: false
           persist-credentials: false
       - name: Enforce package quarantine
+        timeout-minutes: 10
         run: >-
           bun .quarantine-policy/.github/actions/quarantine-policy/check.ts
           "${{ job.workflow_sha }}"
           "${{ github.repository }}"
       - name: Enforce newly locked package ages
+        timeout-minutes: 10
         run: >-
           bun .quarantine-policy/.github/actions/quarantine-policy/check-lock-age.ts
           .quarantine-base/bun.lock
