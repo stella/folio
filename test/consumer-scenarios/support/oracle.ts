@@ -6071,7 +6071,8 @@ const liveTextBoxAnchors = (
  * deletion's strike. A mark that shows nothing, such as a spelling mark, a run
  * and a phonetic guide in one go inside the strike. Other content with words
  * of its own keeps its bytes, and so does a link or a field, whose content a
- * strike would go into.
+ * strike would go into, and a drawing with a text box, whose paragraphs have
+ * records of their own.
  */
 export const staysUnstruck = ({
   xml,
@@ -6080,8 +6081,9 @@ export const staysUnstruck = ({
   xml: string;
   text: string;
 }): boolean =>
-  !/^<w:(?:r|ruby)[\s>]/u.test(xml) &&
-  (text !== "" || /<w:(?:hyperlink|fldSimple)[\s/>]/u.test(xml));
+  /<w:p[\s>]/u.test(xml) ||
+  (!/^<w:(?:r|ruby)[\s>]/u.test(xml) &&
+    (text !== "" || /<w:(?:hyperlink|fldSimple)[\s/>]/u.test(xml)));
 
 const capturedInlineParagraphs = (
   reviewer: Reviewer,

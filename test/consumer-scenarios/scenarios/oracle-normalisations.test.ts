@@ -441,6 +441,12 @@ test("a suggested row deletion strikes runs, phonetic guides and marks, not othe
     ['<w:proofErr w:type="spellStart"/>', "", false],
     ["<w:r><w:t>words</w:t></w:r>", "words", false],
     ["<w:ruby><w:rubyBase/></w:ruby>", "base", false],
+    ["<w:drawing/>", "", false],
+    [
+      "<w:drawing><w:txbxContent><w:p><w:r><w:t>box</w:t></w:r></w:p></w:txbxContent></w:drawing>",
+      "",
+      true,
+    ],
     ['<w:customXml w:element="clause"/>', "words", true],
     ['<w:hyperlink w:anchor="a"/>', "", true],
     ['<w:fldSimple w:instr=" PAGE "/>', "", true],
