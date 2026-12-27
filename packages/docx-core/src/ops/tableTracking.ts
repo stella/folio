@@ -17,6 +17,7 @@ import {
   type ParagraphLocation,
   storyParagraphs,
 } from "./blocks";
+import { recordHoldsCaptures } from "./capturedMarkup";
 import { structurallyEqual } from "./equality";
 import { freshenIdentities } from "./identity";
 import {
@@ -200,13 +201,38 @@ const rowMoveOwners = (cells: readonly TableCell[]) => {
     : undefined;
 };
 
-const holdsCapturedInline = (items: readonly InlineNode[]): boolean =>
-  items.some(
-    (item) =>
-      item.type === "preservedInline" ||
-      item.type === "preservedXml" ||
-      holdsCapturedInline(childNodes(item) ?? []),
-  );
+type RowContentOptions = {
+  paragraph: Paragraph;
+  kind: WrapKind;
+  revision: RevisionStamp;
+};
+
+/**
+ * A cell paragraph's content recorded with its row. Where a record cannot
+ * hold the captured markup, the content stays as it is and the row alone
+ * owns its insertion or removal.
+ */
+const recordRowContent = ({
+  paragraph,
+  kind,
+  revision,
+}: RowContentOptions): ReturnType<typeof wrapTracked> => {
+  if (!recordHoldsCaptures({ nodes: paragraph.content, kind }))
+    return { kind: "unchanged" };
+  return wrapTracked({
+    items: paragraph.content,
+    from: { offset: 0, zeroWidthBefore: 0 },
+    to: {
+      offset: paragraphLength(paragraph),
+      zeroWidthBefore: Number.MAX_SAFE_INTEGER,
+    },
+    kind,
+    stamp: revision,
+    ...(kind === WRAP_KINDS.DELETION
+      ? { commentAnchors: "stand" as const }
+      : {}),
+  });
+};
 
 type TrackTableRowsOptions = {
   document: Document;
@@ -373,24 +399,9 @@ export const trackTableRows = ({
       after.push(paragraph);
       continue;
     }
-    // The row owns an opaque paragraph's removal or insertion. Leave its
-    // verbatim XML in the original container, outside new inline wrappers.
-    const wrapped =
-      carriesMove.has(paragraph) || holdsCapturedInline(paragraph.content)
-        ? { kind: "unchanged" as const }
-        : wrapTracked({
-            items: paragraph.content,
-            from: { offset: 0, zeroWidthBefore: 0 },
-            to: {
-              offset: paragraphLength(paragraph),
-              zeroWidthBefore: Number.MAX_SAFE_INTEGER,
-            },
-            kind,
-            stamp: revision,
-            ...(kind === WRAP_KINDS.DELETION
-              ? { commentAnchors: "stand" as const }
-              : {}),
-          });
+    const wrapped = carriesMove.has(paragraph)
+      ? { kind: "unchanged" as const }
+      : recordRowContent({ paragraph, kind, revision });
     if (wrapped.kind === "refused") {
       return refused({
         op,
