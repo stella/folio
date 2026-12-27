@@ -256,7 +256,6 @@ import {
   closeLostWaits,
   closeSpentCuts,
   coveredCuts,
-  type LostWaits,
   lostWaits,
   openEdges,
 } from "./spentCuts";
@@ -1347,57 +1346,6 @@ const withdrawCuts = ({
     : Result.err(others.error);
 };
 
-type CloseWaitsElsewhereOptions = {
-  before: Document;
-  edit: Applied;
-  story: OpStory;
-  /** The paragraph the edit changed, whose own joins it closed. */
-  blockId: string;
-  lost: LostWaits | undefined;
-  applyOps: ApplyOps;
-};
-
-/**
- * The edit with the joins of the other paragraphs closed too that waited on
- * a change it took: a split may have parted the changes of one join.
- */
-const closeWaitsElsewhere = ({
-  before,
-  edit,
-  story,
-  blockId,
-  lost,
-  applyOps,
-}: CloseWaitsElsewhereOptions): Applied => {
-  if (lost === undefined || edit.isErr()) return edit;
-  const ops = storyParagraphs(storyBody(edit.value.document, story)).flatMap(
-    ({ paragraph }): DocumentOp[] => {
-      if (
-        paragraph.paraId === undefined ||
-        idKey(paragraph.paraId) === idKey(blockId)
-      )
-        return [];
-      const content = closeLostWaits(paragraph.content, lost);
-      return content === paragraph.content
-        ? []
-        : [
-            {
-              type: DOCUMENT_OP_TYPES.REPLACE_INLINE,
-              story,
-              blockId: paragraph.paraId,
-              expected: paragraph.content,
-              content: asParagraphContent(content),
-            },
-          ];
-    },
-  );
-  if (ops.length === 0) return edit;
-  const closed = applyOps(edit.value.document, ops);
-  return closed.isErr()
-    ? Result.err(closed.error)
-    : Result.ok(combineEdits(before, [edit.value, closed.value]));
-};
-
 const deleteRange = (
   document: Document,
   op: DeleteRangeOp,
@@ -1662,14 +1610,7 @@ const deleteRange = (
   );
   return retireExhaustedComments({
     before: document,
-    edit: closeWaitsElsewhere({
-      before: document,
-      edit,
-      story,
-      blockId: op.from.blockId,
-      lost,
-      applyOps,
-    }),
+    edit,
     applyOps,
     selectedIds: removedComments,
     ownedIds,

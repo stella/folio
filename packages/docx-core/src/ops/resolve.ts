@@ -227,7 +227,13 @@ import { preservedAttributesEqual, runsMergeable } from "./runMerge";
 import { sectionReferenceCarry } from "./sectionReferenceCarry";
 import { resolveSectionChange, sectionResolutionPatch } from "./sectionReview";
 import { identitySlots, withInlineIdentity } from "./slots";
-import { closeSpentCuts, markLoneInsertions, openEdges } from "./spentCuts";
+import {
+  closeLostWaits,
+  closeSpentCuts,
+  markLoneInsertions,
+  openEdges,
+  waitsLostIn,
+} from "./spentCuts";
 import { findStoryBody } from "./stories";
 import { storyLifecycleTouched } from "./storyLifecycle";
 import { settledNativeMoveRangeEdits } from "./tableNativeMoves";
@@ -13298,6 +13304,17 @@ const planSingleRecordResolution = (
     );
     return blockerIds.has(id);
   };
+  // A deletion in another paragraph can have taken a change a join waits on.
+  // A name some other record has is no such change, and stays refused.
+  let storyKeys: ReadonlySet<string> | undefined;
+  let namesLost = false;
+  const isLostHolder = (id: number): boolean => {
+    if (isSeamHolder(id)) return false;
+    storyKeys ??= storyIdentityKeys(document, op.story);
+    const isLost = !storyKeys.has(revisionKey(id));
+    if (isLost) namesLost = true;
+    return isLost;
+  };
   const validProvenance = (nodes: readonly InlineNode[]): boolean =>
     nodes.every(
       (node) =>
@@ -13309,7 +13326,7 @@ const planSingleRecordResolution = (
         (!isTrackedWrapper(node) ||
           node.resolutionJoins?.deferredRemove === undefined ||
           node.resolutionJoins.deferredRemove.every((group) =>
-            group.blockers.every(isSeamHolder),
+            group.blockers.every((id) => isSeamHolder(id) || isLostHolder(id)),
           )) &&
         validProvenance(childNodes(node) ?? []),
     );
@@ -13332,6 +13349,14 @@ const planSingleRecordResolution = (
     );
   }
 
+  const lostWaits = namesLost
+    ? waitsLostIn(
+        paragraphs.flatMap(({ paragraph }) =>
+          validProvenance(paragraph.content) ? paragraph.content : [],
+        ),
+        isLostHolder,
+      )
+    : undefined;
   const inline: ResolutionInlineOp[] = [];
   const joins: JoinPlan[] = [];
   const holders = new Set(
@@ -13370,19 +13395,24 @@ const planSingleRecordResolution = (
   const resolvedContents = new Map<string, readonly InlineNode[]>();
   const resolvedCutEdges = new Map<string, CutEdges>();
   const prepareContents = () => {
-    const prepared = resolving.map((location) => ({
-      paragraph: location.paragraph,
-      content: prepareDeferredRemovals(
-        withoutSpentCuts(
-          withoutResolvedHolderMarks(
-            location.paragraph.content,
-            resolution.ids,
+    const prepared = resolving.map((location) => {
+      const settled = withoutResolvedHolderMarks(
+        location.paragraph.content,
+        resolution.ids,
+      );
+      return {
+        paragraph: location.paragraph,
+        content: prepareDeferredRemovals(
+          withoutSpentCuts(
+            lostWaits === undefined
+              ? settled
+              : closeLostWaits(settled, lostWaits),
+            location,
           ),
-          location,
+          resolution,
         ),
-        resolution,
-      ),
-    }));
+      };
+    });
     // The pieces an inserted break split a change into face it with copies
     // of the change's far joins: closed where this resolution unwraps them.
     const at = new Map(

@@ -126,7 +126,7 @@ import {
   assertFreshIdentityEquivalent,
   mintedByOperation,
 } from "./freshIdentityOracle";
-import { lostWaitsOf } from "./lostWaitsOf";
+import { decisionsStoppedByLostWaits } from "./lostWaitsOf";
 import {
   assertOutsideRunReviewCoverage,
   resolvePendingRunFormatting,
@@ -1206,8 +1206,8 @@ describe("document operations", () => {
                 : input.kind,
             );
             expect(contractViolation(tracked)).toBeUndefined();
-            // Every join waits on changes that stand, or none could be decided.
-            expect(lostWaitsOf(tracked)).toEqual([]);
+            // A join naming a deleted change stops no decision on the others.
+            expect(decisionsStoppedByLostWaits(tracked)).toEqual([]);
             const keys = packageIdentityKeys(tracked.package);
             expect(new Set(keys).size).toBe(keys.length);
             const paragraphIds = paragraphIdsIn({

@@ -494,3 +494,45 @@ export const closeLostWaits = (
     });
   });
 };
+
+/**
+ * What the joins in `story` wait on that stands nowhere in it any more: a
+ * deletion in another paragraph can take one change of a join and leave the
+ * others naming it. The names are settled here, where a decision reads them,
+ * rather than by the deletion, which would have to change paragraphs it does
+ * not touch. An undo that puts the change back finds its name still there.
+ *
+ * Whether a lost change held a side of the record shows in the changes left:
+ * only where they still hold both sides is there anything left to join.
+ */
+export const waitsLostIn = (
+  story: readonly InlineNode[],
+  isLost: (id: number) => boolean,
+): LostWaits | undefined => {
+  const ids = new Set<number>();
+  const edges = new Map<string, Set<WaitingJoin["edge"]>>();
+  const seams = seamHolders(story).flatMap(
+    (node) => node.resolutionJoins?.deferredRemove ?? [],
+  );
+  const leftOf = ({ depth, blockers }: WaitingJoin): string =>
+    `${depth}:${blockers.filter((id) => !isLost(id)).join(",")}`;
+  for (const join of seams) {
+    for (const id of join.blockers) if (isLost(id)) ids.add(id);
+    const held = edges.get(leftOf(join)) ?? new Set();
+    held.add(join.edge);
+    edges.set(leftOf(join), held);
+  }
+  if (ids.size === 0) return undefined;
+  return {
+    ids,
+    spent: new Set(
+      seams.flatMap((join) => {
+        const held = edges.get(leftOf(join));
+        return join.blockers.some(isLost) &&
+          !(held?.has("start") === true && held.has("end"))
+          ? [seamOf(join)]
+          : [];
+      }),
+    ),
+  };
+};

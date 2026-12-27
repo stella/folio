@@ -15,7 +15,7 @@ import {
   OP_STORIES,
   REVISION_DECISIONS,
 } from "../types";
-import { lostWaitsOf } from "./lostWaitsOf";
+import { decisionsStoppedByLostWaits, lostWaitsOf } from "./lostWaitsOf";
 
 /**
  * A rejected insertion that cut a record leaves its join waiting on the
@@ -96,6 +96,27 @@ const textOf = (nodes: readonly InlineNode[]): string =>
     .join("");
 const expectNoLostWait = (document: Document): void =>
   expect(lostWaitsOf(document)).toEqual([]);
+/** Every order of accepting and rejecting what is left goes through. */
+const expectDecidable = (document: Document): void => {
+  expect(decisionsStoppedByLostWaits(document)).toEqual([]);
+  const ids = new Set(
+    document.package.document.content.flatMap((block) =>
+      block.type === "paragraph"
+        ? wrappers(block.content).map((node) => node.info.id)
+        : [],
+    ),
+  );
+  for (const id of ids)
+    for (const decision of Object.values(REVISION_DECISIONS))
+      expectDecidable(
+        applied(document, {
+          type: DOCUMENT_OP_TYPES.RESOLVE_REVISION,
+          story: OP_STORIES.MAIN,
+          revisionIds: [id],
+          decision,
+        }),
+      );
+};
 
 describe("a direct deletion of what a join waits on", () => {
   test.each([
@@ -148,9 +169,40 @@ describe("a direct deletion of what a join waits on", () => {
         to: { story: OP_STORIES.MAIN, blockId: block.paraId, offset: 3 },
       });
       expect(textOf(contentOf(after))).toBe("ag");
-      expectNoLostWait(after);
+      expectDecidable(after);
       return;
     }
     throw new Error("The inserted words stand in a paragraph of their own.");
   });
+
+  test.each([1, 2, 3, 4])(
+    "a whole paragraph deleted after a split at %i leaves the rest decidable",
+    (offset) => {
+      const split = applied(applied(source, deletion(4, 8)), {
+        type: DOCUMENT_OP_TYPES.SPLIT_BLOCK,
+        at: { story: OP_STORIES.MAIN, blockId: BLOCK_ID, offset },
+        newBlockId: "00000002",
+        // Splitting a change needs an id for its second piece.
+        newIds: { revision: [50] },
+      });
+      for (const [blockId, rest] of [
+        [BLOCK_ID, "00000002"],
+        ["00000002", BLOCK_ID],
+      ] as const) {
+        const after = applied(split, {
+          type: DOCUMENT_OP_TYPES.DELETE_BLOCKS,
+          story: OP_STORIES.MAIN,
+          blockIds: [blockId],
+        });
+        // The other paragraph's content is not the deletion's to change.
+        const left = split.package.document.content.flatMap((block) =>
+          block.type === "paragraph" && block.paraId === rest
+            ? block.content
+            : [],
+        );
+        expect(contentOf(after)).toEqual(left);
+        expectDecidable(after);
+      }
+    },
+  );
 });
