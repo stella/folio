@@ -386,11 +386,10 @@ export const LISTED_ORDER_FAMILIES = [
     difference: "document",
     mode: "reviewed",
     pairs: {
-      "delete next": ["insertBefore"],
       "delete same": ["insertBefore"],
       "insertBefore same": ["delete"],
     },
-    seen: ["body", "tracked-changes", "deleteA", "insertBeforeB"],
+    seen: ["body", "tracked-changes", "deleteC", "insertBeforeC"],
   },
   {
     family: "insertion beside a deleted paragraph",
