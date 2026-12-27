@@ -68,6 +68,45 @@ const isNode = (target: unknown): target is Node =>
 const isEscape = (event: Event): boolean =>
   "key" in event && event.key === "Escape";
 
+const MODIFIER_KEYS: ReadonlySet<string> = new Set([
+  "Alt",
+  "Control",
+  "Meta",
+  "Shift",
+]);
+
+type LastInput = { kind: "key" | "press" | null };
+
+/**
+ * What the reader last used in a document, from its first hint on. The
+ * browser's own `:focus-visible` is not enough: a trigger that has the focus
+ * from the keyboard keeps it through a mouse press, and hands it on to the
+ * menu the press opens.
+ */
+const lastInputs = new WeakMap<Document, LastInput>();
+
+const followLastInput = (document: Document): LastInput => {
+  const followed = lastInputs.get(document);
+  if (followed !== undefined) return followed;
+  const last: LastInput = { kind: null };
+  document.addEventListener(
+    "keydown",
+    ({ key }) => {
+      if (!MODIFIER_KEYS.has(key)) last.kind = "key";
+    },
+    true,
+  );
+  document.addEventListener(
+    "pointerdown",
+    () => {
+      last.kind = "press";
+    },
+    true,
+  );
+  lastInputs.set(document, last);
+  return last;
+};
+
 type HintPlacementOptions = {
   control: Pick<DOMRect, "left" | "top" | "bottom">;
   hint: Pick<DOMRect, "width" | "height">;
@@ -129,9 +168,14 @@ export const attachControlReasonHint = ({
   let graceTimer: ReturnType<typeof setTimeout> | null = null;
   let touchTimer: ReturnType<typeof setTimeout> | null = null;
   let hoverTarget: "control" | "hint" | null = null;
-  const hasKeyboardFocus = () =>
-    control.matches(":focus-visible") ||
-    control.querySelector(":focus-visible") !== null;
+  const lastInput = followLastInput(document);
+  const hasKeyboardFocus = () => {
+    const focused = document.activeElement;
+    if (focused === null || !control.contains(focused)) return false;
+    return lastInput.kind === null
+      ? focused.matches(":focus-visible")
+      : lastInput.kind === "key";
+  };
   const cancelGrace = () => {
     if (graceTimer !== null) clearTimeout(graceTimer);
     graceTimer = null;

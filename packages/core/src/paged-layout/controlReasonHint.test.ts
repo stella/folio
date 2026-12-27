@@ -30,6 +30,9 @@ const mousePointer = (type: string) =>
 const touchPointer = (type: string) =>
   new PointerEvent(type, { pointerType: "touch", bubbles: true });
 
+const pressKey = (key: string) =>
+  document.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+
 const mountControl = (describedBy: string | null) => {
   const control = document.createElement("button");
   if (describedBy !== null) {
@@ -102,14 +105,8 @@ test("keyboard focus shows the hint; Escape anywhere and blur hide it", () => {
   remove();
 });
 
-test("focus the reader did not move with the keyboard shows no hint", () => {
+test("focus that follows a press shows no hint, until a key moves it", () => {
   const { control, hint, remove } = mountControl(null);
-  // What a browser answers after a mouse press; the test DOM has no pointer
-  // history and answers `:focus-visible` like `:focus`.
-  const { matches } = control;
-  control.matches = (selector) =>
-    selector !== ":focus-visible" && matches.call(control, selector);
-  control.focus();
   const detach = attachControlReasonHint({
     control,
     hint,
@@ -117,18 +114,29 @@ test("focus the reader did not move with the keyboard shows no hint", () => {
   });
   jest.useFakeTimers();
   try {
+    // A menu opened with the mouse focuses its first control, also when the
+    // button that opened it had its focus from the keyboard.
+    pressKey("Escape");
+    document.body.dispatchEvent(mousePointer("pointerdown"));
+    control.focus();
     expect(document.activeElement).toBe(control);
     expect(hint.hidden).toBe(true);
-    control.blur();
-    control.focus();
-    expect(hint.hidden).toBe(true);
 
-    // It shows on hover, and leaves with the pointer.
+    // It still shows on hover, and leaves with the pointer.
     control.dispatchEvent(mousePointer("pointerenter"));
     expect(hint.hidden).toBe(false);
     control.dispatchEvent(mousePointer("pointerleave"));
     jest.advanceTimersByTime(PAST_GRACE_MS);
     expect(hint.hidden).toBe(true);
+
+    control.blur();
+    pressKey("Shift");
+    control.focus();
+    expect(hint.hidden).toBe(true);
+    control.blur();
+    pressKey("Tab");
+    control.focus();
+    expect(hint.hidden).toBe(false);
   } finally {
     jest.useRealTimers();
     detach();
@@ -136,8 +144,23 @@ test("focus the reader did not move with the keyboard shows no hint", () => {
   }
 });
 
+test("a control that mounts with the focus of a press shows no hint", () => {
+  const { control, hint, remove } = mountControl(null);
+  document.body.dispatchEvent(mousePointer("pointerdown"));
+  control.focus();
+  const detach = attachControlReasonHint({
+    control,
+    hint,
+    reasonId: REASON_ID,
+  });
+  expect(hint.hidden).toBe(true);
+  detach();
+  remove();
+});
+
 test("attachment and pointer transitions preserve active focus and hover", () => {
   const { control, hint, remove } = mountControl(null);
+  pressKey("Tab");
   control.focus();
   const detach = attachControlReasonHint({
     control,
@@ -245,6 +268,7 @@ test("the hint takes the theme the control resolves", () => {
     hint,
     reasonId: REASON_ID,
   });
+  pressKey("Tab");
   control.focus();
   expect({
     text: hint.style.getPropertyValue("--doc-text"),

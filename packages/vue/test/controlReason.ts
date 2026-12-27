@@ -16,6 +16,14 @@ export const accessibleDescription = (control: HTMLElement): string =>
     )
     .join(" ");
 
+/** Moves the focus to `control` the way the keyboard does. */
+export const tabTo = (control: HTMLElement): void => {
+  control.ownerDocument.dispatchEvent(
+    new KeyboardEvent("keydown", { key: "Tab", bubbles: true }),
+  );
+  control.focus();
+};
+
 /** The hint whose reason describes `control`, wherever it is teleported. */
 export const reasonHint = (control: HTMLElement): HTMLElement => {
   const hint = (control.getAttribute("aria-describedby") ?? "")
