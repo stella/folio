@@ -26,6 +26,7 @@ import {
   type TrackedChangeInfo,
   type TrackedRunContent,
 } from "../model/document";
+import { maxOf } from "../model/extremes";
 import { paragraphMarkRecords } from "../model/paragraphMarkRecords";
 import {
   acceptCopyOriginAncestor,
@@ -761,6 +762,45 @@ const plainCutJoins = (
     (key) => key === "before" || key === "after" || key === "remove",
   );
 
+/** Which of two neighbouring deletions a cut fact stands on. */
+type SeamSide = {
+  deletion: TrackedWrapper;
+  /** Its edge at the other deletion. */
+  edge: "start" | "end";
+  other: TrackedWrapper;
+};
+
+/**
+ * What a deletion records once it is one with its neighbour, and how deeply
+ * the two join. A cut that text withdrawn between them left waits for these
+ * two deletions alone: one record, they have nothing left to wait for, and
+ * their content joins as the cut would have. Any other wait stays, as
+ * recorded.
+ */
+const settledAtSeam = ({
+  deletion,
+  edge,
+  other,
+}: SeamSide): { joins: TrackedWrapper["resolutionJoins"]; depth: number } => {
+  const joins = deletion.resolutionJoins;
+  if (joins?.deferredRemove === undefined) return { joins, depth: 0 };
+  const { deferredRemove, ...rest } = joins;
+  const between = new Set([deletion.info.id, other.info.id]);
+  return deferredRemove.every(
+    (seam) =>
+      seam.edge === edge &&
+      seam.blockers.every((blocker) => between.has(blocker)),
+  )
+    ? {
+        joins: rest,
+        depth: maxOf(
+          deferredRemove.map((seam) => seam.depth),
+          0,
+        ),
+      }
+    : { joins, depth: 0 };
+};
+
 /**
  * Two neighbouring deletions carrying one stamp as one record, when each was
  * cut by an edit and records nothing but its join depths, or came with the
@@ -780,8 +820,14 @@ const mergedCutDeletions = (
   keep: TrackedWrapper,
 ): InlineNode | undefined => {
   if (left.type !== "deletion" || right.type !== "deletion") return undefined;
-  const leftJoins = left.resolutionJoins;
-  const rightJoins = right.resolutionJoins;
+  const atLeft = settledAtSeam({ deletion: left, edge: "end", other: right });
+  const atRight = settledAtSeam({
+    deletion: right,
+    edge: "start",
+    other: left,
+  });
+  const leftJoins = atLeft.joins;
+  const rightJoins = atRight.joins;
   const cut = (joins: TrackedWrapper["resolutionJoins"]) =>
     joins === undefined || plainCutJoins(joins);
   if (
@@ -810,6 +856,11 @@ const mergedCutDeletions = (
     runsMergeable(last, first)
   )
     depth = alikeDepth(last, first);
+  const settled = Math.max(atLeft.depth, atRight.depth);
+  // Formatting changed since the cut keeps its records apart, as rejecting
+  // the two would.
+  if (settled > depth && last !== undefined && first !== undefined)
+    depth = Math.max(depth, Math.min(settled, alikeDepth(last, first)));
   let retires = false;
   const content = mergeLists(left.content, right.content, depth, {
     mode: "exact",
