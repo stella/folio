@@ -176,3 +176,43 @@ test("publish preparation keeps package asset exports and the files they name", 
     await rm(packageRoot, { force: true, recursive: true });
   }
 });
+
+test("a package without a source consumer publishes its built files alone", async () => {
+  const packageRoot = await realpath(
+    await mkdtemp(path.join(tmpdir(), "folio-prepare-publish-built-")),
+  );
+  try {
+    await mkdir(path.join(packageRoot, "dist"));
+    for (const file of ["index.js", "index.d.ts"]) {
+      await writeFile(path.join(packageRoot, "dist", file), "export {};\n");
+    }
+    await writeFile(
+      path.join(packageRoot, "package.json"),
+      JSON.stringify({
+        name: "@stll/fixture-browser",
+        version: "1.0.0",
+        type: "module",
+        exports: { ".": "./src/index.ts", "./*": "./src/*.ts" },
+        publishConfig: { access: "public", source: false },
+      }),
+    );
+    const result = expectExited(
+      runChild([
+        process.execPath,
+        path.join(import.meta.dir, "prepare-publish.ts"),
+        packageRoot,
+      ]),
+    );
+    expect(result.exitCode).toBe(0);
+    const manifest = await Bun.file(
+      path.join(packageRoot, "package.json"),
+    ).json();
+    expect(manifest.publishConfig).toEqual({ access: "public" });
+    expect(manifest.files).toContain("dist");
+    expect(JSON.stringify([manifest.files, manifest.exports])).not.toMatch(
+      /src|aot/u,
+    );
+  } finally {
+    await rm(packageRoot, { force: true, recursive: true });
+  }
+});

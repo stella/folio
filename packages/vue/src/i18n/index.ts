@@ -3,15 +3,13 @@
  *
  * folio's UI translation catalog is framework-neutral and lives in
  * `@stll/folio-core/i18n/messages` (the same single source of truth the React
- * adapter consumes). This module binds it to Vue with `provide`/`inject` over
- * `use-intl`'s framework-neutral `createTranslator`, so folio's SFCs read the
- * `folio.*` namespace via `useTranslation()` exactly as the React components
- * read it via `useTranslations("folio")`.
+ * adapter consumes). This module binds it to Vue with `provide`/`inject`, so
+ * folio's SFCs read the `folio.*` namespace via `useTranslation()` exactly as
+ * the React components read it via `useTranslations("folio")`.
  *
  * @packageDocumentation
  * @public
  */
-import { createTranslator } from "use-intl/core";
 import {
   type App,
   inject,
@@ -28,43 +26,19 @@ import {
   getLoadedFolioMessages,
   loadFolioMessages,
 } from "@stll/folio-core/i18n/loadMessages";
-import type { FolioMessages } from "@stll/folio-core/i18n/messages";
 import { messages as english } from "@stll/folio-core/i18n/messages/en";
+
+import { createTranslator, type TranslateFn } from "./translator";
 
 /** BCP-47 tag folio falls back to when a host supplies no locale. */
 export const defaultLocale = "en";
 
-// Namespaced translator: `t("bold")` resolves `folio.bold`, matching the React
-// `useTranslations("folio")` call sites so ported components need no rewrite of
-// their `t(...)` calls beyond the catalog keys themselves.
-export type FolioTranslator = ReturnType<typeof createFolioTranslator>;
-
-/**
- * Call signature folio's SFCs use: a namespaced `folio.*` key path plus
- * optional ICU values, returning the localized string. The underlying
- * `FolioTranslator` types its key parameter from the catalog literal, which the
- * `createTranslator` overloads collapse to `never` for a widened message type;
- * folio's components address keys as plain paths (matching `presets.ts`), so the
- * public binding exposes this string-keyed signature.
- */
-export type TranslateFn = (
-  key: string,
-  values?: Record<string, unknown>,
-) => string;
-
-const createFolioTranslator = (locale: string, messages: FolioMessages) =>
-  createTranslator({
-    locale,
-    messages,
-    namespace: "folio",
-  });
+export type { TranslateFn } from "./translator";
 
 const LOCALE_KEY: InjectionKey<MaybeRefOrGetter<string>> =
   Symbol("folioLocale");
 
-const fallbackTranslator = shallowRef(
-  createFolioTranslator(defaultLocale, english),
-);
+const fallbackTranslator = shallowRef(createTranslator(english));
 
 /**
  * Provide folio's translator to descendant components. `locale` may be a ref,
@@ -100,7 +74,7 @@ const useLocaleTranslator = (
     (tag, _previous, onCleanup) => {
       const messages = getLoadedFolioMessages(tag);
       if (messages) {
-        translator.value = createFolioTranslator(tag, messages);
+        translator.value = createTranslator(messages);
         status.value = { type: "ready" };
         pending = undefined;
         return;
@@ -114,7 +88,7 @@ const useLocaleTranslator = (
       pending = loadFolioMessages(tag).then(
         (loaded) => {
           if (active) {
-            translator.value = createFolioTranslator(tag, loaded);
+            translator.value = createTranslator(loaded);
             status.value = { type: "ready" };
           }
           return undefined;
@@ -123,7 +97,7 @@ const useLocaleTranslator = (
           if (!active) return undefined;
           const error =
             cause instanceof Error ? cause : new Error(String(cause));
-          translator.value = createFolioTranslator(defaultLocale, english);
+          translator.value = createTranslator(english);
           status.value = { type: "ready" };
           if (!onError) throw error;
           onError(error);
@@ -149,8 +123,7 @@ const translateWith =
     translator: ReturnType<typeof useLocaleTranslator>["translator"],
   ): TranslateFn =>
   (key, values) =>
-    // SAFETY: use-intl's translator accepts the paths and ICU values used by SFCs.
-    (translator.value as TranslateFn)(key, values);
+    translator.value(key, values);
 
 export const useEditorTranslation = (onError: (error: Error) => void) => {
   const locale = inject(LOCALE_KEY, defaultLocale);

@@ -50,7 +50,8 @@
     "./standalone.css": "./src/styles/standalone.css"
   },
   "publishConfig": {
-    "access": "public"
+    "access": "public",
+    "source": false
   },
   "scripts": {
     "build": "rm -rf dist && bun scripts/build.ts && bun scripts/build-css.ts",
@@ -64,12 +65,12 @@
     "@base-ui/react": "^1.10.0",
     "@stll/folio-core": "workspace:^",
     "@stll/folio-fonts": "workspace:^",
-    "@types/react": "^19.3.4",
-    "@types/react-dom": "^19.3.0",
     "better-result": "3.0.1"
   },
   "devDependencies": {
     "@tailwindcss/cli": "4.3.5",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
     "prosemirror-history": "^1.5.3",
     "prosemirror-model": "^1.25.13",
     "prosemirror-state": "^1.4.4",
@@ -79,6 +80,8 @@
     "yjs": "^13.6.33"
   },
   "peerDependencies": {
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
     "prosemirror-commands": "^1.7.1",
     "prosemirror-dropcursor": "^1.8.2",
     "prosemirror-gapcursor": "^1.4.1",
@@ -92,5 +95,13 @@
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
     "use-intl": ">=4.0.0"
+  },
+  "peerDependenciesMeta": {
+    "@types/react": {
+      "optional": true
+    },
+    "@types/react-dom": {
+      "optional": true
+    }
   }
 }

@@ -76,7 +76,6 @@
     "prosemirror-tables": "^1.8.5",
     "prosemirror-transform": "^1.12.0",
     "prosemirror-view": "^1.42.6",
-    "react": "^19.2.0",
     "vue": "^3.3.0"
   }
 }
