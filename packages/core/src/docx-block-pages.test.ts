@@ -1,5 +1,7 @@
 import { expect, test } from "bun:test";
 
+import { ZipArchive } from "@stll/docx-core/zip";
+
 import {
   buildRawPackage,
   SECTION,
@@ -60,13 +62,21 @@ test("overlapping calls restore the caller's provider, including a rejected pack
 });
 
 test("paragraphs without IDs match reviewer citations across blank lines", async () => {
-  const input = await buildRawPackage({
+  const fixture = await buildRawPackage({
     styles: WORD_STYLES,
     body:
       "<w:p><w:r><w:t>Opening</w:t></w:r></w:p><w:p/>" +
       "<w:p><w:pPr><w:pageBreakBefore/></w:pPr><w:r><w:t>Closing</w:t></w:r></w:p>" +
       SECTION(),
   });
+  const archive = await ZipArchive.read(fixture);
+  const part = "word/document.xml";
+  const xml = await archive.entry(part)?.text();
+  if (!xml) throw new Error("Missing document");
+  const original = xml.replace(/\s+\w+:paraId="[^"]*"/gu, "");
+  expect(original).not.toContain("paraId=");
+  archive.set(part, original);
+  const input = await archive.generate();
   const result = (await docxBlockPages(input, options)).unwrap();
   const reviewer = await FolioDocxReviewer.fromBuffer(input.slice().buffer, {
     author: "Reader",
@@ -81,13 +91,24 @@ test("paragraphs without IDs match reviewer citations across blank lines", async
 });
 
 test("a split table cell reports only the pages that show each paragraph", async () => {
+  const numbered = '<w:numPr><w:ilvl w:val="0"/><w:numId w:val="5"/></w:numPr>';
   const input = await buildRawPackage({
+    parts: [
+      {
+        path: "word/numbering.xml",
+        relationshipId: "rIdList",
+        relationshipType: "numbering",
+        contentType:
+          "application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml",
+        body: '<w:numbering xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:abstractNum w:abstractNumId="5"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/></w:lvl></w:abstractNum><w:num w:numId="5"><w:abstractNumId w:val="5"/></w:num></w:numbering>',
+      },
+    ],
     styles: WORD_STYLES,
     body:
       '<w:tbl><w:tblPr><w:tblW w:w="9360" w:type="dxa"/></w:tblPr><w:tblGrid><w:gridCol w:w="9360"/></w:tblGrid><w:tr><w:tc>' +
-      paragraph("10000006", "First line") +
+      paragraph("10000006", "First line", numbered) +
       paragraph("10000007", "Middle of a long cell. ".repeat(1200)) +
-      paragraph("10000008", "Last line") +
+      paragraph("10000008", "Last line", numbered) +
       "</w:tc></w:tr></w:tbl>" +
       SECTION(),
   });
