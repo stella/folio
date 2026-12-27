@@ -252,13 +252,7 @@ import {
   type ClientBatchKind,
   type ClientBatchOps,
 } from "./sequencing/clientBatchKinds";
-import {
-  closeLostWaits,
-  closeSpentCuts,
-  coveredCuts,
-  lostWaits,
-  openEdges,
-} from "./spentCuts";
+import { closeSpentCuts, coveredCuts, openEdges } from "./spentCuts";
 import { newHalfOfSplit } from "./splitHalf";
 import {
   blocksEnding,
@@ -1550,21 +1544,6 @@ const deleteRange = (
     }
     ({ content, retired } = joined.value);
   }
-  const lost = lostWaits({
-    before: paragraph.content,
-    after: content,
-    standsElsewhere: (id) =>
-      storyParagraphs(storyBody(document, story)).some(
-        (other) =>
-          other.paragraph !== paragraph &&
-          identityKeysIn([other.paragraph]).includes(
-            slotKey({ space: IDENTITY_SPACES.REVISION, id }),
-          ),
-      ),
-  });
-  const waited = lost === undefined ? content : closeLostWaits(content, lost);
-  const closesWait = waited !== content;
-  if (closesWait) content = asParagraphContent(waited);
   const edit = editOne(
     {
       document,
@@ -1578,7 +1557,6 @@ const deleteRange = (
       if (
         kept.length > 0 ||
         closesCut ||
-        closesWait ||
         withdrawn !== undefined ||
         // Put back by an insertion, an anchor its comment still has standing,
         // or has twice in the slice, would be settled, not restored.

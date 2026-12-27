@@ -169,7 +169,8 @@ describe("deleting what a join in another paragraph waits on", () => {
   test("the join does reach across the split", () => {
     const { first } = other(base());
     const before = paragraphs(base()).filter(({ paraId }) => paraId === first);
-    expect(waitsIn(before.map(({ content }) => content)).names).toContain(9);
+    const { waiting } = waitsIn(before.map(({ content }) => content));
+    expect([...waiting.values()].flat()).toContain(9);
   });
 
   test.each(

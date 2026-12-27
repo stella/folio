@@ -1,8 +1,9 @@
 import { describe, expect, test } from "bun:test";
 
 import type {
+  Deletion,
   Document,
-  ParagraphContent,
+  Insertion,
   Run,
   TrackedRunContent,
 } from "../../model/document";
@@ -15,12 +16,12 @@ import {
   OP_STORIES,
   REVISION_DECISIONS,
 } from "../types";
-import { decisionsStoppedByLostWaits, lostWaitsOf } from "./lostWaitsOf";
+import { decisionsStoppedByLostWaits } from "./lostWaitsOf";
 
 /**
  * A rejected insertion that cut a record leaves its join waiting on the
- * changes beside it. A direct deletion that takes one of them whole must not
- * leave the join waiting on a change the document no longer holds.
+ * changes beside it. A direct deletion that takes one of them whole leaves
+ * its name in the join, and must not stop a decision on the others.
  */
 
 const BLOCK_ID = "00000001";
@@ -33,7 +34,7 @@ const run = (text: string): Run => ({
   type: "run",
   content: [{ type: "text", text }],
 });
-const added = (id: number, text: string, remove = 0): ParagraphContent => ({
+const added = (id: number, text: string, remove = 0): Insertion => ({
   type: "insertion",
   info: info(id),
   content: [run(text)] satisfies TrackedRunContent[],
@@ -44,7 +45,7 @@ const added = (id: number, text: string, remove = 0): ParagraphContent => ({
     acceptance: "merge-plain-runs",
   },
 });
-const struck = (id: number, text: string): ParagraphContent => ({
+const struck = (id: number, text: string): Deletion => ({
   type: "deletion",
   info: info(id),
   content: [run(text)],
@@ -94,8 +95,6 @@ const textOf = (nodes: readonly InlineNode[]): string =>
       node.type === "text" ? node.text : textOf(childNodes(node) ?? []),
     )
     .join("");
-const expectNoLostWait = (document: Document): void =>
-  expect(lostWaitsOf(document)).toEqual([]);
 /** Every order of accepting and rejecting what is left goes through. */
 const expectDecidable = (document: Document): void => {
   expect(decisionsStoppedByLostWaits(document)).toEqual([]);
@@ -127,28 +126,14 @@ describe("a direct deletion of what a join waits on", () => {
   ] as const)("%s", (_name, from, to, left) => {
     const after = applied(source, deletion(from, to));
     expect(textOf(contentOf(after))).toBe(left);
-    expectNoLostWait(after);
-    const ids = wrappers(contentOf(after)).map((node) => node.info.id);
-    for (const decision of [
-      REVISION_DECISIONS.ACCEPT,
-      REVISION_DECISIONS.REJECT,
-    ])
-      for (const id of ids)
-        expectNoLostWait(
-          applied(after, {
-            type: DOCUMENT_OP_TYPES.RESOLVE_REVISION,
-            story: OP_STORIES.MAIN,
-            revisionIds: [id],
-            decision,
-          }),
-        );
+    expectDecidable(after);
   });
 
   test("a second deletion of what is left applies", () => {
     const first = applied(source, deletion(3, 9));
     const second = applied(first, deletion(0, 2));
     expect(textOf(contentOf(second))).toBe("c");
-    expectNoLostWait(second);
+    expectDecidable(second);
   });
 
   test("a join across a paragraph split keeps its changes named", () => {
@@ -205,4 +190,41 @@ describe("a direct deletion of what a join waits on", () => {
       }
     },
   );
+
+  test("a join naming a record that is no such change stays refused", () => {
+    const { resolutionJoins: _joins, ...plain } = added(70, "z");
+    const document: Document = {
+      package: {
+        document: {
+          content: [
+            {
+              type: "paragraph",
+              paraId: BLOCK_ID,
+              content: [
+                {
+                  ...struck(8, "a"),
+                  resolutionJoins: {
+                    before: 0,
+                    after: 0,
+                    remove: 0,
+                    deferredRemove: [
+                      { depth: 1, blockers: [8, 70], edge: "end" },
+                    ],
+                  },
+                },
+                plain,
+              ],
+            },
+          ],
+        },
+      },
+    };
+    const result = applyDocumentOp(document, {
+      type: DOCUMENT_OP_TYPES.RESOLVE_REVISION,
+      story: OP_STORIES.MAIN,
+      revisionIds: [8],
+      decision: REVISION_DECISIONS.REJECT,
+    });
+    expect(result.isErr()).toBe(true);
+  });
 });

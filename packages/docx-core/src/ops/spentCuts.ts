@@ -412,44 +412,6 @@ export type LostWaits = {
   spent: ReadonlySet<string>;
 };
 
-export type LostWaitsOptions = {
-  before: readonly InlineNode[];
-  /** The nodes once a direct deletion took its range. */
-  after: readonly InlineNode[];
-  /** Whether a change stands elsewhere in the story too. */
-  standsElsewhere: (id: number) => boolean;
-};
-
-/**
- * What a deletion took whole that a join may wait on. Where a lost change
- * held one side of the join, nothing is left there to join.
- */
-export const lostWaits = ({
-  before,
-  after,
-  standsElsewhere,
-}: LostWaitsOptions): LostWaits | undefined => {
-  const waitedOn = seamHolders(before).filter(
-    (node) => (node.resolutionJoins?.deferredRemove?.length ?? 0) > 0,
-  );
-  if (waitedOn.length === 0) return undefined;
-  const standing = new Set(seamHolders(after).map((node) => node.info.id));
-  const gone = waitedOn.filter(
-    ({ info }) => !standing.has(info.id) && !standsElsewhere(info.id),
-  );
-  if (gone.length === 0) return undefined;
-  return {
-    ids: new Set(gone.map((node) => node.info.id)),
-    spent: new Set(
-      gone.flatMap((node) =>
-        (node.resolutionJoins?.deferredRemove ?? []).flatMap((join) =>
-          join.edge === undefined ? [] : [seamOf(join)],
-        ),
-      ),
-    ),
-  };
-};
-
 /**
  * `nodes` with no join waiting on a lost change; the same list when none
  * does. A join that lost a side goes from every change waiting with it, any
@@ -502,8 +464,9 @@ export const closeLostWaits = (
  * rather than by the deletion, which would have to change paragraphs it does
  * not touch. An undo that puts the change back finds its name still there.
  *
- * Whether a lost change held a side of the record shows in the changes left:
- * only where they still hold both sides is there anything left to join.
+ * The changes left do not say whether a lost one held a side of the record.
+ * Only where they still hold both sides is the join sure to have its two
+ * pieces; anywhere else the record stays cut rather than join another.
  */
 export const waitsLostIn = (
   story: readonly InlineNode[],
