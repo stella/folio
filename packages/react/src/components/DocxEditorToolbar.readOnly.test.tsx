@@ -289,6 +289,14 @@ const gatedControls = (toolbar: HTMLElement): HTMLElement[] => [
   ...toolbar.querySelectorAll<HTMLElement>('[aria-disabled="true"]'),
 ];
 
+/** Moves the focus to `control` the way the keyboard does. */
+const tabTo = (control: HTMLElement): void => {
+  control.ownerDocument.dispatchEvent(
+    new KeyboardEvent("keydown", { key: "Tab", bubbles: true }),
+  );
+  control.focus();
+};
+
 /** Every focusable control the toolbar renders. */
 const allControls = (toolbar: HTMLElement): HTMLElement[] => [
   ...toolbar.querySelectorAll<HTMLElement>('button, [role="combobox"]'),
@@ -451,7 +459,7 @@ test.each(
         accessible: false,
       });
 
-      await act(async () => control.focus());
+      await act(async () => tabTo(control));
       expect({
         name,
         focused: document.activeElement === control,
@@ -549,7 +557,7 @@ test("a gated control explains itself on hover, focus and touch, stays focusable
   expect(hint.hidden).toBe(true);
 
   // Focus shows it too, Escape dismisses it, and focus stays on the toggle.
-  await act(async () => toggle.focus());
+  await act(async () => tabTo(toggle));
   expect({
     focused: document.activeElement === toggle,
     hidden: hint.hidden,
@@ -629,7 +637,7 @@ test("accept and reject of a change a lock holds explain why and do nothing", as
       title: null,
       description: held,
     });
-    await act(async () => control.focus());
+    await act(async () => tabTo(control));
     expect(reasonHint(control).hidden).toBe(false);
     await activate(control);
   }

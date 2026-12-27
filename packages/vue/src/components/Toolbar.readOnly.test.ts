@@ -14,7 +14,11 @@ import { schema } from "@stll/folio-core/prosemirror/schema";
 
 import { acquireHarnessDom } from "../../../../test/harnessDom";
 import { keyboardPress, mouse, pointerPress } from "../../test/controlPress";
-import { accessibleDescription, reasonHint } from "../../test/controlReason";
+import {
+  accessibleDescription,
+  reasonHint,
+  tabTo,
+} from "../../test/controlReason";
 import { registerVueSfcLoader } from "../../test/vueSfcLoader";
 import type { FolioUIComponents } from "../ui/folio-ui";
 
@@ -356,7 +360,7 @@ for (const rail of RAILS) {
           named: true,
         });
 
-        control.focus();
+        tabTo(control);
         expect({
           name,
           focused: document.activeElement === control,
