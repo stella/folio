@@ -13307,12 +13307,12 @@ const planSingleRecordResolution = (
   // A deletion in another paragraph can have taken a change a join waits on.
   // A name some other record has is no such change, and stays refused.
   let storyKeys: ReadonlySet<string> | undefined;
-  let namesLost = false;
+  const lostIds = new Set<number>();
   const isLostHolder = (id: number): boolean => {
     if (isSeamHolder(id)) return false;
     storyKeys ??= storyIdentityKeys(document, op.story);
     const isLost = !storyKeys.has(revisionKey(id));
-    if (isLost) namesLost = true;
+    if (isLost) lostIds.add(id);
     return isLost;
   };
   const validProvenance = (nodes: readonly InlineNode[]): boolean =>
@@ -13349,14 +13349,15 @@ const planSingleRecordResolution = (
     );
   }
 
-  const lostWaits = namesLost
-    ? waitsLostIn(
-        paragraphs.flatMap(({ paragraph }) =>
-          validProvenance(paragraph.content) ? paragraph.content : [],
-        ),
-        isLostHolder,
-      )
-    : undefined;
+  const lostWaits =
+    lostIds.size > 0
+      ? waitsLostIn(
+          paragraphs.flatMap(({ paragraph }) =>
+            validProvenance(paragraph.content) ? paragraph.content : [],
+          ),
+          isLostHolder,
+        )
+      : undefined;
   const inline: ResolutionInlineOp[] = [];
   const joins: JoinPlan[] = [];
   const holders = new Set(
