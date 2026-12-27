@@ -24,7 +24,7 @@ import { panic } from "better-result";
 import { existsSync } from "node:fs";
 import path from "node:path";
 
-type JsEntry = { aot: string; types: string; import: string; default: string };
+type JsEntry = { aot?: string; types: string; import: string; default: string };
 
 const pkgDir =
   process.argv[2] ??
@@ -32,6 +32,13 @@ const pkgDir =
 
 const pkgPath = path.resolve(pkgDir, "package.json");
 const pkg = await Bun.file(pkgPath).json();
+
+// Bun's ahead-of-time compiler reads TypeScript source through the `aot`
+// condition. A browser-only package has no such consumer: it states
+// `"publishConfig": { "source": false }` and ships its built files alone.
+const shipsSource = pkg.publishConfig?.source !== false;
+if (pkg.publishConfig !== undefined) delete pkg.publishConfig.source;
+const aotCondition = (target: string) => (shipsSource ? { aot: target } : {});
 
 // Drop the trailing extension so a base can be re-suffixed with the built one
 // (`.js` / `.d.ts` / `.css`). `editor.css` -> `editor`, `model/document.ts` ->
@@ -115,7 +122,7 @@ for (const [subpath, target] of Object.entries(pkg.exports)) {
       .replace(/^\.\/src\//u, "./dist/")
       .replace(/\.[cm]?tsx?$/u, "");
     distExports[subpath] = {
-      aot: target,
+      ...aotCondition(target),
       types: `${base}.d.ts`,
       import: `${base}.js`,
       default: `${base}.js`,
@@ -133,7 +140,7 @@ for (const [subpath, target] of Object.entries(pkg.exports)) {
 
   const jsBase = resolveDist(subpath, target, ".js").replace(/\.js$/u, "");
   distExports[subpath] = {
-    aot: target,
+    ...aotCondition(target),
     types: `${jsBase}.d.ts`,
     import: `${jsBase}.js`,
     // Vue CJS entries require these ESM modules through Node's synchronous loader.
@@ -183,13 +190,7 @@ if (pkg.scripts?.prepack === "bun run build") delete pkg.scripts.prepack;
 pkg.exports = distExports;
 pkg.main = root.import;
 pkg.types = root.types;
-// "skills" ships TanStack Intent agent skills (skills/*/SKILL.md) for packages
-// that have them, "src" (minus tests/fixtures/snapshots) backs the `aot` export
-// condition for Bun AOT consumers, and "licenses" + "THIRD_PARTY_NOTICES.md"
-// ship third-party licences of bundled assets; pack ignores entries that do not
-// exist in a given package. Asset exports keep the files they name.
-pkg.files = [
-  "dist",
+const sourceFiles = [
   "src",
   // Exclude source assets only when private imports redirect them to dist.
   ...(Object.keys(pkg.publishConfig?.imports ?? {}).some((key) =>
@@ -212,6 +213,15 @@ pkg.files = [
   "!src/**/__fixtures__/**",
   "!src/**/fixtures/**",
   "!src/**/__snapshots__/**",
+];
+// "skills" ships TanStack Intent agent skills (skills/*/SKILL.md) for packages
+// that have them, "src" (minus tests/fixtures/snapshots) backs the `aot` export
+// condition for Bun AOT consumers, and "licenses" + "THIRD_PARTY_NOTICES.md"
+// ship third-party licences of bundled assets; pack ignores entries that do not
+// exist in a given package. Asset exports keep the files they name.
+pkg.files = [
+  "dist",
+  ...(shipsSource ? sourceFiles : []),
   "skills",
   ...assetRoots,
   "README.md",
