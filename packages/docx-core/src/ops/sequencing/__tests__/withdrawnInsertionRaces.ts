@@ -124,11 +124,11 @@ const compiled = (
   }).unwrap().ops;
 };
 
-const pasteOf = (offset: number, text: string): EditorIntent => ({
+const pasteOf = (offset: number, pasted: ParagraphContent): EditorIntent => ({
   type: "replaceFragment",
   from: at(offset),
   to: at(offset),
-  paragraphs: [{ type: "paragraph", paraId: BLOCK, content: [run(text)] }],
+  paragraphs: [{ type: "paragraph", paraId: BLOCK, content: [pasted] }],
   openStart: 1,
   openEnd: 1,
 });
@@ -167,7 +167,7 @@ const baseOf = (container: Container): Document => {
   };
   return applyBatch(
     document,
-    compiled(document, pasteOf(FIRST_PIECE.length, PASTED), {
+    compiled(document, pasteOf(FIRST_PIECE.length, run(PASTED)), {
       author: "deleting",
       tracked: true,
       second: 0,
@@ -239,33 +239,45 @@ const deletionsBy = (author: string): Edit[] =>
 
 const DELETIONS = deletionsBy("deleting");
 
+/** A link goes into a control, and into no other link. */
+const PASTES: readonly { name: string; content: ParagraphContent }[] = [
+  { name: "text", content: run(TYPED) },
+  {
+    name: "a link",
+    content: { type: "hyperlink", anchor: "other", children: [run(TYPED)] },
+  },
+];
+
+const OFFSETS = Array.from({ length: TEXT_WIDTH + 1 }, (_, offset) => offset);
+
 const OTHER_EDITS: readonly Edit[] = [
-  ...Array.from({ length: TEXT_WIDTH + 1 }, (_, offset) => offset).flatMap(
-    (offset) =>
-      [true, false].flatMap((tracked) => [
-        {
-          name: `${tracked ? "suggest" : "type"} at ${offset}`,
-          types: true,
-          ops: (document: Document, lease: IdLease) =>
-            compiled(
-              document,
-              replaceOf(offset, offset, TYPED),
-              { author: "other", tracked, second: 2 },
-              lease,
-            ),
-        },
-        {
-          name: `paste ${tracked ? "suggested" : "directly"} at ${offset}`,
-          types: true,
-          ops: (document: Document, lease: IdLease) =>
-            compiled(
-              document,
-              pasteOf(offset, TYPED),
-              { author: "other", tracked, second: 2 },
-              lease,
-            ),
-        },
-      ]),
+  ...OFFSETS.flatMap((offset) =>
+    [true, false].map((tracked) => ({
+      name: `${tracked ? "suggest" : "type"} at ${offset}`,
+      types: true,
+      ops: (document: Document, lease: IdLease) =>
+        compiled(
+          document,
+          replaceOf(offset, offset, TYPED),
+          { author: "other", tracked, second: 2 },
+          lease,
+        ),
+    })),
+  ),
+  ...OFFSETS.flatMap((offset) =>
+    PASTES.flatMap(({ name, content }) =>
+      [true, false].map((tracked) => ({
+        name: `paste ${name} ${tracked ? "suggested" : "directly"} at ${offset}`,
+        types: true,
+        ops: (document: Document, lease: IdLease) =>
+          compiled(
+            document,
+            pasteOf(offset, content),
+            { author: "other", tracked, second: 2 },
+            lease,
+          ),
+      })),
+    ),
   ),
   ...deletionsBy("other"),
   ...Object.values(REVISION_DECISIONS).map((decided) => ({

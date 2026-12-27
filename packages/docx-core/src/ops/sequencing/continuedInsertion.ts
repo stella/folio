@@ -17,6 +17,7 @@ import type { Document } from "../../model/document";
 import { gapBeforeAll } from "../gaps";
 import {
   asParagraphContent,
+  canHoldNodes,
   childNodes,
   type InlineNode,
   leafSpans,
@@ -223,7 +224,8 @@ const UNTRACKED_RECORDS: ReadonlySet<InlineNode["type"]> = new Set([
  * The slice in the records its gap would cut, the fewest first. A concurrent
  * deletion of what stood between two pieces of a control makes them one
  * again, and cutting that one takes an id the insertion does not bring: its
- * author saw a gap between two controls.
+ * author saw a gap between two controls. It goes only into records that all
+ * can hold it: a link goes beside the pieces of a link, not into it.
  */
 const insideJoinedRecords = (
   document: Document,
@@ -239,10 +241,13 @@ const insideJoinedRecords = (
   const spanning = spanningRecords(content, [gapBeforeAll(at)], 0, 1);
   const end = spanning.findIndex(({ type }) => !UNTRACKED_RECORDS.has(type));
   const chain = end === -1 ? spanning : spanning.slice(0, end);
-  return chain.map((_, index) => {
+  return chain.flatMap((_, index) => {
     const depth = index + 1;
+    const around = chain.slice(0, depth);
+    if (!around.every((record) => canHoldNodes(record, slice.content)))
+      return [];
     let inside: readonly InlineNode[] = slice.content;
-    for (const record of chain.slice(0, depth).toReversed())
+    for (const record of around.toReversed())
       inside = [rebuildNode(record, inside)];
     return {
       content: asParagraphContent([...inside]),
