@@ -516,9 +516,19 @@ export const checkSequences = (
       walk(
         taken,
         directs.flatMap((direct) =>
-          directly(document, action).flatMap(
-            (read) => edit(direct, read, edits.length) ?? [],
-          ),
+          directly(document, action).flatMap((read) => {
+            const applied = edit(direct, read, edits.length);
+            // Without it, accepting this sequence would be held to nothing.
+            if (applied === undefined)
+              report({
+                sequence: taken.join(", "),
+                check: "direct edit",
+                cause: "refused",
+                right: "",
+                found: "",
+              });
+            return applied ?? [];
+          }),
         ),
         [...edits, next],
       );
