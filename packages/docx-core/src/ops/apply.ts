@@ -256,6 +256,8 @@ import {
   closeLostWaits,
   closeSpentCuts,
   coveredCuts,
+  type LostWaits,
+  lostWaits,
   openEdges,
 } from "./spentCuts";
 import { newHalfOfSplit } from "./splitHalf";
@@ -1178,6 +1180,21 @@ const sameFromEnd = (before: Paragraph, after: Paragraph, gap: Gap): Gap => {
   };
 };
 
+/** The nodes without `gone`, wherever they stand. */
+const withoutNodes = (
+  nodes: readonly InlineNode[],
+  gone: ReadonlySet<InlineNode>,
+): ParagraphContent[] =>
+  asParagraphContent(
+    nodes.flatMap((node) => {
+      if (gone.has(node)) return [];
+      const children = node.type === "run" ? undefined : childNodes(node);
+      return children === undefined
+        ? [node]
+        : [rebuildNode(node, withoutNodes(children, gone))];
+    }),
+  );
+
 type WithdrawCutsOptions = {
   document: Document;
   op: DeleteRangeOp;
@@ -1208,11 +1225,27 @@ const withdrawCuts = ({
   const covered = coveredCuts(paragraph.content, from, to);
   if (covered.size === 0) return undefined;
   const { story, blockId } = op.from;
-  // Each addition takes an id of its own: others of the same change stay.
+  // An addition whose change others carry too takes an id of its own: they
+  // stay. One alone keeps its id, which a join in another paragraph may name.
   const present = new Set(identityKeysIn(storyBody(document, story).content));
+  const elsewhere = new Set(
+    identityKeysIn(
+      storyParagraphs(storyBody(document, story)).map((located) =>
+        located.paragraph === paragraph
+          ? withContent(paragraph, withoutNodes(paragraph.content, covered))
+          : located.paragraph,
+      ),
+    ),
+  );
   const ids = new Map<InlineNode, number>();
   let next = MAX_REVISION_ID;
   for (const addition of covered) {
+    if (!isTrackedWrapper(addition)) continue;
+    const { id } = addition.info;
+    if (!elsewhere.has(slotKey({ space: IDENTITY_SPACES.REVISION, id }))) {
+      ids.set(addition, id);
+      continue;
+    }
     while (present.has(slotKey({ space: IDENTITY_SPACES.REVISION, id: next })))
       next -= 1;
     ids.set(addition, next);
@@ -1289,7 +1322,7 @@ const withdrawCuts = ({
     op: {
       type: DOCUMENT_OP_TYPES.RESOLVE_REVISION,
       story,
-      revisionIds: [...ids.values()],
+      revisionIds: [...new Set(ids.values())],
       decision: REVISION_DECISIONS.REJECT,
     },
     applyOps,
@@ -1312,6 +1345,57 @@ const withdrawCuts = ({
   return others.error.reason === DOCUMENT_OP_REFUSAL_REASONS.NO_CHANGE
     ? Result.ok(left.content)
     : Result.err(others.error);
+};
+
+type CloseWaitsElsewhereOptions = {
+  before: Document;
+  edit: Applied;
+  story: OpStory;
+  /** The paragraph the edit changed, whose own joins it closed. */
+  blockId: string;
+  lost: LostWaits | undefined;
+  applyOps: ApplyOps;
+};
+
+/**
+ * The edit with the joins of the other paragraphs closed too that waited on
+ * a change it took: a split may have parted the changes of one join.
+ */
+const closeWaitsElsewhere = ({
+  before,
+  edit,
+  story,
+  blockId,
+  lost,
+  applyOps,
+}: CloseWaitsElsewhereOptions): Applied => {
+  if (lost === undefined || edit.isErr()) return edit;
+  const ops = storyParagraphs(storyBody(edit.value.document, story)).flatMap(
+    ({ paragraph }): DocumentOp[] => {
+      if (
+        paragraph.paraId === undefined ||
+        idKey(paragraph.paraId) === idKey(blockId)
+      )
+        return [];
+      const content = closeLostWaits(paragraph.content, lost);
+      return content === paragraph.content
+        ? []
+        : [
+            {
+              type: DOCUMENT_OP_TYPES.REPLACE_INLINE,
+              story,
+              blockId: paragraph.paraId,
+              expected: paragraph.content,
+              content: asParagraphContent(content),
+            },
+          ];
+    },
+  );
+  if (ops.length === 0) return edit;
+  const closed = applyOps(edit.value.document, ops);
+  return closed.isErr()
+    ? Result.err(closed.error)
+    : Result.ok(combineEdits(before, [edit.value, closed.value]));
 };
 
 const deleteRange = (
@@ -1518,7 +1602,7 @@ const deleteRange = (
     }
     ({ content, retired } = joined.value);
   }
-  const waited = closeLostWaits({
+  const lost = lostWaits({
     before: paragraph.content,
     after: content,
     standsElsewhere: (id) =>
@@ -1530,6 +1614,7 @@ const deleteRange = (
           ),
       ),
   });
+  const waited = lost === undefined ? content : closeLostWaits(content, lost);
   const closesWait = waited !== content;
   if (closesWait) content = asParagraphContent(waited);
   const edit = editOne(
@@ -1577,7 +1662,14 @@ const deleteRange = (
   );
   return retireExhaustedComments({
     before: document,
-    edit,
+    edit: closeWaitsElsewhere({
+      before: document,
+      edit,
+      story,
+      blockId: op.from.blockId,
+      lost,
+      applyOps,
+    }),
     applyOps,
     selectedIds: removedComments,
     ownedIds,

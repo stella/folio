@@ -133,4 +133,28 @@ describe("a direct deletion of what a join waits on", () => {
     expect(textOf(contentOf(second))).toBe("c");
     expectNoLostWait(second);
   });
+
+  test("a join across a paragraph split keeps its changes named", () => {
+    const first = applied(source, deletion(4, 8));
+    const split = applied(first, {
+      type: DOCUMENT_OP_TYPES.SPLIT_BLOCK,
+      at: { story: OP_STORIES.MAIN, blockId: BLOCK_ID, offset: 1 },
+      newBlockId: "00000002",
+    });
+    const blocks = split.package.document.content;
+    expect(blocks).toHaveLength(2);
+    for (const block of blocks) {
+      if (block.type !== "paragraph" || block.paraId === undefined) continue;
+      if (textOf(block.content) !== "bcdg") continue;
+      const after = applied(split, {
+        type: DOCUMENT_OP_TYPES.DELETE_RANGE,
+        from: { story: OP_STORIES.MAIN, blockId: block.paraId, offset: 0 },
+        to: { story: OP_STORIES.MAIN, blockId: block.paraId, offset: 3 },
+      });
+      expect(textOf(contentOf(after))).toBe("ag");
+      expectNoLostWait(after);
+      return;
+    }
+    throw new Error("The inserted words stand in a paragraph of their own.");
+  });
 });
