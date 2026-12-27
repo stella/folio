@@ -93,9 +93,10 @@ const deleted = (from: number, to: number): DocumentOp => ({
   from: at(CUT, from),
   to: at(CUT, to),
 });
-const contentOf = (document: Document) =>
+type ReadDocument = Parameters<typeof readModel>[0];
+const contentOf = (document: ReadDocument) =>
   readModel(document).package.document.content;
-const textIn = (document: Document): string =>
+const textIn = (document: ReadDocument): string =>
   storyParagraphs(readModel(document).package.document)
     .map(({ paragraph }) => paragraphLogicalText(paragraph))
     .join("|");
