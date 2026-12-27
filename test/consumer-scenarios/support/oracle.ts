@@ -28,7 +28,10 @@ import {
   anchoredTextBoxId,
   textBoxAnchorIdOf,
 } from "@stll/folio-core/prosemirror/anchoredTextBoxes";
-import { expectParagraphAttrs } from "@stll/folio-core/prosemirror/attrs";
+import {
+  expectParagraphAttrs,
+  expectPreservedXmlAttrs,
+} from "@stll/folio-core/prosemirror/attrs";
 import {
   FOLIO_DOCUMENT_OPERATION_TYPES,
   type FolioDocumentOperationType,
@@ -1103,7 +1106,7 @@ export type Model = {
   inTextBox?: ReadonlySet<string>;
   /** Where each text-box paragraph's box is anchored in the live paragraph holding it. */
   textBoxAnchors?: ReadonlyMap<string, TextBoxAnchor>;
-  /** The live paragraphs whose opaque inline content a row owns. */
+  /** The live paragraphs whose captured content no strike can hold. */
   capturedInline?: ReadonlySet<string>;
   /**
    * The story in the resolved pre-state. A removed one (a note whose
@@ -4763,8 +4766,9 @@ const materialize = (
   const listedEarly = new Set<ModelRow>();
   const emit = (row: ModelRow) => {
     for (const inserted of row.before) emit(inserted);
-    // A suggested row deletion leaves opaque inline paragraphs and a text
-    // box's own story visible. Accepting the row removes both.
+    // A suggested row deletion leaves visible a paragraph whose captured
+    // content no strike can hold, and a text box's own story. Accepting the
+    // row removes both.
     const visiblePendingRow =
       model.mode === "suggested" &&
       row.rowDeleted === true &&
@@ -6068,6 +6072,25 @@ const liveTextBoxAnchors = (
   return anchors;
 };
 
+/**
+ * Whether captured inline content keeps its paragraph out of a suggested row
+ * deletion's strike. A mark that shows nothing, such as a spelling mark, a run
+ * and a phonetic guide in one go inside the strike. Other content with words
+ * of its own keeps its bytes, and so does a link or a field, whose content a
+ * strike would go into, and a drawing with a text box, whose paragraphs have
+ * records of their own.
+ */
+export const staysUnstruck = ({
+  xml,
+  text,
+}: {
+  xml: string;
+  text: string;
+}): boolean =>
+  /<w:p[\s>]/u.test(xml) ||
+  (!/^<w:(?:r|ruby)[\s>]/u.test(xml) &&
+    (text !== "" || /<w:(?:hyperlink|fldSimple)[\s/>]/u.test(xml)));
+
 const capturedInlineParagraphs = (
   reviewer: Reviewer,
   story: Story,
@@ -6080,7 +6103,11 @@ const capturedInlineParagraphs = (
     const { paraId } = expectParagraphAttrs(node);
     if (typeof paraId !== "string") return false;
     node.descendants((child) => {
-      if (child.type.name === "preservedXml") ids.add(paraId);
+      if (
+        child.type.name === "preservedXml" &&
+        staysUnstruck(expectPreservedXmlAttrs(child))
+      )
+        ids.add(paraId);
     });
     return false;
   });

@@ -818,7 +818,7 @@ class UnrepresentableTrackedCaptureError extends UnrepresentableTrackedCaptureEr
 /** Whether a capture is plain runs whose text a respelling can reach. */
 const isPlainRunCapture = (xml: string): boolean =>
   /^<w:r[\s>]/u.test(xml) &&
-  !/<w:(?:drawing|pict|object)\b|<mc:AlternateContent\b/u.test(xml);
+  !/<(?:[\w.-]+:)?(?:drawing|pict|object|AlternateContent)\b/u.test(xml);
 
 /**
  * Preserved markup inside a revision, spelled the way the revision spells its
