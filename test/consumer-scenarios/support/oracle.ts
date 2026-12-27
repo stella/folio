@@ -6068,12 +6068,19 @@ const liveTextBoxAnchors = (
 
 /**
  * Whether captured inline content keeps its paragraph out of a suggested row
- * deletion's strike. A mark that shows nothing, such as a spelling mark, and
- * a run go inside the strike. Other content with words of its own keeps its
- * bytes, and so does a link or a field, whose content a strike would go into.
+ * deletion's strike. A mark that shows nothing, such as a spelling mark, a run
+ * and a phonetic guide in one go inside the strike. Other content with words
+ * of its own keeps its bytes, and so does a link or a field, whose content a
+ * strike would go into.
  */
-const staysUnstruck = ({ xml, text }: { xml: string; text: string }): boolean =>
-  !/^<w:r[\s>]/u.test(xml) &&
+export const staysUnstruck = ({
+  xml,
+  text,
+}: {
+  xml: string;
+  text: string;
+}): boolean =>
+  !/^<w:(?:r|ruby)[\s>]/u.test(xml) &&
   (text !== "" || /<w:(?:hyperlink|fldSimple)[\s/>]/u.test(xml));
 
 const capturedInlineParagraphs = (

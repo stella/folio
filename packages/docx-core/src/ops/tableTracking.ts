@@ -201,14 +201,6 @@ const rowMoveOwners = (cells: readonly TableCell[]) => {
     : undefined;
 };
 
-const holdsCapturedInline = (items: readonly InlineNode[]): boolean =>
-  items.some(
-    (item) =>
-      item.type === "preservedInline" ||
-      item.type === "preservedXml" ||
-      holdsCapturedInline(childNodes(item) ?? []),
-  );
-
 type RowContentOptions = {
   paragraph: Paragraph;
   kind: WrapKind;
@@ -227,7 +219,7 @@ const recordRowContent = ({
 }: RowContentOptions): ReturnType<typeof wrapTracked> => {
   if (!recordHoldsCaptures({ nodes: paragraph.content, kind }))
     return { kind: "unchanged" };
-  const wrapped = wrapTracked({
+  return wrapTracked({
     items: paragraph.content,
     from: { offset: 0, zeroWidthBefore: 0 },
     to: {
@@ -240,9 +232,6 @@ const recordRowContent = ({
       ? { commentAnchors: "stand" as const }
       : {}),
   });
-  return wrapped.kind === "refused" && holdsCapturedInline(paragraph.content)
-    ? { kind: "unchanged" }
-    : wrapped;
 };
 
 type TrackTableRowsOptions = {

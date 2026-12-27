@@ -108,6 +108,10 @@ const PIECE_NAMES = Object.keys(PIECES).filter(isPieceName);
 
 /** Captured content whose words a deletion cannot respell where they stand. */
 const UNSPELLABLE = {
+  "drawing under a prefix of its own": captured(
+    '<w:r><q:drawing xmlns:q="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:p><w:r><w:t>inside</w:t></w:r></w:p></q:drawing></w:r>',
+    "inside",
+  ),
   wrapper: captured(
     '<w:customXml w:element="clause"><w:r><w:t>inside</w:t></w:r></w:customXml>',
     "inside",

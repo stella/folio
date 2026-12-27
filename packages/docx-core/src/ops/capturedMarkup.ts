@@ -45,7 +45,7 @@ const rootOf = (xml: string): XmlElement | undefined => {
 /** Whether a capture is a run whose text a save spells as its record asks. */
 const isPlainRun = (xml: string): boolean =>
   /^<w:r[\s>]/u.test(xml) &&
-  !/<w:(?:drawing|pict|object)\b|<mc:AlternateContent\b/u.test(xml);
+  !/<(?:[\w.-]+:)?(?:drawing|pict|object|AlternateContent)\b/u.test(xml);
 
 type RecordCapturesOptions = {
   nodes: readonly InlineNode[];
