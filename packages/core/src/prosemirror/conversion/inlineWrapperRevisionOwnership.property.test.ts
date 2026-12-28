@@ -7,6 +7,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { parseParagraph } from "../../docx/paragraphParser";
+import { FOLIO_REVIEW_HISTORY_NAMESPACE } from "../../docx/reviewHistoryNamespace";
 import { serializeParagraph } from "../../docx/serializer/paragraphSerializer";
 import { parseXmlDocument } from "../../docx/xmlParser";
 import type { Paragraph } from "../../types/document";
@@ -72,7 +73,7 @@ const saveThroughEditor = (xml: string): string =>
   serializeParagraph(throughEditor(parseParagraphXml(xml)));
 
 const paragraph = (body: string): string =>
-  `<w:p xmlns:w="${WORDPROCESSINGML_NAMESPACE}">${body}</w:p>`;
+  `<w:p xmlns:w="${WORDPROCESSINGML_NAMESPACE}" xmlns:folio="${FOLIO_REVIEW_HISTORY_NAMESPACE}">${body}</w:p>`;
 
 const revisionXml = ({ id, name }: RevisionFixture, content: string): string =>
   `<w:${name} w:id="${id}" w:author="Reviewer ${id}" w:date="2026-09-22T10:00:00Z">` +

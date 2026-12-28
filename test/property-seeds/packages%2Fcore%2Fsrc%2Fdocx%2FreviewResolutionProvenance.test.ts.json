@@ -22,6 +22,14 @@
       "digest": "422242db",
       "note": "Nested moved hyperlinks must survive serializer/parser segmentation and preserve link identity.",
       "date": "2026-10-08"
+    },
+    {
+      "seed": -771630456,
+      "path": "69:4:2:4:4:4",
+      "digest": "1ad38bba",
+      "counterexample": "[[\"inlineSdt\",\"customXml\",\"simpleField\"],\"plain\",\"linked\",\"every\",{\"before\":0,\"after\":0,\"remove\":0}]",
+      "note": "A simple field's revision splits around custom XML even when a content control contains the link.",
+      "date": "2026-12-28"
     }
   ]
 }

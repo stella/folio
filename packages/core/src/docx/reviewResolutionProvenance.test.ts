@@ -47,11 +47,13 @@ import { serializeParagraph } from "./serializer/paragraphSerializer";
 import { serializePartElement } from "./serializer/partNamespaces";
 import {
   findChild,
+  getAttributeByNamespaceUri,
   getChildElements,
   getLocalName,
   NAMESPACES,
   parseXmlDocument,
   WORDPROCESSINGML_NAMESPACE_URIS,
+  type XmlElement,
 } from "./xmlParser";
 
 setDefaultTimeout(propertyTestTimeout(30_000));
@@ -959,6 +961,35 @@ const RECURSIVE_CONTAINER_KINDS = {
   ),
 } satisfies Record<RecursiveInlineContainerKind, fc.Arbitrary<string>>;
 
+type OwnerPiece = {
+  split: { piece: number; pieces: number } | undefined;
+  joins: TrackedRunChange["resolutionJoins"];
+};
+
+const savedOwnerPieces = (paragraph: XmlElement) => {
+  const owners = new Map<number, OwnerPiece[]>();
+  const visit = (node: XmlElement) => {
+    if (
+      WORDPROCESSINGML_NAMESPACE_URIS.has(node.namespaceUri ?? "") &&
+      ["ins", "del", "moveFrom", "moveTo"].includes(getLocalName(node.name))
+    ) {
+      const id = Number(
+        getAttributeByNamespaceUri(node, WORDPROCESSINGML_NAMESPACE_URIS, "id"),
+      );
+      const parts = owners.get(id) ?? [];
+      const split = parseSplitResolutionPiece(node);
+      parts.push({
+        split: split && { piece: split.piece, pieces: split.pieces },
+        joins: split ? split.joins : parseResolutionJoins(node),
+      });
+      owners.set(id, parts);
+    }
+    for (const child of getChildElements(node)) visit(child);
+  };
+  visit(paragraph);
+  return owners;
+};
+
 test(
   "generated nested lifting splits provenance into pieces and reads it back",
   async () => {
@@ -1000,11 +1031,32 @@ test(
                   },
                 ]
               : [leaf];
+          // Each layer adds a run on either side. They share the existing
+          // edge runs unless a lifted shell separates them from those runs.
+          let pieces = 1;
+          let liftedEdge = link === "linked";
+          let holdsCustomXml = false;
+          const expected = new Map<number, OwnerPiece[]>();
           let owners = 0;
-          let exposedLink = link === "linked";
-          // Owners whose joins travel as split pieces around the lifted link.
+          // Owners whose joins travel in pieces across a link or custom XML.
           let splitOwners = 0;
+          const recordOwner = (id: number, retains: boolean) => {
+            const split = pieces > 1 || liftedEdge;
+            if (retains) {
+              owners++;
+              if (split) splitOwners++;
+            }
+            expected.set(
+              id,
+              Array.from({ length: pieces }, (_, piece) => ({
+                split: split ? { piece, pieces } : undefined,
+                joins: retains && piece === 0 ? joins : undefined,
+              })),
+            );
+          };
           for (const [index, kind] of kinds.entries()) {
+            if (liftedEdge) pieces += 2;
+            liftedEdge = false;
             const retains =
               provenance === "every" ||
               (provenance === "inner" && index === 0) ||
@@ -1022,10 +1074,7 @@ test(
               case "deletion":
               case "moveFrom":
               case "moveTo":
-                if (retains) {
-                  owners++;
-                  if (exposedLink) splitOwners++;
-                }
+                recordOwner(index + 1, retains);
                 content = [
                   {
                     type: kind,
@@ -1036,10 +1085,7 @@ test(
                 ];
                 break;
               case "simpleField":
-                if (retains) {
-                  owners++;
-                  if (exposedLink) splitOwners++;
-                }
+                recordOwner(index + 1, retains);
                 content = [
                   {
                     type: "simpleField",
@@ -1057,7 +1103,9 @@ test(
                 ];
                 break;
               case "inlineSdt":
-                exposedLink = false;
+                // A control contains a link, but moves out with custom XML.
+                if (!holdsCustomXml) pieces = 1;
+                liftedEdge = holdsCustomXml;
                 content = [
                   {
                     type: "inlineSdt",
@@ -1068,6 +1116,7 @@ test(
                 break;
               case "bidiEmbedding":
               case "bidiOverride":
+                liftedEdge = holdsCustomXml;
                 content = [
                   {
                     type: "inlineWrapper",
@@ -1081,6 +1130,8 @@ test(
                 break;
               case "smartTag":
               case "customXml":
+                if (kind === "customXml") holdsCustomXml = true;
+                liftedEdge = holdsCustomXml;
                 content = [
                   {
                     type: "inlineWrapper",
@@ -1097,6 +1148,7 @@ test(
               }
             }
           }
+          recordOwner(100, false);
           // Every generated container stack is inside a tracked owner, including
           // stacks made entirely from fields, transparent wrappers and controls.
           content = [
@@ -1108,6 +1160,13 @@ test(
           ];
           const paragraph: Paragraph = { type: "paragraph", content };
           const xml = serializeParagraph(paragraph);
+          const parsedRoot = element(
+            `<root xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:folio="${FOLIO_REVIEW_HISTORY_NAMESPACE}">${xml}</root>`,
+          );
+          const parsedParagraph = findChild(parsedRoot, "w", "p");
+          if (!parsedParagraph)
+            throw new TypeError("Generated paragraph disappeared.");
+          expect(savedOwnerPieces(parsedParagraph)).toEqual(expected);
           expectNoHyperlinkInsideRevision(xml);
           expect(xml.match(/folio:resolutionJoins=/gu)?.length ?? 0).toBe(
             owners - splitOwners,
@@ -1120,12 +1179,6 @@ test(
           ).toBe(splitOwners);
           if (owners > splitOwners)
             expect(xml).toContain(serializeResolutionJoins(joins));
-          const parsedRoot = element(
-            `<root xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:folio="${FOLIO_REVIEW_HISTORY_NAMESPACE}">${xml}</root>`,
-          );
-          const parsedParagraph = findChild(parsedRoot, "w", "p");
-          if (!parsedParagraph)
-            throw new TypeError("Generated paragraph disappeared.");
           const reopenedXml = serializeParagraph(
             parseParagraph(parsedParagraph, null, null, null),
           );

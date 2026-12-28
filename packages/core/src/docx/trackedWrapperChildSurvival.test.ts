@@ -19,6 +19,12 @@ import * as fc from "fast-check";
 import { EditorState } from "prosemirror-state";
 
 import {
+  applyDocumentOp,
+  DOCUMENT_OP_TYPES,
+  OP_STORIES,
+} from "@stll/docx-core/ops";
+
+import {
   propertyConfig,
   propertyTestTimeout,
 } from "../../../../test/property-testing";
@@ -31,6 +37,7 @@ import { toProseDoc } from "../prosemirror/conversion/toProseDoc";
 import { schema } from "../prosemirror/schema";
 import type { Document, Paragraph } from "../types/document";
 import { parseParagraph } from "./paragraphParser";
+import { FOLIO_REVIEW_HISTORY_NAMESPACE } from "./reviewHistoryNamespace";
 import { serializeParagraph } from "./serializer/paragraphSerializer";
 import { parseXmlDocument, type XmlElement } from "./xmlParser";
 
@@ -232,3 +239,67 @@ describe("resolving the change resolves the markup inside it", () => {
 function tagToType(tag: "ins" | "del"): "insertion" | "deletion" {
   return tag === "ins" ? "insertion" : "deletion";
 }
+
+/** The paragraph after one document operation decides its tracked change. */
+const resolveByOperation = (
+  paragraph: Paragraph,
+  decision: Resolution,
+): Document =>
+  applyDocumentOp(wrapParagraph(paragraph), {
+    type: DOCUMENT_OP_TYPES.RESOLVE_REVISION,
+    story: OP_STORIES.MAIN,
+    revisionIds: [1],
+    decision,
+  }).unwrap().document;
+
+describe("a w:customXml moved out of a tracked change keeps the change inside itself", () => {
+  const KEPT_BY = {
+    ins: "accept",
+    del: "reject",
+    moveFrom: "reject",
+    moveTo: "accept",
+  } as const satisfies Record<(typeof WRAPPERS)[number]["tag"], Resolution>;
+  const NAMESPACES =
+    `xmlns:w="${W}" xmlns:folio="${FOLIO_REVIEW_HISTORY_NAMESPACE}" ` +
+    'xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml"';
+
+  for (const { tag } of WRAPPERS) {
+    for (const decision of ["accept", "reject"] as const) {
+      test(`w:${tag} is still decided by ${decision} after a save`, () => {
+        const text = tag === "del" ? "delText" : "t";
+        const saved = serializeParagraph(
+          parseParagraphXml(
+            `<w:p ${NAMESPACES} w14:paraId="10000001"><w:r><w:t>before</w:t></w:r>` +
+              `<w:${tag} w:id="1" w:author="Reviewer" w:date="2024-01-01T00:00:00Z">` +
+              `<w:customXml w:uri="urn:example" w:element="term"><w:r><w:${text}>tagged</w:${text}></w:r></w:customXml>` +
+              `</w:${tag}><w:r><w:t>after</w:t></w:r></w:p>`,
+          ),
+        );
+        // The change wraps the text inside the tag, never the tag itself.
+        expect(insideWrapper(saved, "customXml")).toMatch(
+          new RegExp(`^<w:${tag} [^>]*>.*tagged.*</w:${tag}>$`, "u"),
+        );
+        expect(insideWrapper(saved, tag)).not.toContain("<w:customXml");
+
+        const reopened = parseParagraphXml(
+          saved.replace("<w:p", `<w:p ${NAMESPACES}`),
+        );
+        for (const resolve of [resolveAll, resolveByOperation]) {
+          const result = resolve(reopened, decision)
+            .package.document.content.map((block) =>
+              block.type === "paragraph" ? serializeParagraph(block) : "",
+            )
+            .join("");
+          const kept = KEPT_BY[tag] === decision;
+          expect(result.replaceAll(/<[^>]*>/gu, "")).toBe(
+            kept ? "beforetaggedafter" : "beforeafter",
+          );
+          expect(result).not.toMatch(/<w:(?:ins|del|moveFrom|moveTo)\b/u);
+          if (kept) {
+            expect(insideWrapper(result, "customXml")).toContain("tagged");
+          }
+        }
+      });
+    }
+  }
+});
