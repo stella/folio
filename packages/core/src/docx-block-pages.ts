@@ -3,11 +3,16 @@ import { Result } from "better-result";
 import manifest from "../package.json" with { type: "json" };
 import { createFolioAIEditSnapshot } from "./ai-edits/snapshot";
 import type { FolioAIBlockAnchor } from "./ai-edits/types";
+import {
+  type PrimitiveBounds,
+  rotatedBounds,
+} from "./display-list/build/primitiveBounds";
 import type {
   DisplayHitRegion,
   DisplayList,
   DisplayPrimitive,
 } from "./display-list/types";
+import { prepareCanonicalDocxInput } from "./docx/canonicalSessionInput";
 import type { FieldClock } from "./fields/fieldClock";
 import {
   createFontsourceFaces,
@@ -18,14 +23,9 @@ import {
   installHeadlessMeasureProvider,
 } from "./fonts/headlessMeasure";
 import { layoutHeadlessDisplayList } from "./headless-display-list";
-import type { HeadlessLayoutError, HeadlessLayoutGap } from "./headless-layout";
+import { HeadlessLayoutError, type HeadlessLayoutGap } from "./headless-layout";
 import { runExclusively } from "./internal/headlessQueue";
-import {
-  intersectBands,
-  isTextOutsideBand,
-  type VisibleBand,
-} from "./layout-engine/measure/tableVisibleBand";
-import { ensureParaIdsInDoc } from "./prosemirror/paraIds";
+import { isTextOutsideBand } from "./layout-engine/measure/tableVisibleBand";
 import type { DocxInput } from "./utils/docxInput";
 import { itemBefore } from "./utils/listItems";
 
@@ -54,13 +54,15 @@ const anchorAt = (anchors: readonly FolioAIBlockAnchor[], position: number) => {
   return anchor && position < anchor.to ? anchor : undefined;
 };
 
+type Visible = (box: PrimitiveBounds) => boolean;
+
 // Numbered lines can keep a marker even where the page only shows their
 // spacing. Compare its painted font box with the same band as the renderer.
 const lineVisible = (
   region: DisplayHitRegion,
   primitives: readonly DisplayPrimitive[],
   fonts: DisplayList["fonts"],
-  band: VisibleBand,
+  visible: Visible,
 ): boolean => {
   for (let i = region.from; i < region.to; i++) {
     const run = primitives.at(i);
@@ -68,11 +70,12 @@ const lineVisible = (
       const face = fonts.at(run.font);
       if (
         face &&
-        !isTextOutsideBand(
-          band,
-          run.baselineYPx - run.fontSizePx * face.fontBoxAscentRatio,
-          run.baselineYPx + run.fontSizePx * face.fontBoxDescentRatio,
-        )
+        visible({
+          left: run.xPx,
+          right: run.xPx + run.advancesPx.reduce((total, x) => total + x, 0),
+          top: run.baselineYPx - run.fontSizePx * face.fontBoxAscentRatio,
+          bottom: run.baselineYPx + run.fontSizePx * face.fontBoxDescentRatio,
+        })
       )
         return true;
     } else if (
@@ -80,9 +83,17 @@ const lineVisible = (
       run?.kind === "clipGroup" ||
       run?.kind === "rotateGroup"
     ) {
-      const { yPx, heightPx } =
+      const { xPx, widthPx, yPx, heightPx } =
         run.kind === "rotateGroup" ? region.rect : run.rect;
-      if (!isTextOutsideBand(band, yPx, yPx + heightPx)) return true;
+      if (
+        visible({
+          left: xPx,
+          right: xPx + widthPx,
+          top: yPx,
+          bottom: yPx + heightPx,
+        })
+      )
+        return true;
     }
   }
   return false;
@@ -97,12 +108,12 @@ const paintedPages = (
     regions: readonly DisplayHitRegion[],
     primitives: readonly DisplayPrimitive[],
     page: number,
-    band?: VisibleBand,
+    visible?: Visible,
   ): void => {
     for (const region of regions) {
       const range = region.model?.pmRange;
       if (region.kind === "line" && range?.story.kind === "body") {
-        if (band && !lineVisible(region, primitives, list.fonts, band))
+        if (visible && !lineVisible(region, primitives, list.fonts, visible))
           continue;
         const anchor = anchorAt(anchors, range.start);
         if (anchor) {
@@ -110,7 +121,7 @@ const paintedPages = (
           spans.set(anchor.id, { first: prior?.first ?? page, last: page });
         }
       }
-      visit(region.children, primitives, page, band);
+      visit(region.children, primitives, page, visible);
     }
   };
   // Split rows paint their visible lines in a clip group. Rotated cells
@@ -118,20 +129,33 @@ const paintedPages = (
   const visitGroups = (
     primitives: readonly DisplayPrimitive[],
     page: number,
-    band?: VisibleBand,
+    visible?: Visible,
   ): void => {
     for (const primitive of primitives) {
       if (primitive.kind === "clipGroup") {
         const { yPx, heightPx } = primitive.rect;
         const clip = { top: yPx, bottom: yPx + heightPx };
-        const visible = band ? intersectBands(band, clip) : clip;
-        visit(primitive.regions, primitive.children, page, visible);
-        visitGroups(primitive.children, page, visible);
+        const clipped = (box: PrimitiveBounds) =>
+          !isTextOutsideBand(clip, box.top, box.bottom) &&
+          (!visible ||
+            visible({
+              ...box,
+              top: Math.max(box.top, clip.top),
+              bottom: Math.min(box.bottom, clip.bottom),
+            }));
+        visit(primitive.regions, primitive.children, page, clipped);
+        visitGroups(primitive.children, page, clipped);
       } else if (primitive.kind === "rotateGroup") {
-        visit(primitive.regions, primitive.children, page);
-        visitGroups(primitive.children, page);
+        const transformed =
+          visible &&
+          ((box: PrimitiveBounds) => {
+            const parent = rotatedBounds(primitive, box);
+            return parent !== undefined && visible(parent);
+          });
+        visit(primitive.regions, primitive.children, page, transformed);
+        visitGroups(primitive.children, page, transformed);
       } else if (primitive.kind === "opacityGroup" && primitive.opacity > 0) {
-        visitGroups(primitive.children, page, band);
+        visitGroups(primitive.children, page, visible);
       }
     }
   };
@@ -150,17 +174,23 @@ export const docxBlockPages = (
   options: { readonly fonts: FontsourceFiles; readonly clock: FieldClock },
 ): Promise<Result<DocxBlockPages, HeadlessLayoutError>> =>
   runExclusively(async () => {
+    const prepared = await prepareCanonicalDocxInput(input);
+    if (prepared.isErr())
+      return Result.err(
+        new HeadlessLayoutError({
+          message: "The package could not be prepared for layout.",
+          cause: prepared.error,
+        }),
+      );
     const faces = createFontsourceFaces(options.fonts);
     const measure = installHeadlessMeasureProvider(faces.source);
-    const built = await layoutHeadlessDisplayList(input, {
+    const built = await layoutHeadlessDisplayList(prepared.value, {
       cellTextMode: "interactive",
       clock: options.clock,
     });
     if (built.isErr()) return Result.err(built.error);
     const { laidOut, list } = built.value;
-    const snapshot = createFolioAIEditSnapshot(
-      ensureParaIdsInDoc(laidOut.proseDoc),
-    );
+    const snapshot = createFolioAIEditSnapshot(laidOut.proseDoc);
     const anchors = Object.values(snapshot.anchors).toSorted(
       (a, b) => a.from - b.from,
     );
