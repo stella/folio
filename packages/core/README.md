@@ -72,6 +72,11 @@ if (result.isOk()) {
 }
 ```
 
+When a table row splits across pages, the range can include one extra page for
+text rotated by an angle other than a multiple of 90 degrees, including text in a
+rotated box inside another box. A paragraph containing only an anchored picture
+or drawing may have no entry.
+
 A block with no rendered line has no entry. Font substitutions and differences
 in text measurement can move a line across a page break. Match the reader's
 fonts and field clock. Cache the result with the document version, font set,
