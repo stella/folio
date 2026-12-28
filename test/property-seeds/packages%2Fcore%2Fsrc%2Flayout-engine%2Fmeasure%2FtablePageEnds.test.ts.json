@@ -1,0 +1,12 @@
+{
+  "folio-core.floating-table-page-ends": [
+    {
+      "seed": 1899911726,
+      "path": "123:2:7:9:5:9:2:2:7:5:5:6:6:9:22:22:27:23:28:25:23:24:24",
+      "digest": "714aaf1f",
+      "counterexample": "[[{\"type\":\"table\",\"rows\":34,\"side\":\"left\"},{\"type\":\"text\",\"words\":343,\"keepLines\":false,\"keepNext\":false},{\"type\":\"table\",\"rows\":4,\"side\":\"right\"},{\"type\":\"text\",\"words\":534,\"keepLines\":true,\"keepNext\":false},{\"type\":\"table\",\"rows\":46,\"side\":\"left\"},{\"type\":\"text\",\"words\":400,\"keepLines\":false,\"keepNext\":false}],false]",
+      "note": "Reflow moves a later table and the final line retains its inset on the next page.",
+      "date": "2026-12-28"
+    }
+  ]
+}
