@@ -1032,7 +1032,37 @@ function serializeTrackedChange(change: TrackedRunChange): string {
 
 type TrackedInlineSegment =
   | { type: "plain"; xml: string }
-  | { type: "hyperlink"; hyperlink: Hyperlink; xml: string };
+  | { type: "hyperlink"; hyperlink: Hyperlink; xml: string }
+  | {
+      type: "container";
+      owner: InlineWrapper | InlineSdt | Hyperlink;
+      children: TrackedInlineSegment[];
+    };
+
+/** A lifted shell is one piece even when its contents need several revision marks. */
+const liftedShell = (
+  owner: InlineWrapper | InlineSdt | Hyperlink,
+  inner: string,
+): string => {
+  const split = serializeSplitResolutionPiece({ piece: 0, pieces: 1 });
+  switch (owner.type) {
+    case "hyperlink":
+      return `<w:hyperlink${split}${hyperlinkAttributes(owner)}>${inner}</w:hyperlink>`;
+    case "inlineSdt":
+      return serializeSdtWrapper(owner.properties, inner).replace(
+        /^<w:sdt\b/u,
+        `<w:sdt${split}`,
+      );
+    case "inlineWrapper":
+      return serializeInlineWrapperMarkup(owner, inner).replace(
+        /^<([^\s>/]+)/u,
+        `<$1${split}`,
+      );
+  }
+};
+
+const containsLiftedShell = (segments: readonly TrackedInlineSegment[]) =>
+  segments.some((segment) => segment.type === "container");
 
 const emitTrackedInlineSegments = (
   segments: readonly TrackedInlineSegment[],
@@ -1042,6 +1072,11 @@ const emitTrackedInlineSegments = (
       switch (segment.type) {
         case "plain":
           return segment.xml;
+        case "container":
+          return liftedShell(
+            segment.owner,
+            emitTrackedInlineSegments(segment.children),
+          );
         case "hyperlink":
           return `<w:hyperlink${hyperlinkAttributes(segment.hyperlink)}>${segment.xml}</w:hyperlink>`;
         default: {
@@ -1069,6 +1104,13 @@ const wrapTrackedInlineSegments = (
     switch (segment.type) {
       case "plain":
         pending.push(segment.xml);
+        break;
+      case "container":
+        flush();
+        result.push({
+          ...segment,
+          children: wrapTrackedInlineSegments(segment.children, wrap),
+        });
         break;
       case "hyperlink":
         flush();
@@ -1102,7 +1144,7 @@ const trackedChangeSegments = (
   // also records ownership, so enclosing links can be restored below it.
   const joins = change.resolutionJoins;
   const pieces = wrappedPieceCount(segments);
-  if (pieces > 1 || segments.some((part) => part.type === "hyperlink")) {
+  if (pieces > 1 || segments.some((part) => part.type !== "plain")) {
     let piece = 0;
     return wrapTrackedInlineSegments(segments, (xml) => {
       const split = serializeSplitResolutionPiece(
@@ -1133,7 +1175,8 @@ const wrappedPieceCount = (
       if (!plain) count += 1;
       plain = true;
     } else {
-      count += 1;
+      count +=
+        segment.type === "container" ? wrappedPieceCount(segment.children) : 1;
       plain = false;
     }
   }
@@ -1162,6 +1205,10 @@ const walkTrackedInlineContent = (
             message: "A tracked hyperlink cannot contain another hyperlink.",
           });
         }
+        if (containsLiftedShell(children)) {
+          segments.push({ type: "container", owner: item, children });
+          break;
+        }
         segments.push({
           type: "hyperlink",
           hyperlink: item,
@@ -1185,6 +1232,12 @@ const walkTrackedInlineContent = (
         break;
       case "inlineWrapper": {
         const inner = walkTrackedInlineContent(item.content, spelling);
+        // Keep revisions inside custom XML. Carry the entire
+        // enclosing path out with it to keep the order of the tags.
+        if (item.kind === "customXml" || containsLiftedShell(inner)) {
+          segments.push({ type: "container", owner: item, children: inner });
+          break;
+        }
         // Every lifted wrapper records its ownership, including a single
         // linked stretch: lifting still reversed their ancestry. A reader
         // restores the link below the wrapper before joining its pieces.
@@ -1203,15 +1256,18 @@ const walkTrackedInlineContent = (
         break;
       }
       case "inlineSdt": {
+        const children = walkTrackedInlineContent(item.content, spelling);
+        if (containsLiftedShell(children)) {
+          segments.push({ type: "container", owner: item, children });
+          break;
+        }
         // CT_RunTrackChange admits CT_SdtRun; its EG_PContent owns hyperlinks.
         // Emit its segments locally so a link never escapes the SDT boundary.
         segments.push({
           type: "plain",
           xml: serializeSdtWrapper(
             item.properties,
-            emitTrackedInlineSegments(
-              walkTrackedInlineContent(item.content, spelling),
-            ),
+            emitTrackedInlineSegments(children),
           ),
         });
         break;

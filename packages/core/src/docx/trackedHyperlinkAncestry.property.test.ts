@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import * as fc from "fast-check";
+import { isDeepStrictEqual } from "node:util";
 
 import {
   applyDocumentOp,
@@ -26,6 +27,56 @@ import { parseParagraph } from "./paragraphParser";
 import { FOLIO_REVIEW_HISTORY_NAMESPACE } from "./reviewHistoryNamespace";
 import { serializeParagraph } from "./serializer/paragraphSerializer";
 import { parseXmlDocument } from "./xmlParser";
+
+/** Compare the ordered shells and complete revision records separately. */
+const owners = (items: readonly ParagraphContent[], empty?: string[]) => {
+  const marks: unknown[] = [];
+  const walk = (nodes: readonly ParagraphContent[]): unknown[] =>
+    nodes.flatMap((node): unknown[] => {
+      switch (node.type) {
+        case "inlineSdt":
+        case "inlineWrapper":
+        case "hyperlink": {
+          const content = walk(
+            node.type === "hyperlink" ? node.children : node.content,
+          );
+          if (empty && content.length === 0) {
+            empty.push(node.type === "inlineWrapper" ? node.kind : node.type);
+            return [];
+          }
+          return [
+            node.type === "hyperlink"
+              ? { ...node, children: content }
+              : { ...node, content },
+          ];
+        }
+        case "deletion":
+        case "insertion":
+        case "moveFrom":
+        case "moveTo": {
+          const { content, ...mark } = node;
+          marks.push(mark);
+          return walk(content);
+        }
+        default:
+          return [node];
+      }
+    });
+  return { tree: walk(items), marks };
+};
+
+// Only two distinct models with identical saved markup can use the
+// empty-wrapper allowance. All other cases require exact equality.
+const collides = (before: Paragraph, after: Paragraph) => {
+  if (isDeepStrictEqual(before.content, after.content)) return false;
+  const xml = serializeParagraph(before);
+  expect(xml).toContain("<w:customXml");
+  expect(serializeParagraph(after)).toBe(xml);
+  const expected = owners(before.content);
+  expect(expected.marks.length).toBeGreaterThan(1);
+  expect(owners(after.content)).toEqual(expected);
+  return true;
+};
 
 const wrapperKinds = [
   "embedding",
@@ -144,8 +195,8 @@ test(
             content: [revision({ type, content, id: 7 })],
           } as const satisfies Paragraph;
           const saved = reopen(source);
-          expect(saved.content).toEqual(source.content);
-          expect(reopen(saved).content).toEqual(source.content);
+          const collision = collides(source, saved);
+          expect(reopen(saved).content).toEqual(saved.content);
           const document = (paragraph: Paragraph): Document => ({
             package: { document: { content: [paragraph] } },
           });
@@ -163,9 +214,16 @@ test(
               document(saved),
               operation,
             ).unwrap();
-            expect(resolved.document.package.document.content).toEqual(
-              applyDocumentOp(document(source), operation).unwrap().document
-                .package.document.content,
+            const comparable = (doc: Document) =>
+              doc.package.document.content.map((block) =>
+                collision && block.type === "paragraph"
+                  ? { ...block, content: owners(block.content, []) }
+                  : block,
+              );
+            expect(comparable(resolved.document)).toEqual(
+              comparable(
+                applyDocumentOp(document(source), operation).unwrap().document,
+              ),
             );
             expect(
               applyDocumentOps(resolved.document, resolved.inverse).unwrap()
@@ -206,4 +264,214 @@ test(
     );
   },
   propertyTestTimeout(30_000),
+);
+
+const wrappers = [
+  "customXml",
+  "smartTag",
+  "sdt",
+  "dir",
+  "bdo",
+  "hyperlink",
+] as const;
+type Shell = (typeof wrappers)[number];
+function* paths(path: Shell[] = []): Generator<Shell[]> {
+  if (path.includes("customXml")) yield path;
+  if (path.length === 3) return;
+  for (const tag of wrappers) {
+    if (path.includes("hyperlink") && (tag === "hyperlink" || tag === "sdt"))
+      continue;
+    yield* paths([...path, tag]);
+  }
+}
+
+const authored = (layers: readonly string[], leaf: string) => {
+  let body = leaf;
+  for (const [index, tag] of [...layers.entries()].reverse()) {
+    const text = body;
+    switch (tag) {
+      case "sdt":
+        body = `<w:sdt><w:sdtPr><w:id w:val="${90 + index}"/><w:text/></w:sdtPr><w:sdtContent>${text}</w:sdtContent></w:sdt>`;
+        break;
+      case "dir":
+      case "bdo":
+        body = `<w:${tag} w:val="rtl">${text}</w:${tag}>`;
+        break;
+      case "smartTag":
+      case "customXml":
+        body = `<w:${tag} w:element="field${index}">${text}</w:${tag}>`;
+        break;
+      case "hyperlink":
+        body = `<w:hyperlink w:anchor="dest">${text}</w:hyperlink>`;
+        break;
+      default:
+        body = `<w:${tag} w:id="${tag === "del" ? 1 : 2}" w:author="${tag}" w:date="2026-01-01T00:00:00Z">${text}</w:${tag}>`;
+        break;
+    }
+  }
+  const parsed = parseXmlDocument(
+    `<w:p xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml" w14:paraId="10000000">${body}</w:p>`,
+  );
+  if (!parsed) throw new TypeError("Invalid fixture");
+  return parseParagraph(parsed, new Map(), null, null);
+};
+
+const decide = (
+  paragraph: Paragraph,
+  id: number,
+  decision: "accept" | "reject",
+) => {
+  const doc = { package: { document: { content: [paragraph] } } };
+  const result = applyDocumentOp(doc, {
+    type: DOCUMENT_OP_TYPES.RESOLVE_REVISION,
+    story: OP_STORIES.MAIN,
+    revisionIds: [id],
+    decision,
+  }).unwrap();
+  const block = result.document.package.document.content.at(0);
+  if (block?.type !== "paragraph") throw new TypeError("Missing paragraph");
+  return block;
+};
+
+test(
+  "custom XML keeps its content through each decision in both orders",
+  () => {
+    const counts = new Map<string, number>();
+    const compare = (
+      source: Paragraph,
+      saved: Paragraph,
+      collision: boolean,
+      pending: boolean,
+    ) => {
+      if (isDeepStrictEqual(source.content, saved.content)) return;
+      expect(collision).toBe(true);
+      const before: string[] = [];
+      const after: string[] = [];
+      const expected = owners(source.content, before);
+      const actual = owners(saved.content, after);
+      const tree = actual.tree;
+      expect(tree).toEqual(expected.tree);
+      // A retained empty shell can still carry the original outer deletion.
+      if (
+        pending &&
+        tree.length === 0 &&
+        expected.marks.length === 0 &&
+        actual.marks.length === 1 &&
+        after.length > 0
+      ) {
+        expect(actual.marks).toEqual([
+          {
+            type: "deletion",
+            info: { id: 1, author: "del", date: "2026-01-01T00:00:00Z" },
+          },
+        ]);
+      } else expect(actual.marks).toEqual(expected.marks);
+      if (pending) return;
+      for (const kind of [...before]) {
+        if (!after.includes(kind)) continue;
+        before.splice(before.indexOf(kind), 1);
+        after.splice(after.indexOf(kind), 1);
+      }
+      for (const kind of before)
+        counts.set("lost " + kind, (counts.get("lost " + kind) ?? 0) + 1);
+      for (const kind of after)
+        counts.set("kept " + kind, (counts.get("kept " + kind) ?? 0) + 1);
+    };
+    for (const path of paths()) {
+      const link = path.indexOf("hyperlink");
+      const end = link < 0 ? path.length : link;
+      for (let inner = 0; inner <= end; inner++)
+        for (let outer = 0; outer <= inner; outer++) {
+          const layers: string[] = [...path];
+          layers.splice(inner, 0, "ins");
+          layers.splice(outer, 0, "del");
+          const source = authored(layers, "<w:r><w:t>x</w:t></w:r>");
+          const saved = reopen(source);
+          const collision = collides(source, saved);
+          expect(serializeParagraph(saved)).toBe(serializeParagraph(source));
+          expect(reopen(saved).content).toEqual(saved.content);
+          for (const [first, last] of [
+            [1, 2],
+            [2, 1],
+          ] as const)
+            for (const d of ["accept", "reject"] as const) {
+              const a = decide(source, first, d);
+              const b = decide(saved, first, d);
+              compare(a, b, collision, true);
+              for (const e of ["accept", "reject"] as const)
+                compare(
+                  decide(a, last, e),
+                  decide(b, last, e),
+                  collision,
+                  false,
+                );
+            }
+        }
+    }
+    expect(Object.fromEntries(counts)).toEqual({
+      "kept bidi": 112,
+      "kept customXml": 100,
+      "kept hyperlink": 8,
+      "kept inlineSdt": 54,
+      "kept smartTag": 56,
+      "lost bidi": 12,
+      "lost customXml": 6,
+      "lost inlineSdt": 6,
+      "lost smartTag": 6,
+    });
+  },
+  propertyTestTimeout(60_000),
+);
+
+test(
+  "one revision keeps every nested shell and marker on two saves",
+  () => {
+    const payload =
+      '<w:bookmarkStart w:id="5" w:name="dest"/><w:commentRangeStart w:id="4"/><w:r><w:t>x</w:t></w:r><w:commentRangeEnd w:id="4"/><w:bookmarkEnd w:id="5"/>';
+    for (const path of paths()) {
+      const end = path.includes("hyperlink")
+        ? path.indexOf("hyperlink")
+        : path.length;
+      for (let at = 0; at <= end; at++) {
+        for (const kind of ["ins", "del", "moveFrom", "moveTo"]) {
+          const layers: string[] = [...path];
+          layers.splice(at, 0, kind);
+          const source = authored(
+            layers,
+            kind === "del" ? payload.replaceAll("w:t>", "w:delText>") : payload,
+          );
+          const xml = serializeParagraph(source);
+          expect(xml).not.toMatch(
+            /<w:(del|ins|moveFrom|moveTo)\b[^>]*>(?:(?!<\/w:\1>)[\s\S])*?<w:customXml\b/u,
+          );
+          expect(reopen(source).content).toEqual(source.content);
+          expect(serializeParagraph(reopen(source))).toBe(xml);
+        }
+      }
+    }
+  },
+  propertyTestTimeout(30_000),
+);
+
+test.each(revisionKinds)(
+  "%s spanning empty custom XML and adjacent runs reopens as one change",
+  (kind) => {
+    const word = run("word");
+    const item = wrapper("customXml", []);
+    const change = revision({
+      id: 1,
+      type: kind,
+      content: [
+        word,
+        wrapper("customXml", [word, wrapper("smartTag", [item]), word]),
+        word,
+      ],
+    });
+    const source = {
+      type: "paragraph",
+      paraId: "10000000",
+      content: [change],
+    } as const satisfies Paragraph;
+    expect(reopen(source).content).toEqual(source.content);
+  },
 );

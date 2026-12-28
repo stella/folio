@@ -874,7 +874,10 @@ const linkedRevisionContent = (
         };
         // The rebuilt wrapper is still the piece the element said it was.
         const split = splitPieces.get(item);
-        if (split !== undefined) splitPieces.set(relinked, split);
+        if (split !== undefined) {
+          splitPieces.set(relinked, split);
+          if (split.pieces === 1) joinedOwners.add(relinked);
+        }
         content.push(relinked);
         break;
       }
@@ -1026,6 +1029,28 @@ function parseHyperlinkParagraphContents(
   rootXmlns: Record<string, string>,
   previews: PreviewLedger,
 ): ParagraphContent[] {
+  if (parseSplitResolutionPiece(node)?.pieces === 1) {
+    const inner = parseParagraphContents(
+      node,
+      styles,
+      theme,
+      null,
+      rels,
+      media,
+      previews,
+      "default",
+      rootXmlns,
+      "hyperlink",
+    );
+    const shell = parseHyperlinkShell(node, rels);
+    const restored = restoreLiftedShell(inner, (content) =>
+      content.every(isHyperlinkContent)
+        ? { ...shell, children: content }
+        : undefined,
+    );
+    if (restored) return [restored];
+    previews.release(inner);
+  }
   const children = getChildElements(node);
   if (
     !children.some((child) =>
@@ -1875,6 +1900,19 @@ const paragraphInlineWrapper =
         inlineScope,
       ),
     );
+    if (
+      parseSplitResolutionPiece(child)?.pieces === 1 &&
+      (wrapper.kind === "customXml" || wrapper.content.some(hasCustomXml))
+    ) {
+      const restored = restoreLiftedShell(wrapper.content, (content) => ({
+        ...wrapper,
+        content,
+      }));
+      if (restored) {
+        contents.push(restored);
+        return;
+      }
+    }
     // A wrapper the serializer split around a lifted link.
     tagSplitPiece(child, wrapper);
     contents.push(wrapper);
@@ -2511,6 +2549,17 @@ const PARAGRAPH_CONTENT_HANDLERS = {
     if (captured.after.length > 0) {
       properties.rawSdtChildrenAfterContent = captured.after;
     }
+    if (parseSplitResolutionPiece(child)?.pieces === 1) {
+      const restored = restoreLiftedShell(sdtParsed, (content) =>
+        content.every(isInlineSdtContent)
+          ? { type: "inlineSdt", properties, content }
+          : undefined,
+      );
+      if (restored) {
+        contents.push(restored);
+        return;
+      }
+    }
     pushInlineSdtSegments({
       contents,
       properties,
@@ -2690,31 +2739,21 @@ const joinSplitRevisionPieces = (
         ...(split.joins === undefined ? {} : { resolutionJoins: split.joins }),
       };
       splitPieces.set(whole, split);
+      if (joinedOwners.has(first)) joinedOwners.add(whole);
       out.push(whole);
       continue;
     }
-    const pieces = contents.slice(index, index + split.pieces);
-    const lined =
-      pieces.length === split.pieces &&
-      pieces.every((piece, ordinal) => {
-        const own = splitPieces.get(piece);
-        return (
-          own?.piece === ordinal &&
-          own.pieces === split.pieces &&
-          isSplittable(piece) &&
-          samePieceOwner(first, piece)
-        );
-      });
-    if (!lined) {
+    const span = pieceSpan(contents, index, first, split);
+    if (span.end !== split.pieces) {
       out.push(first);
       continue;
     }
     const joined: ParagraphContent[] = [];
-    for (const piece of pieces)
+    for (const piece of contents.slice(index, span.next))
       if (isSplittable(piece)) joined.push(...piece.content);
     if (first.type === "inlineWrapper") {
       out.push({ ...first, content: joinSplitRevisionPieces(joined) });
-      index += split.pieces - 1;
+      index = span.next - 1;
       continue;
     }
     // A change nested in this one was split with it: its pieces are
@@ -2723,14 +2762,98 @@ const joinSplitRevisionPieces = (
       isTrackedChangeWrapperChild,
     );
     const { resolutionJoins: _pieceJoins, ...rest } = first;
-    out.push({
+    const whole = {
       ...rest,
       content,
       ...(split.joins === undefined ? {} : { resolutionJoins: split.joins }),
-    });
-    index += split.pieces - 1;
+    };
+    joinedOwners.add(whole);
+    out.push(whole);
+    index = span.next - 1;
   }
   return out;
+};
+
+// A lifted container can already have reunited several neighbouring
+// pieces of a longer change. Keep the span local to this parse.
+const pieceEnds = new WeakMap<object, number>();
+const pieceSpan = (
+  items: ParagraphContent[],
+  start: number,
+  first: TrackedRunChange | InlineWrapper,
+  split: SplitResolutionPiece,
+) => {
+  let next = start;
+  let end = split.piece;
+  while (next < items.length && end < split.pieces) {
+    const part = items[next];
+    if (!part || !isSplittable(part)) break;
+    const own = splitPieces.get(part);
+    if (
+      own?.piece !== end ||
+      own.pieces !== split.pieces ||
+      !samePieceOwner(first, part)
+    )
+      break;
+    end = pieceEnds.get(part) ?? end + 1;
+    next++;
+  }
+  return { next, end };
+};
+
+const hasCustomXml = (node: ParagraphContent): boolean => {
+  if (node.type === "inlineWrapper" && node.kind === "customXml") return true;
+  if (node.type === "hyperlink") return node.children.some(hasCustomXml);
+  return (
+    (node.type === "inlineWrapper" ||
+      node.type === "inlineSdt" ||
+      isTrackedRunChange(node)) &&
+    node.content.some(hasCustomXml)
+  );
+};
+
+/** Once joined, an enclosing shell still needs to know this was a split change. */
+const joinedOwners = new WeakSet<TrackedRunChange>();
+
+/**
+ * Lift the change back over its shell. Where two nested changes crossed
+ * the same shells, keep the outer shells when the inner change is removed.
+ */
+const restoreLiftedShell = (
+  items: ParagraphContent[],
+  shell: (
+    children: ParagraphContent[],
+  ) => InlineWrapper | InlineSdt | Hyperlink | undefined,
+): TrackedRunChange | undefined => {
+  const owner = items.at(0);
+  if (!owner || !isTrackedRunChange(owner)) return undefined;
+  const piece = splitPieces.get(owner);
+  if (!piece && !joinedOwners.has(owner)) return undefined;
+  const span = piece && pieceSpan(items, 0, owner, piece);
+  if ((span?.next ?? 1) !== items.length) return undefined;
+  const children =
+    items.length === 1
+      ? owner.content
+      : joinSplitRevisionPieces(
+          items.flatMap((item) =>
+            isTrackedRunChange(item) ? item.content : [],
+          ),
+        );
+  const inner = children.at(0);
+  const placed = shell(children);
+  const wrapped =
+    inner && isTrackedRunChange(inner) && (!placed || !joinedOwners.has(inner))
+      ? (restoreLiftedShell(children, shell) ?? placed)
+      : placed;
+  if (!wrapped) return undefined;
+  const restored = { ...owner, content: [wrapped] };
+  if (piece && span) {
+    splitPieces.set(restored, piece);
+    pieceEnds.set(restored, span.end);
+  }
+  if (!piece || (piece.piece === 0 && span?.end === piece.pieces))
+    joinedOwners.add(restored);
+  return restored;
 };
 
 /**
