@@ -52,10 +52,7 @@ import type {
 } from "./fonts/headlessMeasure";
 import { layoutHeadlessDisplayList } from "./headless-display-list";
 import type { HeadlessLayoutGap } from "./headless-layout";
-import {
-  getMeasureProvider,
-  setMeasureProvider,
-} from "./layout-engine/measure/measureProvider";
+import { runExclusively } from "./internal/headlessQueue";
 import { writePdf } from "./pdf/writePdf";
 import type { DocxInput } from "./utils/docxInput";
 
@@ -118,30 +115,6 @@ const toFontRequest = ({
   fallbacks: [...fallbacks, generic],
 });
 
-/**
- * Exports run one at a time.
- *
- * The measurement provider is process-wide, and an export must install its own
- * fonts across an `await`. Two overlapping exports would otherwise interleave:
- * the second replaces the first's provider, the first resumes and measures
- * against the second's fonts, then restores the provider while the second is
- * still running. Serialising is the honest fix while the provider is ambient;
- * threading it explicitly through the layout call would remove the need, and
- * is the larger change this defers to.
- */
-let exportQueue: Promise<unknown> = Promise.resolve();
-
-const runExclusively = <T>(run: () => Promise<T>): Promise<T> => {
-  const previous = exportQueue;
-  const current = previous.then(run, run);
-  // Keep the chain alive after a rejection: the next caller must still run.
-  exportQueue = current.then(
-    () => undefined,
-    () => undefined,
-  );
-  return current;
-};
-
 export type BuildDocxDisplayListOptions = {
   /** Supplies face binaries for measurement. */
   readonly fonts: HeadlessFontSource;
@@ -176,16 +149,7 @@ const buildForTarget = (
   options: BuildDocxDisplayListOptions,
   cellTextMode: CellTextMode,
 ): Promise<Result<BuildDocxDisplayListResult, ExportPdfError>> =>
-  runExclusively(async () => {
-    // A caller that also has an editor open must get its canvas backend back
-    // on every exit path, including a throw.
-    const callerProvider = getMeasureProvider();
-    try {
-      return await buildWithHeadlessProvider(input, cellTextMode, options);
-    } finally {
-      setMeasureProvider(callerProvider);
-    }
-  });
+  runExclusively(() => buildWithHeadlessProvider(input, cellTextMode, options));
 
 export const exportDocxToPdf = async (
   input: DocxInput,

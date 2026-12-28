@@ -2,7 +2,11 @@ import { panic } from "better-result";
 
 import { maxOf, minOf } from "../../utils/extremes";
 import { pdfQuantized, strokeCrossExtentPx } from "../primitives";
-import type { DisplayPrimitive, DisplayStroke } from "../types";
+import type {
+  DisplayPrimitive,
+  DisplayRotateGroup,
+  DisplayStroke,
+} from "../types";
 
 /** A box on the page, by its edges. */
 export type PrimitiveBounds = {
@@ -236,20 +240,7 @@ const primitiveBounds = (
     case "rotateGroup": {
       const children = primitivesBounds(primitive.children);
       if (!children) return undefined;
-      const radians = (primitive.degrees * Math.PI) / 180;
-      const { originXPx: ox, originYPx: oy } = primitive;
-      const scaleX = primitive.scaleX ?? 1;
-      const scaleY = primitive.scaleY ?? 1;
-      return boundsOfPoints(
-        corners(children).map(({ x, y }) => {
-          const dx = (x - ox) * scaleX;
-          const dy = (y - oy) * scaleY;
-          return {
-            x: ox + dx * Math.cos(radians) - dy * Math.sin(radians),
-            y: oy + dx * Math.sin(radians) + dy * Math.cos(radians),
-          };
-        }),
-      );
+      return rotatedBounds(primitive, children);
     }
     case "opacityGroup":
       return primitivesBounds(primitive.children);
@@ -257,4 +248,25 @@ const primitiveBounds = (
       primitive satisfies never;
       return panic("unhandled display primitive kind");
   }
+};
+
+/** Bounds in the parent coordinate system, including reflections. */
+export const rotatedBounds = (
+  primitive: DisplayRotateGroup,
+  children: PrimitiveBounds,
+) => {
+  const radians = (primitive.degrees * Math.PI) / 180;
+  const { originXPx: ox, originYPx: oy } = primitive;
+  const scaleX = primitive.scaleX ?? 1;
+  const scaleY = primitive.scaleY ?? 1;
+  return boundsOfPoints(
+    corners(children).map(({ x, y }) => {
+      const dx = (x - ox) * scaleX;
+      const dy = (y - oy) * scaleY;
+      return {
+        x: ox + dx * Math.cos(radians) - dy * Math.sin(radians),
+        y: oy + dx * Math.sin(radians) + dy * Math.cos(radians),
+      };
+    }),
+  );
 };

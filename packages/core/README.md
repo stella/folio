@@ -51,6 +51,32 @@ bun add y-protocols@^1.0.6 yjs@^13.6.33
 | `@stll/folio-core/redline`  | Compare two `.docx` buffers and generate a native Word redline                                                                                                     |
 | `@stll/folio-core/*`        | the source-mirrored module tree (e.g. `@stll/folio-core/types/document`, `@stll/folio-core/prosemirror/schema`) for adapters that need lower-level building blocks |
 
+## Physical pages of body paragraphs
+
+Use the block IDs from the reviewer to look up the first and last physical
+page of a paragraph, including paragraphs in table cells. Page numbers start
+at one regardless of how the document labels its pages.
+
+```ts
+import { docxBlockPages } from "@stll/folio-core/docx-block-pages";
+import { DEFAULT_FIELD_CLOCK } from "@stll/folio-core/fields/fieldClock";
+import { folioFontFiles } from "@stll/folio-fonts/node";
+
+const result = await docxBlockPages(bytes, {
+  fonts: folioFontFiles,
+  clock: DEFAULT_FIELD_CLOCK,
+});
+if (result.isOk()) {
+  const { pageByBlockId, substitutions, gaps } = result.value;
+  console.log(pageByBlockId[blockId]?.first, substitutions, gaps);
+}
+```
+
+A block with no rendered line has no entry. Font substitutions and differences
+in text measurement can move a line across a page break. Match the reader's
+fonts and field clock. Cache the result with the document version, font set,
+clock and engine version (`docxBlockPagesVersion`).
+
 ## Review display configuration
 
 `ReviewDisplayMode` is `all-markup | final | original`.

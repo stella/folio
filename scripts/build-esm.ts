@@ -79,6 +79,12 @@ await Bun.build({
               { filter: /^\.{1,2}\// },
               ({ path: specifier, kind, importer }) => {
                 if (kind === "entry-point") return undefined;
+                // Inline the package's own version in modules that report it.
+                if (
+                  path.resolve(path.dirname(importer), specifier) ===
+                  path.resolve("package.json")
+                )
+                  return undefined;
                 const relative = specifier.replace(/\.js$/u, "");
                 for (const candidate of [relative, relative + "/index"]) {
                   const file = path.resolve(path.dirname(importer), candidate);
