@@ -1223,11 +1223,12 @@ function parseSimpleField(
       inScopeXmlns,
     },
   });
-  field.content = withPreservedChildren(
-    content,
-    preserved,
-    preservedInlineCapture,
+  const joined = joinSplitRevisionPieces(
+    withPreservedChildren(content, preserved, preservedInlineCapture),
   );
+  if (!joined.every(isSimpleFieldContent))
+    return panic("A rejoined field revision must be a field child");
+  field.content = joined;
 
   return field;
 }
@@ -1281,6 +1282,7 @@ const fieldTrackedChange =
       type,
       info: parseTrackedChangeInfo(child),
       resolutionJoins: parseResolutionJoins(child),
+      split: parseSplitResolutionPiece(child),
       content: parsedContent,
       preserveEmpty: true,
     });
@@ -1386,8 +1388,8 @@ const parseFieldInlineWrapper = (
   element: InlineWrapperElement,
   node: XmlElement,
   context: SimpleFieldChildContext,
-): InlineWrapper => {
-  return inlineWrapperOf(
+): InlineWrapper | TrackedRunChange => {
+  const wrapper = inlineWrapperOf(
     element,
     node,
     parseParagraphContents(
@@ -1402,6 +1404,25 @@ const parseFieldInlineWrapper = (
       context.inScopeXmlns,
     ),
   );
+  return restoreInlineWrapper(node, wrapper);
+};
+
+const restoreInlineWrapper = (
+  child: XmlElement,
+  wrapper: InlineWrapper,
+): InlineWrapper | TrackedRunChange => {
+  if (
+    parseSplitResolutionPiece(child)?.pieces === 1 &&
+    (wrapper.kind === "customXml" || wrapper.content.some(hasCustomXml))
+  ) {
+    const restored = restoreLiftedShell(wrapper.content, (content) => ({
+      ...wrapper,
+      content,
+    }));
+    if (restored) return restored;
+  }
+  tagSplitPiece(child, wrapper);
+  return wrapper;
 };
 
 /**
@@ -1900,22 +1921,7 @@ const paragraphInlineWrapper =
         inlineScope,
       ),
     );
-    if (
-      parseSplitResolutionPiece(child)?.pieces === 1 &&
-      (wrapper.kind === "customXml" || wrapper.content.some(hasCustomXml))
-    ) {
-      const restored = restoreLiftedShell(wrapper.content, (content) => ({
-        ...wrapper,
-        content,
-      }));
-      if (restored) {
-        contents.push(restored);
-        return;
-      }
-    }
-    // A wrapper the serializer split around a lifted link.
-    tagSplitPiece(child, wrapper);
-    contents.push(wrapper);
+    contents.push(restoreInlineWrapper(child, wrapper));
   };
 
 const PARAGRAPH_CONTENT_UNDECLARED = {

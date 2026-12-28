@@ -28,10 +28,13 @@ import { FOLIO_REVIEW_HISTORY_NAMESPACE } from "./reviewHistoryNamespace";
 import { serializeParagraph } from "./serializer/paragraphSerializer";
 import { parseXmlDocument } from "./xmlParser";
 
-/** Compare the ordered shells and complete revision records separately. */
+/** Keep each leaf under its ordered shells and record every revision that owns it. */
 const owners = (items: readonly ParagraphContent[], empty?: string[]) => {
   const marks: unknown[] = [];
-  const walk = (nodes: readonly ParagraphContent[]): unknown[] =>
+  const walk = (
+    nodes: readonly ParagraphContent[],
+    ancestry: readonly unknown[],
+  ): unknown[] =>
     nodes.flatMap((node): unknown[] => {
       switch (node.type) {
         case "inlineSdt":
@@ -39,6 +42,7 @@ const owners = (items: readonly ParagraphContent[], empty?: string[]) => {
         case "hyperlink": {
           const content = walk(
             node.type === "hyperlink" ? node.children : node.content,
+            ancestry,
           );
           if (empty && content.length === 0) {
             empty.push(node.type === "inlineWrapper" ? node.kind : node.type);
@@ -56,13 +60,13 @@ const owners = (items: readonly ParagraphContent[], empty?: string[]) => {
         case "moveTo": {
           const { content, ...mark } = node;
           marks.push(mark);
-          return walk(content);
+          return walk(content, [...ancestry, mark]);
         }
         default:
-          return [node];
+          return [{ node, ancestry }];
       }
     });
-  return { tree: walk(items), marks };
+  return { tree: walk(items, []), marks };
 };
 
 // Only two distinct models with identical saved markup can use the
@@ -290,6 +294,9 @@ const authored = (layers: readonly string[], leaf: string) => {
   for (const [index, tag] of [...layers.entries()].reverse()) {
     const text = body;
     switch (tag) {
+      case "fldSimple":
+        body = `<w:fldSimple w:instr=" QUOTE x ">${text}</w:fldSimple>`;
+        break;
       case "sdt":
         body = `<w:sdt><w:sdtPr><w:id w:val="${90 + index}"/><w:text/></w:sdtPr><w:sdtContent>${text}</w:sdtContent></w:sdt>`;
         break;
@@ -475,3 +482,36 @@ test.each(revisionKinds)(
     expect(reopen(source).content).toEqual(source.content);
   },
 );
+
+test("a simple field rejoins one change across custom XML after a nearby edit", () => {
+  for (const outer of [[], ["sdt"], ["hyperlink"]]) {
+    for (const kind of ["del", "ins"]) {
+      const tag = kind === "del" ? "delText" : "t";
+      const text = (value: string) =>
+        `<w:r><w:${tag}>${value}</w:${tag}></w:r>`;
+      const xml = `<w:customXml w:element="term">${text("B")}</w:customXml>`;
+      for (const content of [text("A") + xml + text("C"), xml]) {
+        const source = authored([...outer, "fldSimple", kind], content);
+        const parent = source.content.at(0);
+        if (parent?.type === "hyperlink") {
+          // A link keeps a directly nested field as one verbatim child.
+          expect(parent.children).toMatchObject([{ type: "preservedInline" }]);
+        } else {
+          const field =
+            parent?.type === "inlineSdt" ? parent.content.at(0) : parent;
+          if (field?.type !== "simpleField")
+            throw new TypeError("Missing field");
+          const change = field.content.at(0);
+          if (change?.type !== "deletion" && change?.type !== "insertion")
+            throw new TypeError("Missing field revision");
+          change.resolutionJoins = joins;
+        }
+        source.content.unshift(run("Earlier"));
+        const saved = reopen(source);
+        expect(saved.content).toEqual(source.content);
+        expect(serializeParagraph(saved)).toBe(serializeParagraph(source));
+        expect(reopen(saved).content).toEqual(saved.content);
+      }
+    }
+  }
+});
