@@ -515,3 +515,44 @@ test("a simple field rejoins one change across custom XML after a nearby edit", 
     }
   }
 });
+
+test("tracked hyperlinks see nested links through custom XML up to a content control", () => {
+  const serialize = (child: InlineWrapper) =>
+    serializeParagraph({
+      type: "paragraph",
+      content: [
+        revision({
+          type: "insertion",
+          id: 1,
+          content: [{ type: "hyperlink", anchor: "outer", children: [child] }],
+        }),
+      ],
+    });
+  const inner = {
+    type: "hyperlink",
+    anchor: "inner",
+    children: [run("x")],
+  } as const satisfies Hyperlink;
+  const message = "A tracked hyperlink cannot contain another hyperlink.";
+  expect(() => serialize(wrapper("customXml", [inner]))).toThrow(message);
+  expect(() =>
+    serialize(
+      wrapper("smartTag", [
+        wrapper("customXml", [
+          { ...inner, children: [wrapper("customXml", [run("x")])] },
+        ]),
+      ]),
+    ),
+  ).toThrow(message);
+  expect(
+    serialize(
+      wrapper("customXml", [
+        {
+          type: "inlineSdt",
+          properties: { sdtType: "richText" },
+          content: [wrapper("customXml", [inner])],
+        },
+      ]),
+    ),
+  ).toContain('w:anchor="inner"');
+});

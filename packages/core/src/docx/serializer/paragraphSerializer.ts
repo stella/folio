@@ -1068,6 +1068,15 @@ const liftedShell = (
 const containsLiftedShell = (segments: readonly TrackedInlineSegment[]) =>
   segments.some((segment) => segment.type === "container");
 
+// Transparent wrappers share the current link scope. A content control owns its own.
+const isLinkInScope = (segment: TrackedInlineSegment): boolean => {
+  if (segment.type !== "container") return segment.type === "hyperlink";
+  if (segment.owner.type === "inlineSdt") return false;
+  return (
+    segment.owner.type === "hyperlink" || segment.children.some(isLinkInScope)
+  );
+};
+
 const emitTrackedInlineSegments = (
   segments: readonly TrackedInlineSegment[],
 ): string =>
@@ -1204,7 +1213,7 @@ const walkTrackedInlineContent = (
     switch (item.type) {
       case "hyperlink": {
         const children = walkTrackedInlineContent(item.children, spelling);
-        if (children.some((child) => child.type === "hyperlink")) {
+        if (children.some(isLinkInScope)) {
           throw new UnrepresentableNestedHyperlinkError({
             message: "A tracked hyperlink cannot contain another hyperlink.",
           });
