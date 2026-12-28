@@ -1,5 +1,11 @@
 # @stll/utf8-boundaries
 
+## 0.3.0
+
+### Minor Changes
+
+- [#5055](https://github.com/stella/folio/pull/5055) [`c516636`](https://github.com/stella/folio/commit/c516636fc9a557319d25702536be329fae1db8ab) Thanks [@jan-kubica](https://github.com/jan-kubica)! - The `./testing` entry needs fast-check 5. Its generators are unchanged; tests that run them await `fc.assert`, which now returns a promise.
+
 ## 0.2.0
 
 ### Minor Changes

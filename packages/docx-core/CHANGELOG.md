@@ -1,5 +1,27 @@
 # @stll/docx-core
 
+## 0.66.0
+
+### Minor Changes
+
+- [#5084](https://github.com/stella/folio/pull/5084) [`08892ba`](https://github.com/stella/folio/commit/08892baeaeda2c1de5c6cc846b7bfdb5e0825b5c) Thanks [@jan-kubica](https://github.com/jan-kubica)! - When the text of a suggested replacement goes back into a room's document, the text it replaced is struck again with it, in one step to undo.
+
+- [#5066](https://github.com/stella/folio/pull/5066) [`7d3019f`](https://github.com/stella/folio/commit/7d3019ff472997659acee96f12b9b330804743f6) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Text a person typed or pasted in an edit the room cannot merge goes back into the document where its place is now, as its author typed it. `localEditRefused` then carries `textReturned`.
+
+### Patch Changes
+
+- [#5098](https://github.com/stella/folio/pull/5098) [`b167136`](https://github.com/stella/folio/commit/b167136da35bd1a5dcc4ab3f746f0994751950b0) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A suggested insertion or deletion of table rows records the words beside spelling marks and other markup that shows nothing, so every word of a deleted row is struck and every word of an inserted one is marked. Such a cell can hold a field too: deleting its row was refused before.
+
+- [#5096](https://github.com/stella/folio/pull/5096) [`b13ab1f`](https://github.com/stella/folio/commit/b13ab1f1811a32ca28e25f3270b273c1e147b07f) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Deleting a table row that starts a vertical merge hands the merged cell on to the next row also where the merge is a pending change. A table edit that would leave a pending merge without the cell it starts from is refused with `pendingTableChange`: resolve that merge first.
+
+- [#5091](https://github.com/stella/folio/pull/5091) [`5847ed2`](https://github.com/stella/folio/commit/5847ed2ef0a330a352bb36ad7582532e15de1451) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep every tracked change its own when a decision removes what stood between two of them, an added paragraph break or other content. Accepting or rejecting one of the changes left there decides that change only.
+
+  All editors of a shared room and the room itself have to run the same version. Save a room that has stored history to a new base document before the update: an undo recorded before it may not replay, and such a room is then refused with `restoreFailed`, its records left as they are.
+
+- [#5106](https://github.com/stella/folio/pull/5106) [`e3096e1`](https://github.com/stella/folio/commit/e3096e1e91d95007bb9a57c9ce113ba138a15d56) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Update the XML parser of the document projection. It now refuses a part that is not well-formed where it declares a namespace: a prefix or the default namespace declared twice on one element, an empty prefix, or the default namespace bound to one of the two URIs XML reserves. It also refuses a reference to a character XML does not allow, as opening the document in the editor does.
+- Updated dependencies [[`c516636`](https://github.com/stella/folio/commit/c516636fc9a557319d25702536be329fae1db8ab)]:
+  - @stll/utf8-boundaries@0.3.0
+
 ## 0.65.0
 
 ### Minor Changes

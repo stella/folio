@@ -1,5 +1,16 @@
 # @stll/folio-nuxt
 
+## 0.7.0
+
+### Minor Changes
+
+- [#5107](https://github.com/stella/folio/pull/5107) [`e26cbd3`](https://github.com/stella/folio/commit/e26cbd3519bec28a7d2ca77c06d1b753dcaedd82) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `react` is no longer a peer dependency and `use-intl` no longer a dependency. The Vue editor reads folio's message catalogs itself, so a Vue or Nuxt app can remove `react` if it installed it only for folio.
+
+### Patch Changes
+
+- Updated dependencies [[`95eaa12`](https://github.com/stella/folio/commit/95eaa12621e7275de91cd2f1b514f40bea8ac671), [`8b83265`](https://github.com/stella/folio/commit/8b8326571ab8b796ab0d905a2084b46facfc765a), [`dc98158`](https://github.com/stella/folio/commit/dc98158371f067d0da4f6846c51ad912c038555d), [`87e9f53`](https://github.com/stella/folio/commit/87e9f5370c4ca22ba7cac9a588d70b50ccc2d54e), [`e26cbd3`](https://github.com/stella/folio/commit/e26cbd3519bec28a7d2ca77c06d1b753dcaedd82)]:
+  - @stll/folio-vue@0.50.0
+
 ## 0.6.0
 
 ### Minor Changes
