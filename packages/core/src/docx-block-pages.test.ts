@@ -203,33 +203,49 @@ test("a split table cell reports only the pages that show each paragraph", async
   });
 });
 
-test.each(['rot="5400000"', 'flipH="1"'])(
-  "a grouped text box follows its slice of a split row (%s)",
-  async (transform) => {
-    const box = `<w:r><w:drawing>
+function groupedBox({
+  transform,
+  extent,
+  content,
+}: {
+  transform: string;
+  extent: string;
+  content: string;
+}) {
+  return `<w:r><w:drawing>
     <wp:anchor xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" layoutInCell="1" allowOverlap="1">
       <wp:simplePos x="0" y="0"/>
       <wp:positionH relativeFrom="page"><wp:posOffset>0</wp:posOffset></wp:positionH>
       <wp:positionV relativeFrom="paragraph"><wp:posOffset>0</wp:posOffset></wp:positionV>
-      <wp:extent cx="1828800" cy="914400"/><wp:wrapNone/><wp:docPr id="7" name="Group"/>
+      <wp:extent ${extent}/><wp:wrapNone/><wp:docPr id="7" name="Group"/>
       <a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
         <a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingGroup">
           <wpg:wgp xmlns:wpg="http://schemas.microsoft.com/office/word/2010/wordprocessingGroup">
             <wpg:cNvGrpSpPr/><wpg:grpSpPr><a:xfrm>
-              <a:off x="0" y="0"/><a:ext cx="1828800" cy="914400"/>
-              <a:chOff x="0" y="0"/><a:chExt cx="1828800" cy="914400"/>
+              <a:off x="0" y="0"/><a:ext ${extent}/>
+              <a:chOff x="0" y="0"/><a:chExt ${extent}/>
             </a:xfrm></wpg:grpSpPr>
             <wps:wsp xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">
               <wps:cNvPr id="20" name="Box"/><wps:cNvSpPr txBox="1"/>
-              <wps:spPr><a:xfrm ${transform}><a:off x="0" y="0"/><a:ext cx="1828800" cy="914400"/></a:xfrm>
+              <wps:spPr><a:xfrm ${transform}><a:off x="0" y="0"/><a:ext ${extent}/></a:xfrm>
                 <a:prstGeom prst="rect"><a:avLst/></a:prstGeom>
               </wps:spPr>
-              <wps:txbx><w:txbxContent>${paragraph("10000003", "Inside box")}</w:txbxContent></wps:txbx><wps:bodyPr/>
+              <wps:txbx><w:txbxContent>${content}</w:txbxContent></wps:txbx><wps:bodyPr/>
             </wps:wsp>
           </wpg:wgp>
         </a:graphicData>
       </a:graphic>
     </wp:anchor></w:drawing></w:r>`;
+}
+
+test.each(['rot="5400000"', 'flipH="1"'])(
+  "a grouped text box follows its slice of a split row (%s)",
+  async (transform) => {
+    const box = groupedBox({
+      transform,
+      extent: 'cx="1828800" cy="914400"',
+      content: paragraph("10000003", "Inside box"),
+    });
     const input = await buildRawPackage({
       styles: WORD_STYLES,
       body:
@@ -247,3 +263,27 @@ test.each(['rot="5400000"', 'flipH="1"'])(
     });
   },
 );
+
+test("a quarter turn keeps both text box paragraphs on page two of a split row", async () => {
+  const box = groupedBox({
+    transform: 'rot="5400000"',
+    extent: 'cx="3657600" cy="1828800"',
+    content: paragraph("10000003", "A") + paragraph("10000004", "B"),
+  });
+  const input = await buildRawPackage({
+    styles: WORD_STYLES,
+    body:
+      '<w:tbl><w:tblPr><w:tblW w:w="9360" w:type="dxa"/></w:tblPr><w:tblGrid><w:gridCol w:w="9360"/></w:tblGrid><w:tr><w:tc>' +
+      paragraph("10000001", "Filler words here. ".repeat(380)) +
+      paragraph("10000002", "Host").replace("<w:r>", box + "<w:r>") +
+      paragraph("10000005", "After. ".repeat(500)) +
+      "</w:tc></w:tr></w:tbl>" +
+      SECTION(),
+  });
+  const result = (await docxBlockPages(input, options)).unwrap();
+  expect(result.pageCount).toBeGreaterThan(2);
+  expect(result.pageByBlockId).toMatchObject({
+    "10000003": { first: 2, last: 2 },
+    "10000004": { first: 2, last: 2 },
+  });
+});
