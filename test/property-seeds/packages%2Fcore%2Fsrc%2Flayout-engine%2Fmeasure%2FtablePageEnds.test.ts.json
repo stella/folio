@@ -5,7 +5,7 @@
       "path": "123:2:7:9:5:9:2:2:7:5:5:6:6:9:22:22:27:23:28:25:23:24:24",
       "digest": "714aaf1f",
       "counterexample": "[[{\"type\":\"table\",\"rows\":34,\"side\":\"left\"},{\"type\":\"text\",\"words\":343,\"keepLines\":false,\"keepNext\":false},{\"type\":\"table\",\"rows\":4,\"side\":\"right\"},{\"type\":\"text\",\"words\":534,\"keepLines\":true,\"keepNext\":false},{\"type\":\"table\",\"rows\":46,\"side\":\"left\"},{\"type\":\"text\",\"words\":400,\"keepLines\":false,\"keepNext\":false}],false]",
-      "note": "Reflow moves a later table and the final line retains its inset on the next page.",
+      "note": "#5105: Reflow moves a later table and the final line retains its inset on the next page.",
       "date": "2026-12-28"
     },
     {
@@ -13,7 +13,7 @@
       "path": "377:7:3:6:2:2:2:4:2:7:2:2:2:2:11:11:19:29:22:26:23:23:27:24:25",
       "digest": "fa28d5fd",
       "counterexample": "[[{\"type\":\"table\",\"rows\":22,\"side\":\"left\"},{\"type\":\"text\",\"words\":248,\"keepLines\":false,\"keepNext\":false},{\"type\":\"table\",\"rows\":46,\"side\":\"right\"},{\"type\":\"text\",\"words\":558,\"keepLines\":true,\"keepNext\":false},{\"type\":\"table\",\"rows\":46,\"side\":\"left\"},{\"type\":\"text\",\"words\":381,\"keepLines\":false,\"keepNext\":false}],false]",
-      "note": "A right-hand table changes how much text fits before the next floating table.",
+      "note": "#5105: A right-hand table changes how much text fits before the next floating table.",
       "date": "2026-12-28"
     }
   ]
