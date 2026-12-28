@@ -184,6 +184,7 @@ const MAX_END_RETREATS = 1;
  */
 type TableEndState =
   | { type: "ends"; end: TablePageEnd; retreats: number }
+  | { type: "unbounded"; retreats: number }
   | { type: "narrowsAll" };
 
 type TableEndStates = ReadonlyMap<BlockId, TableEndState>;
@@ -228,24 +229,28 @@ const nextEnds = ({
     const table = tables.get(tableId);
     if (state?.type === "narrowsAll" || !table) continue;
     const found = findEnd({ blocks, measures, flow, table });
-    const assumedIndex = state && indexes.get(state.end.blockId);
+    const end = state?.type === "ends" ? state.end : undefined;
+    const assumedIndex = end && indexes.get(end.blockId);
     const assumed: IndexedEnd | undefined =
-      state && assumedIndex !== undefined
-        ? { ...state.end, index: assumedIndex }
+      end && assumedIndex !== undefined
+        ? { ...end, index: assumedIndex }
         : undefined;
     const retreats = state?.retreats ?? 0;
 
     if (assumed && (!found || compareEnds(found, assumed) > 0)) {
-      next.set(
-        tableId,
-        found && retreats < MAX_END_RETREATS
-          ? {
-              type: "ends",
-              end: { blockId: found.blockId, besidePx: found.besidePx },
-              retreats: retreats + 1,
-            }
-          : { type: "narrowsAll" },
-      );
+      if (retreats >= MAX_END_RETREATS) {
+        next.set(tableId, { type: "narrowsAll" });
+      } else if (found) {
+        next.set(tableId, {
+          type: "ends",
+          end: { blockId: found.blockId, besidePx: found.besidePx },
+          retreats: retreats + 1,
+        });
+      } else {
+        // With the old cut the remaining text fits. Measuring it at the
+        // narrower width may put a later line on the next page again.
+        next.set(tableId, { type: "unbounded", retreats: retreats + 1 });
+      }
       changed = true;
       overlaps = true;
       continue;
