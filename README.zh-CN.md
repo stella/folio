@@ -160,3 +160,13 @@ Folio 源自 [Eigenpal](https://eigenpal.com) 的 [docx-editor](https://github.c
 ## 许可证
 
 [Apache-2.0](./LICENSE)
+
+## 名称和标识
+
+许可证涵盖的是代码，不包括 Folio 和 stella 的名称与标识。
+
+- **想在你的产品中使用 Folio？** 欢迎使用，无需事先征得许可。
+- **想发布修改后的版本？** 请使用你自己的名称和标识。
+- **想提及 Folio？** 欢迎提及。可以写“基于 Folio 构建”，但请明确说明你的产品并非由我们开发，也未获得我们的认可。
+
+不确定？欢迎发邮件至 [hello@stll.app](mailto:hello@stll.app) 询问。

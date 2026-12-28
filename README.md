@@ -188,3 +188,13 @@ copyright are preserved in [`NOTICE.md`](./NOTICE.md).
 ## License
 
 [Apache-2.0](./LICENSE)
+
+## Name and logo
+
+The license covers the code, not the folio and stella names and logos.
+
+- **Using folio in your product?** Please do, no permission needed.
+- **Publishing a changed version?** Give it your own name and logo.
+- **Mentioning folio?** Please do. "Built with folio" is fine, as long as it is clear that we did not make or endorse your product.
+
+Not sure? Feel free to ask at [hello@stll.app](mailto:hello@stll.app).
