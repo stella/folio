@@ -1058,6 +1058,10 @@ const liftedShell = (
         /^<([^\s>/]+)/u,
         `<$1${split}`,
       );
+    default: {
+      const unwritten: never = owner;
+      return unwritten;
+    }
   }
 };
 
