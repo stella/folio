@@ -173,3 +173,13 @@ autorais originais são preservados em [`NOTICE.md`](./NOTICE.md).
 ## Licença
 
 [Apache-2.0](./LICENSE)
+
+## Nome e logotipo
+
+A licença cobre o código, não os nomes e logotipos do Folio e do stella.
+
+- **Vai usar o Folio no seu produto?** Fique à vontade, não é preciso pedir permissão.
+- **Vai publicar uma versão modificada?** Dê a ela um nome e um logotipo próprios.
+- **Vai mencionar o Folio?** Fique à vontade. "Feito com Folio" é uma boa forma, desde que fique claro que não criamos nem endossamos o seu produto.
+
+Ficou em dúvida? Escreva para [hello@stll.app](mailto:hello@stll.app).
