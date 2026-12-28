@@ -229,6 +229,24 @@ the alternative is a probe that knows which relocations folio meant — the
 leniency this change removed. The bookmark re-anchoring was the same shape and
 was not harmless; the next section is what it cost and what it took to stop.
 
+A run-level `w:customXml` is moved out of a revision wrapper on purpose too.
+That is <!--count:container=ins|CT_RunTrackChange,del|CT_RunTrackChange,moveFrom|CT_RunTrackChange,moveTo|CT_RunTrackChange&subject=customXml&reason=parsedNotSerialized-->4<!--/count--> pairs, one for each of `w:ins`, `w:del`, `w:moveFrom` and `w:moveTo`, recorded
+after the measurement above and not part of its table. Word does not open a
+file whose `w:del` holds the element directly.
+
+```xml
+<w:del …><w:customXml …><w:r><w:delText>x</w:delText></w:r></w:customXml></w:del>
+<!-- becomes -->
+<w:customXml …><w:del …><w:r><w:delText>x</w:delText></w:r></w:del></w:customXml>
+```
+
+This is not the loss described for `w:bdo` and `w:dir` further down. There the
+content ends up outside the revision, so a decision no longer reaches it. Here
+the revision stays, inside the `w:customXml`, and still owns the same runs:
+accepting and rejecting keep or remove the same text as before the save.
+`trackedWrapperChildSurvival.test.ts` decides all four kinds both ways after a
+save, in the editor and by a document operation.
+
 ### A bookmark keeps the container it was written in
 
 Eight of those ten re-anchored pairs were a bookmark, and they are now
