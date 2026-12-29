@@ -1,7 +1,8 @@
-import { panic } from "better-result";
+import { Result } from "better-result";
 import { expect, test } from "bun:test";
 import { EditorState, TextSelection } from "prosemirror-state";
 
+import { itemAt } from "../../../../test/itemAt";
 import { canonicalSnapshotId } from "../canonical/canonicalRoomBase";
 import {
   type CanonicalCommit,
@@ -72,14 +73,17 @@ for (const kind of ["plain", "numbered", "authored"] as const) {
                     session,
                     editor: {
                       state: () => state,
-                      publish: (commit: CanonicalCommit) =>
-                        publishCanonicalProjection({
+                      publish: (commit: CanonicalCommit) => {
+                        const published = publishCanonicalProjection({
                           session,
                           state,
                           commit,
-                        }).map((result) => {
-                          state = result.state;
-                        }),
+                        });
+                        if (published.isErr())
+                          return Result.err(published.error);
+                        state = published.value.state;
+                        return Result.ok(undefined);
+                      },
                     },
                   };
                 },
@@ -92,9 +96,7 @@ for (const kind of ["plain", "numbered", "authored"] as const) {
       const live = await join("live");
       await settle();
       const { session } = writer.peer;
-      const first =
-        paragraphs(readModel(session.document)).at(0) ??
-        panic("Missing first item");
+      const first = itemAt(paragraphs(readModel(session.document)), 0);
       let state = writer.state();
       state = state.apply(
         state.tr.setSelection(
@@ -132,15 +134,14 @@ for (const kind of ["plain", "numbered", "authored"] as const) {
         "First\nSecond",
         changed,
       ].entries()) {
-        const commit = (
-          index === 0
-            ? edit
-            : index === 1
-              ? session.prepareUndo(state)
-              : session.prepareRedo(state)
-        ).unwrap();
-        state = publishCanonicalProjection({ session, state, commit }).unwrap()
-          .state;
+        let prepared = edit;
+        if (index === 1) prepared = session.prepareUndo(state);
+        if (index === 2) prepared = session.prepareRedo(state);
+        state = publishCanonicalProjection({
+          session,
+          state,
+          commit: prepared.unwrap(),
+        }).unwrap().state;
         await settle();
         const fresh = await join("fresh-" + index);
         await settle();

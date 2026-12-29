@@ -172,9 +172,8 @@ export function withoutParagraphBindings(value: unknown): unknown {
     }
   }
   if (!changed) return value;
-  const target: object = Array.isArray(value)
-    ? []
-    : Object.create(Object.getPrototypeOf(value));
+  const target: object = Array.isArray(value) ? [] : {};
+  Reflect.setPrototypeOf(target, Reflect.getPrototypeOf(value));
   return Object.defineProperties(target, descriptors);
 }
 type IndentationFormatting = Pick<
