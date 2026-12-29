@@ -53,11 +53,8 @@
 
 import { expect, type Page, test, type TestInfo } from "@playwright/test";
 
-import {
-  CANVAS_PROBE_TEXT,
-  canvasFontSize,
-  learnCanvasSizes,
-} from "../../packages/core/src/layout-engine/measure/canvasFontSize";
+import { canvasFontSize } from "../../packages/core/src/layout-engine/measure/canvasFontSize";
+import { learnPageCanvasSizes } from "./canvasSizes";
 
 /**
  * On a platform whose canvas returns fractional advances, how far the two
@@ -204,6 +201,9 @@ type AdvanceSample = {
   weight: number;
   sizePx: number;
   text: string;
+  /** The width the canvas states for the size it was asked for. */
+  statedPx: number;
+  /** That width at the exact size. */
   canvasPx: number;
   headlessPx: number;
 };
@@ -275,8 +275,10 @@ const detectAdvanceMode = (samples: readonly AdvanceSample[]): AdvanceMode => {
       "no corpus string has a mid-pixel hmtx width, so the mode cannot be read",
     );
   }
+  // The width as the canvas states it: brought to the exact size, a whole one
+  // is whole no more.
   const whole = fractional.filter((sample) =>
-    Number.isInteger(sample.canvasPx),
+    Number.isInteger(sample.statedPx),
   );
   if (whole.length === fractional.length) return { mode: "quantized", witness };
   if (whole.length === 0) return { mode: "linear", witness };
@@ -661,12 +663,14 @@ const collectAdvanceSamples = async (
           context.font = `${String(weight)} ${String(canvasPx)}px "${parityFamily}"`;
           context.fontKerning = "none";
           for (const text of corpus) {
+            const statedPx = context.measureText(text).width;
             samples.push({
               family,
               weight,
               sizePx,
               text,
-              canvasPx: context.measureText(text).width * scale,
+              statedPx,
+              canvasPx: statedPx * scale,
               headlessPx: emWidth(text) * sizePx,
             });
           }
@@ -760,35 +764,9 @@ const attachReport = async (
 
 const BUNDLED_FAMILIES = SUBSTITUTED_FAMILIES.map((entry) => entry.bundled);
 
-/** A canvas that states the widths in `widths` and keeps which fonts it lacks. */
-const canvasOf = (widths: ReadonlyMap<string, number>, missing: string[]) => ({
-  font: "",
-  measureText(): TextMetrics {
-    const width = widths.get(this.font);
-    if (width === undefined) missing.push(this.font);
-    // SAFETY: only the width is read.
-    return { width: width ?? 0 } as TextMetrics;
-  },
-});
-
 /** The sizes as folio asks this page's canvas for them. */
 const canvasSizesOf = async (page: Page) => {
-  const fonts: string[] = [];
-  learnCanvasSizes(canvasOf(new Map(), fonts));
-  const widths = await page.evaluate(
-    ({ asked, text }) => {
-      const canvas = document.createElement("canvas").getContext("2d");
-      if (canvas === null) throw new Error("no 2d canvas");
-      return asked.map((font): [string, number] => {
-        canvas.font = font;
-        return [font, canvas.measureText(text).width];
-      });
-    },
-    { asked: fonts, text: CANVAS_PROBE_TEXT },
-  );
-  const missing: string[] = [];
-  learnCanvasSizes(canvasOf(new Map(widths), missing));
-  expect(missing).toEqual([]);
+  await learnPageCanvasSizes(page);
   return SIZES_PT.map((pt) => {
     const exactPx = pt * PT_TO_PX;
     const { sizePx, scale } = canvasFontSize(exactPx);
