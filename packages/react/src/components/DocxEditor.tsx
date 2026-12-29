@@ -199,7 +199,6 @@ import { createTemplateDirectivesPlugin } from "@stll/folio-core/prosemirror/plu
 import { createTemplatePreviewValuesPlugin } from "@stll/folio-core/prosemirror/plugins/templatePreviewValues";
 import { templateSlashMenuPlugin } from "@stll/folio-core/prosemirror/plugins/templateSlashMenu";
 import {
-  findChangeAtPosition,
   findNextChange,
   findPreviousChange,
 } from "@stll/folio-core/prosemirror/projectionReview";
@@ -1532,7 +1531,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
     }, [canonicalStoryCallback, readCanonicalStory]);
     const canonicalStoryFor = canonicalStoryCallback.invoke;
     const readStoryReviewLocks = useCallback(
-      (activeStory: ActiveEditorStoryTarget, { from, to }: ReviewRange) => {
+      (activeStory: ActiveEditorStoryTarget, selection: ReviewRange) => {
         if (!activeStory.view) return;
         const story = canonicalStoryFor(activeStory);
         if (story === null) return;
@@ -1540,7 +1539,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
           editor: internalEditorRef.current,
           state: activeStory.view.state,
           story,
-          target: { type: "range", from, to },
+          target: { type: "range", selection },
         });
         return { accept: held.accept.size > 0, reject: held.reject.size > 0 };
       },
@@ -2205,8 +2204,8 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
         // logic is unit-tested without spinning up a real component.
         const pmImageCtx = view ? detectImageContext(view.state) : null;
         const detectedChange = view
-          ? detectActiveTrackedChange(view.state, (range) =>
-              readStoryReviewLocks(activeStory, range),
+          ? detectActiveTrackedChange(view.state, () =>
+              readStoryReviewLocks(activeStory, view.state.selection),
             )
           : null;
         const trackedChange: EditorState["activeTrackedChange"] =
@@ -4531,11 +4530,9 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
       if (!view) {
         return;
       }
-      const { from, to } = view.state.selection;
-      const range = findChangeAtPosition(view.state, from, to);
       resolveCanonicalReviewRange({
         editor: pagedEditorRef.current?.getEditor(),
-        ...range,
+        selection: view.state.selection,
         resolution: "accept",
       });
     }, [getReviewView]);
@@ -4544,11 +4541,9 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
       if (!view) {
         return;
       }
-      const { from, to } = view.state.selection;
-      const range = findChangeAtPosition(view.state, from, to);
       resolveCanonicalReviewRange({
         editor: pagedEditorRef.current?.getEditor(),
-        ...range,
+        selection: view.state.selection,
         resolution: "reject",
       });
     }, [getReviewView]);
