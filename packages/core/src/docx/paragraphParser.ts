@@ -143,6 +143,7 @@ import { runHoldsPayload } from "./runPayload";
 import { omitsPreviousRunProperties } from "./runPropertyPresence";
 import { captureSdtSiblingMarkers, parseSdtProperties } from "./sdtProperties";
 import { parseSectionProperties } from "./sectionParser";
+import { respelledElement } from "./serializer/capturedTextSpelling";
 import { splitPieces, tagSplitPiece } from "./splitRevisionPieces";
 import { hasAttributeAnySpelling } from "./strictNames";
 import type { StyleMap } from "./styleParser";
@@ -1969,8 +1970,10 @@ const PARAGRAPH_CONTENT_UNDECLARED_NAMESPACES = {
   // `m:oMath` around it. Reading only the wrapper left the revision in
   // the document with its content gone, which is a reviewer accepting an
   // edit that is no longer there.
-  [OMML_NAMESPACE]: (child, { contents }) => {
-    const equation = mathContentOf(child);
+  [OMML_NAMESPACE]: (child, { contents, trackedContext }) => {
+    const equation = mathContentOf(
+      trackedContext === "deletion" ? respelledElement(child, "text") : child,
+    );
     if (equation !== undefined) {
       contents.push(equation);
     }

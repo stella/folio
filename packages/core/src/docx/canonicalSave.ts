@@ -21,6 +21,7 @@ import {
 import { canonicalJson } from "../utils/canonicalJson";
 import { repackWithCanonicalStoryRemovals } from "./canonicalStoryRepack";
 import { withSourceCommentReferenceRuns } from "./commentReferenceRuns";
+import { withSourceDeletedTextNames } from "./deletedTextRepair";
 import {
   copyHeaderFooterBaselineHandles,
   getDocumentSourceBaseline,
@@ -409,15 +410,19 @@ export const serializeCanonicalSave = async ({
   }
   for (const diagnostic of diagnostics) options?.onDiagnostic?.(diagnostic);
   options?.onSerializationPath?.(path);
+  // A part the session left as it read it is written as the package held it,
+  // without the ids normalizing the package gave it.
+  const asHeld = await withNormalizedSourceParts(
+    source === undefined
+      ? buffer
+      : await withSourceCommentReferenceRuns(buffer, source),
+    snapshot.document,
+  );
   return {
-    // A part the session left as it read it is written as the package held
-    // it, without the ids normalizing the package gave it.
-    buffer: await withNormalizedSourceParts(
+    buffer:
       source === undefined
-        ? buffer
-        : await withSourceCommentReferenceRuns(buffer, source),
-      snapshot.document,
-    ),
+        ? asHeld
+        : await withSourceDeletedTextNames(asHeld, source),
     path,
     document,
     version: snapshot.version,

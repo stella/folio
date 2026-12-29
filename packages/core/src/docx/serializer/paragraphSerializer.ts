@@ -35,6 +35,7 @@ import type {
   Hyperlink,
   InlineSdt,
   InlineWrapper,
+  MathEquation,
   Paragraph,
   ParagraphContent,
   ParagraphFormatting,
@@ -86,6 +87,10 @@ import {
   type XmlElement,
   type XmlNamespaceScope,
 } from "../xmlParser";
+import {
+  respellCapturedText,
+  type RunTextSpelling,
+} from "./capturedTextSpelling";
 import { writeGroupTextBoxesBack } from "./groupTextBoxWriteBack";
 import {
   serializeBookmarkMarker,
@@ -688,7 +693,7 @@ function serializeHyperlinkChild(
     // between, so a permission range or a proofing error does not leave the
     // link it was authored inside.
     case "preservedInline":
-      return child.xml;
+      return respellCapturedText(child.xml, spelling);
     // A field the link holds whole, written inside it as it was read: a
     // table of contents entry's page number follows the entry's link.
     case "complexField": {
@@ -822,42 +827,25 @@ const isPlainRunCapture = (xml: string): boolean =>
 
 /**
  * Preserved markup inside a revision, spelled the way the revision spells its
- * typed runs. Markup captured inside a `w:del` already spells its text as
- * deleted text; markup captured elsewhere and put under one afterwards does
- * not, and markup captured from a move source that spelled its text as
- * deleted text holds the reverse. Plain runs are respelled here, as a typed
- * run is. A folded list-number capture that cannot be respelled into a
- * deletion is refused, rather than written as live text inside it.
+ * typed runs. A folded list-number capture that is not plain runs is refused
+ * in a deletion, rather than written as live text inside it.
  */
 function serializeTrackedPreservedInline(
   item: PreservedInline,
   spelling: RunTextSpelling,
 ): string {
-  switch (spelling) {
-    case "text":
-      return isPlainRunCapture(item.xml)
-        ? rewriteRunTextAsText(item.xml)
-        : item.xml;
-    case "deletedText":
-      break;
-    default: {
-      const unwritten: never = spelling;
-      return unwritten;
-    }
-  }
-  if (!/<w:(?:t|instrText)[\s>]/u.test(item.xml)) {
-    return item.xml;
-  }
-  if (isPlainRunCapture(item.xml)) {
-    return rewriteRunTextAsDeleted(item.xml);
-  }
-  if (item.foldedListNumber) {
+  if (
+    item.foldedListNumber &&
+    spelling === "deletedText" &&
+    !isPlainRunCapture(item.xml) &&
+    /<w:(?:t|instrText)[\s>]/u.test(item.xml)
+  ) {
     throw new UnrepresentableTrackedCaptureError({
       message:
         "A folded list-number field holds markup that cannot be written as deleted content.",
     });
   }
-  return item.xml;
+  return respellCapturedText(item.xml, spelling);
 }
 
 /**
@@ -912,10 +900,9 @@ function serializeInlineSdt(
         case "moveTo":
           return serializeTrackedChange(item);
         case "mathEquation":
-          // Round-trip the raw OMML XML directly
-          return item.ommlXml || "";
+          return serializeMathEquation(item, spelling);
         case "preservedInline":
-          return item.xml;
+          return respellCapturedText(item.xml, spelling);
         default: {
           // Exhaustiveness check: if a new type is added to
           // InlineSdt['content'] (see docx-core/src/model/content.ts)
@@ -934,8 +921,15 @@ function serializeInlineSdt(
   return serializeSdtWrapper(props, contentXml);
 }
 
+/** Run text under another prefix, or a paragraph with text of its own. */
+const HOLDS_CAPTURED_TEXT =
+  /<(?!w:)(?:[^\s<>/:]+:)?(?:t|instrText)[\s/>]|[<:]p[\s/>]/u;
+
 /** Respell a run's text and field code as deleted text and field code. */
 function rewriteRunTextAsDeleted(xml: string): string {
+  if (HOLDS_CAPTURED_TEXT.test(xml)) {
+    return respellCapturedText(xml, "deletedText");
+  }
   return xml
     .replace(/<w:t\b/gu, "<w:delText")
     .replace(/<\/w:t>/gu, "</w:delText>")
@@ -943,24 +937,17 @@ function rewriteRunTextAsDeleted(xml: string): string {
     .replace(/<\/w:instrText>/gu, "</w:delInstrText>");
 }
 
-/** Respell a run's deleted text and field code as plain text and field code. */
-function rewriteRunTextAsText(xml: string): string {
-  return xml
-    .replace(/<w:delText\b/gu, "<w:t")
-    .replace(/<\/w:delText>/gu, "</w:t>")
-    .replace(/<w:delInstrText\b/gu, "<w:instrText")
-    .replace(/<\/w:delInstrText>/gu, "</w:instrText>");
-}
-
 /**
- * How a run inside a revision spells its text: `w:t` and `w:instrText`, or
- * `w:delText` and `w:delInstrText`.
- *
- * The answer holds however deeply a transparent wrapper (`w:bdo`, `w:dir`,
- * `w:sdt`) nests the run inside the revision, so it travels with the recursion
- * rather than being decided again at each level.
+ * The raw OMML of an equation as it was read, except that a deletion spells
+ * the run text in it as deleted text.
  */
-type RunTextSpelling = "text" | "deletedText";
+const serializeMathEquation = (
+  { ommlXml }: MathEquation,
+  spelling: RunTextSpelling,
+): string =>
+  spelling === "deletedText"
+    ? respellCapturedText(ommlXml || "", spelling)
+    : ommlXml || "";
 
 /** The element each tracked run change is written as. */
 const TRACKED_CHANGE_ELEMENT = {
@@ -1493,11 +1480,10 @@ function serializeParagraphContent(
       return serializeInlineWrapperMarkup(content, inner);
     }
     case "mathEquation":
-      // Round-trip the raw OMML XML directly
-      return content.ommlXml || "";
+      return serializeMathEquation(content, spelling);
     // Opaque markup, replayed where the source put it.
     case "preservedInline":
-      return content.xml;
+      return respellCapturedText(content.xml, spelling);
     default:
       return "";
   }
