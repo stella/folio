@@ -301,6 +301,11 @@ const batchWith = (
   const absorbedRevisions: (readonly RevisionAbsorption[])[] = [];
   const splitLengths: (number | undefined)[] = [];
   for (const op of ops) {
+    // Refuse a missing story before reading effects from the pre-edit document.
+    const applied = applyOps(current, [op]);
+    if (applied.isErr()) {
+      return Result.err(applied.error);
+    }
     let effect: NonNullable<SequencedBatch["effects"]>[number] = {
       type: NO_SEQUENCED_EFFECT,
     };
@@ -345,10 +350,6 @@ const batchWith = (
         type: DOCUMENT_OP_TYPES.INSERT_BLOCKS,
         borderingRevisionIds: borderingRevisionIds(current, op),
       };
-    }
-    const applied = applyOps(current, [op]);
-    if (applied.isErr()) {
-      return Result.err(applied.error);
     }
     if (op.type === DOCUMENT_OP_TYPES.INSERT_CONTENT) {
       const paragraph = storyParagraphs(storyBody(current, op.at.story)).find(
