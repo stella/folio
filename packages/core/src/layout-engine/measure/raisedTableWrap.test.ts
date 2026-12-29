@@ -146,35 +146,55 @@ test("wraps only preceding lines reached by the top distance of a floating table
   );
 });
 
-test("a raised table exclusion stops at a natural page break", () => {
-  withFakeTextMeasure(
-    () => {
-      const result = layOut(
-        [
-          paragraph("first-page", ["First", "Second", "Third"]),
-          paragraph("second-page", ["Fourth", "Fifth"]),
-          table(50),
-          paragraph("anchor", ["Anchor"]),
-        ],
-        60,
-      );
-      expect(
-        result.layout.pages.at(0)?.fragments.map(({ blockId }) => blockId),
-      ).toEqual(["first-page"]);
-      const first = result.measures.at(0);
-      const second = result.measures.at(1);
-      expect(
-        first?.kind === "paragraph" &&
-          first.lines.map((line) => line.leftOffset ?? 0),
-      ).toEqual([0, 0, 0]);
-      expect(
-        second?.kind === "paragraph" &&
-          second.lines.map((line) => line.leftOffset ?? 0),
-      ).toEqual([72, 72]);
-    },
-    { charWidth: fixedCharWidth(5) },
-  );
-});
+test.each([60, 72])(
+  "a raised table exclusion stops at a natural page break on a %i px sheet",
+  (height) => {
+    withFakeTextMeasure(
+      () => {
+        const result = layOut(
+          [
+            paragraph("first-page", ["First", "Second", "Third"]),
+            paragraph("second-page", ["Fourth", "Fifth"]),
+            table(50),
+            paragraph("anchor", ["Anchor"]),
+          ],
+          height,
+        );
+        expect(
+          result.layout.pages.at(0)?.fragments.map(({ blockId }) => blockId),
+        ).toEqual(["first-page"]);
+        // Two lines plus the table end just past 60 px. The shorter
+        // sheet moves the float and anchor together to the next page.
+        const pages = result.layout.pages;
+        const pageOf = (id: string) =>
+          pages.findIndex((page) =>
+            page.fragments.some((f) => f.blockId === id),
+          );
+        const anchorPage = pageOf("floating-table");
+        expect(anchorPage).toBeGreaterThan(0);
+        expect(anchorPage).toBe(
+          pageOf("second-page") + (height === 60 ? 1 : 0),
+        );
+        expect(pageOf("anchor")).toBe(anchorPage);
+        const placed = pages[anchorPage]?.fragments.find(
+          (f) => f.kind === "table",
+        );
+        expect(placed?.isFloating).toBe(true);
+        const first = result.measures.at(0);
+        const second = result.measures.at(1);
+        expect(
+          first?.kind === "paragraph" &&
+            first.lines.map((line) => line.leftOffset ?? 0),
+        ).toEqual([0, 0, 0]);
+        expect(
+          second?.kind === "paragraph" &&
+            second.lines.map((line) => line.leftOffset ?? 0),
+        ).toEqual(height === 60 ? [0, 0] : [72, 72]);
+      },
+      { charWidth: fixedCharWidth(5) },
+    );
+  },
+);
 
 test.each([
   { pageHeight: 85, expectedPage: 2, marker: false },

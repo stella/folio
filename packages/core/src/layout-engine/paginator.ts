@@ -337,6 +337,7 @@ export function createPaginator(options: PaginatorOptions): {
   retargetCurrentBlankPage: () => boolean;
   /** Force a column break. */
   forceColumnBreak: () => PageState;
+  reserveFollowingColumns: (x: number, width: number) => void;
   /** Get X position for column. */
   getColumnX: (columnIndex: number) => number;
   /** Update column layout (for section breaks). */
@@ -475,6 +476,20 @@ export function createPaginator(options: PaginatorOptions): {
   // it resets cursorY to this value instead of topMargin.
   let columnRegionTop = margins.top;
   let columnRegionMaxBottom = margins.top;
+  const reservedTops: number[] = [];
+  const columnTop = (index: number) => reservedTops[index] ?? columnRegionTop;
+
+  // A page-positioned slice can reach columns other than its flow column.
+  function reserveFollowingColumns(x: number, width: number): void {
+    const state = getCurrentState();
+    for (let i = state.columnIndex + 1; i < columns.count; i++) {
+      const left = getColumnX(i);
+      if (left >= x + width) break;
+      if (left + (columnWidths[i] ?? 0) > x) {
+        reservedTops[i] = Math.max(columnTop(i), state.cursorY);
+      }
+    }
+  }
 
   /**
    * Get X position for a given column index.
@@ -672,6 +687,7 @@ export function createPaginator(options: PaginatorOptions): {
     state.cursorY = flowTop;
     state.topMargin = flowTop;
     state.trailingSpacing = trailingSpacing;
+    reservedTops.length = 0;
     columnRegionTop = flowTop;
     columnRegionMaxBottom = flowTop;
 
@@ -720,7 +736,7 @@ export function createPaginator(options: PaginatorOptions): {
     if (state.columnIndex < columns.count - 1) {
       columnRegionMaxBottom = Math.max(columnRegionMaxBottom, state.cursorY);
       state.columnIndex += 1;
-      state.cursorY = columnRegionTop;
+      state.cursorY = columnTop(state.columnIndex);
       state.trailingSpacing = 0;
       return state;
     }
@@ -732,7 +748,7 @@ export function createPaginator(options: PaginatorOptions): {
   const isAtFollowingColumnTop = (state: PageState): boolean =>
     isAtFollowingColumnStart(
       state.columnIndex,
-      state.cursorY === columnRegionTop,
+      state.cursorY === columnTop(state.columnIndex),
     );
 
   const isAtFlowPageTop = (state: PageState): boolean =>
@@ -752,7 +768,7 @@ export function createPaginator(options: PaginatorOptions): {
     const state = getCurrentState();
     if (state.columnIndex < columns.count - 1) {
       return {
-        height: state.contentBottom - columnRegionTop,
+        height: state.contentBottom - columnTop(state.columnIndex + 1),
         trailingSpacing: 0,
         footnoteHeight: state.footnoteHeight,
         footnoteHeightFloor: state.footnoteHeightFloor,
@@ -774,7 +790,7 @@ export function createPaginator(options: PaginatorOptions): {
   };
 
   const getNextPageRegion = (): FlowRegion | undefined =>
-    columnRegionTop > getCurrentState().topMargin
+    reservedTops.length > 0 || columnRegionTop > getCurrentState().topMargin
       ? nextPageFlowRegion()
       : undefined;
 
@@ -841,7 +857,7 @@ export function createPaginator(options: PaginatorOptions): {
           heightToFit = safeFreshColumnHeight;
           continue;
         }
-        if (columnRegionTop > state.topMargin) {
+        if (columnTop(state.columnIndex) > state.topMargin) {
           return forcePageBreak({ dropsLeadingSpacing: true });
         }
         if (state.cursorY !== state.topMargin) {
@@ -1196,6 +1212,7 @@ export function createPaginator(options: PaginatorOptions): {
     // Set column region top to current cursor position.
     // This ensures that when advancing columns, new columns start
     // at the same Y as where the multi-column content began (not page top).
+    reservedTops.length = 0;
     columnRegionTop = state.cursorY;
     columnRegionMaxBottom = state.cursorY;
 
@@ -1313,7 +1330,8 @@ export function createPaginator(options: PaginatorOptions): {
       const state = getCurrentState();
       return (
         state.cursorY === state.topMargin ||
-        (isAtFollowingColumnTop(state) && columnRegionTop === state.topMargin)
+        (isAtFollowingColumnTop(state) &&
+          columnTop(state.columnIndex) === state.topMargin)
       );
     },
     getNextFlowRegion,
@@ -1334,6 +1352,7 @@ export function createPaginator(options: PaginatorOptions): {
     /** Force a column break. */
     forceColumnBreak,
     /** Get X position for column. */
+    reserveFollowingColumns,
     getColumnX,
     /** Update column layout (for section breaks). */
     updateColumns,

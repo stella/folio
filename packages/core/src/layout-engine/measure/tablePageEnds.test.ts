@@ -218,6 +218,41 @@ test.each(HOSTS)(
   },
 );
 
+test("a page-anchored table continues at the same x and releases the following text", () => {
+  inFakeText(() => {
+    const anchored = table("anchored", 100);
+    anchored.floating = {
+      vertAnchor: "page",
+      tblpY: 630,
+      horzAnchor: "page",
+      tblpX: 120,
+    };
+    anchored.rows = Array.from(
+      { length: 6 },
+      (_, i) => table(String(i), 100).rows,
+    ).flat();
+    const result = layOut([
+      table("first", 80, "right"),
+      anchored,
+      text("after", 10),
+    ]);
+    const pieces = result.layout.pages.flatMap((page) =>
+      page.fragments.flatMap((fragment) =>
+        fragment.kind === "table" && fragment.blockId === anchored.id
+          ? [fragment]
+          : [],
+      ),
+    );
+    expect(
+      pieces.map(({ x, y, fromRow, toRow }) => [x, y, fromRow, toRow]),
+    ).toEqual([
+      [120, 630, 0, 3],
+      [120, 50, 3, 6],
+    ]);
+    expect(result.lines[0]).toMatchObject({ page: 1, y: 350, actual: [0, 0] });
+  });
+});
+
 test("a paragraph that continues on the next page is narrowed only beside the table", () => {
   inFakeText(() => {
     const result = layOut([
@@ -454,3 +489,119 @@ test(
   },
   propertyTestTimeout(20_000),
 );
+
+const tallAnchor = (
+  floating: NonNullable<TableBlock["floating"]>,
+): TableBlock => ({
+  ...table("tall", 100),
+  floating,
+  rows: Array.from({ length: 11 }, (_, i) => table(String(i), 100).rows).flat(),
+});
+
+test("a high anchor cannot cover text already placed", () => {
+  inFakeText(() => {
+    const { layout, lines } = layOut([
+      text("lead", 22),
+      tallAnchor({ vertAnchor: "page", tblpY: 50 }),
+    ]);
+    expect(
+      layout.pages[0]?.fragments.find((f) => f.kind === "table")?.y,
+    ).toBeGreaterThanOrEqual((lines.at(-1)?.y ?? 0) + LINE);
+  });
+});
+
+test("a bottom margin anchor leaves no empty opening sheet", () => {
+  inFakeText(() => {
+    const anchored = table("bottom", 100);
+    anchored.floating = { vertAnchor: "page", tblpY: 970 };
+    const { layout } = layOut([anchored]);
+    expect(layout.pages[0]?.fragments[0]?.blockId).toBe("bottom");
+  });
+});
+
+for (const horzAnchor of ["page", "margin"] as const) {
+  test(`a ${horzAnchor} table opens a new sheet across columns`, () => {
+    inFakeText(() => {
+      const { layout } = layOut(
+        [tallAnchor({ vertAnchor: "page", tblpY: 50, horzAnchor, tblpX: 120 })],
+        TWO_COLUMNS,
+      );
+      expect(layout.pages.map((page) => page.fragments.length)).toEqual([1, 1]);
+    });
+  });
+}
+
+test("a raised paginated table leaves preceding line widths intact", () => {
+  inFakeText(() => {
+    const result = layOut([
+      text("lead", 22),
+      tallAnchor({ vertAnchor: "text", tblpY: -40, topFromText: 40 }),
+    ]);
+    expectOwnPageWraps(result);
+  });
+});
+
+test("an empty carrier keeps the first table on the opening sheet", () => {
+  inFakeText(() => {
+    const carrier = text("carrier", 0, { suppressEmptyParagraphHeight: true });
+    carrier.runs = [];
+    const anchored = table("bottom", 100);
+    anchored.floating = { vertAnchor: "page", tblpY: 970 };
+    const { layout } = layOut([carrier, anchored]);
+    expect(layout.pages[0]?.fragments[0]).toMatchObject({
+      paginationRole: "empty-carrier",
+      height: 0,
+    });
+    expect(layout.pages[0]?.fragments[1]?.blockId).toBe("bottom");
+  });
+});
+
+for (const x of [120, 350, 440]) {
+  test(`a slice at x=${x} reserves only the columns it reaches`, () => {
+    inFakeText(() => {
+      const { layout } = layOut(
+        [
+          tallAnchor({
+            vertAnchor: "page",
+            tblpY: 50,
+            horzAnchor: "page",
+            tblpX: x,
+          }),
+          { kind: "columnBreak", id: "next" },
+          text("tail", 1),
+        ],
+        TWO_COLUMNS,
+      );
+      const last = layout.pages.at(-1)?.fragments;
+      expect(last?.[0]).toMatchObject({ kind: "table", x, y: 50, height: 200 });
+      expect(last?.[1]).toMatchObject({
+        blockId: "tail",
+        x: 420,
+        y: x + TABLE_WIDTH > 420 ? 250 : 50,
+      });
+    });
+  });
+}
+
+test("a slice in the third column leaves the second column open", () => {
+  inFakeText(() => {
+    const { layout } = layOut(
+      [
+        tallAnchor({
+          vertAnchor: "page",
+          tblpY: 50,
+          horzAnchor: "page",
+          tblpX: 550,
+        }),
+        { kind: "columnBreak", id: "middle" },
+        text("middle-text", 1),
+        { kind: "columnBreak", id: "last" },
+        text("last-text", 1),
+      ],
+      { count: 3, gap: 30 },
+    );
+    const last = layout.pages.at(-1)?.fragments;
+    expect(last?.[1]).toMatchObject({ blockId: "middle-text", y: 50 });
+    expect(last?.[2]).toMatchObject({ blockId: "last-text", y: 250 });
+  });
+});

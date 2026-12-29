@@ -1683,7 +1683,7 @@ export function renderPage(
       fragmentIndex++
     ) {
       const fragment = page.fragments[fragmentIndex]!; // SAFETY: bounded by page.fragments.length
-      if (fragment.kind !== "table") {
+      if (fragment.kind !== "table" || !fragment.isFloating) {
         continue;
       }
       const blockData = options.blockLookup.get(String(fragment.blockId));

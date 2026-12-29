@@ -12,7 +12,6 @@ import {
   RENDERED_BREAK_REFLOW_TOLERANCE_LINES,
 } from "./layoutFlowShared";
 import {
-  hasRaisedTableWrap,
   resolveFloatingTablePageX,
   resolveFloatingTableY,
 } from "./measure/floatingTablePosition";
@@ -27,7 +26,7 @@ import {
 } from "./measure/tableFragmentRows";
 import { resolveTableInlineOffset } from "./measure/tableInlinePlacement";
 import { tableFragmentOpening } from "./measure/tableRowHeight";
-import { createPaginator } from "./paginator";
+import { createPaginator, isEmptyCarrier } from "./paginator";
 import type { FlowRegion, PageState } from "./paginator";
 import { isEmptyParagraph } from "./paragraphSpacing";
 import {
@@ -307,6 +306,29 @@ export function layoutTable({
       ? breakInfo
       : openingBandBreakInfo(block, measure, opening);
   const opening = paginator.getCurrentState();
+  // Page and margin anchors (including the implicit margin) have the
+  // same x in every column. Only a text anchor follows the column.
+  const pageWide = block.floating && block.floating.horzAnchor !== "text";
+  const emptyOpening = (state: PageState) =>
+    block.floating
+      ? state.page.fragments.every(isEmptyCarrier)
+      : state.page.fragments.length === 0;
+  const advanceRegion = () => {
+    const state = paginator.getCurrentState();
+    // If even the first line missed an empty sheet, release the anchor
+    // offset once before advancing. Never rewind an occupied sheet.
+    if (
+      block.floating &&
+      emptyOpening(state) &&
+      state.columnIndex === 0 &&
+      state.cursorY > state.topMargin
+    ) {
+      state.cursorY = state.topMargin;
+      return;
+    }
+    if (pageWide) paginator.advanceToNextPage();
+    else paginator.forceColumnBreak();
+  };
   // Space above what the table places next: past a page-pinned band before its
   // first row, on the page it was measured to clear.
   const bandSkipAbove = (rowIndex: number, state: PageState): number =>
@@ -343,7 +365,7 @@ export function layoutTable({
     if (group && group.height + reserveGrowth > available) {
       // Advance once. A group taller than a full region then breaks between
       // its rows using the ordinary row flow.
-      paginator.forceColumnBreak();
+      advanceRegion();
     }
   }
 
@@ -358,6 +380,9 @@ export function layoutTable({
     columnIndex: number;
     rowIndex: number;
   }): number => {
+    if (block.floating) {
+      return floatingTableX(block, measure.totalWidth, paginator, columnIndex);
+    }
     const x = paginator.getColumnX(columnIndex);
     return (
       x +
@@ -523,7 +548,7 @@ export function layoutTable({
 
   /** Whether nothing is placed on the page yet. */
   const regionIsFresh = (state: PageState): boolean =>
-    state.cursorY === state.topMargin && state.page.fragments.length === 0;
+    state.cursorY === state.topMargin && emptyOpening(state);
   // True when nothing of this column precedes the row except, possibly, this
   // table's own leading header rows placed at the column top. Moving on from
   // there gains no room: the next region would repeat those same headers.
@@ -605,6 +630,15 @@ export function layoutTable({
         ),
       ) + freshHeaderOverhead;
     const oversized = requiredHeight > getCurrentRowCapacity(state);
+    // An anchored table continues between rows. A band that cannot fit
+    // even on a fresh page still needs the ordinary line and note planner.
+    if (
+      block.floating &&
+      !oversized &&
+      bandFootnoteIds(rowIndex).length === 0
+    ) {
+      return false;
+    }
     // Inside a band, a `w:cantSplit` row is kept whole by the band's offsets.
     if (!multiRow && sourceRow.cantSplit) {
       // w:cantSplit (§17.4.6) keeps the row on one page only while a page can
@@ -763,7 +797,7 @@ export function layoutTable({
         if (hold === "page") {
           paginator.advanceToNextPage();
         } else {
-          paginator.forceColumnBreak();
+          advanceRegion();
         }
         continue;
       }
@@ -1008,7 +1042,7 @@ export function layoutTable({
             // Not even one line fits in the space left; continue in the next
             // column, or on a fresh page when this is the last column.
             const previousPageNumber = sliceState.page.number;
-            paginator.forceColumnBreak();
+            advanceRegion();
             advanceAfterNaturalFlowBreak(previousPageNumber);
             continue;
           }
@@ -1251,7 +1285,7 @@ export function layoutTable({
             paginator.forcePageBreak();
           } else {
             const previousPageNumber = paginator.getCurrentState().page.number;
-            paginator.forceColumnBreak();
+            advanceRegion();
             advanceAfterNaturalFlowBreak(previousPageNumber);
           }
         }
@@ -1270,8 +1304,7 @@ export function layoutTable({
 
     const repeatYieldsToWholeRow =
       repeatsWithKeptGroup &&
-      state.cursorY === state.topMargin &&
-      state.page.fragments.length === 0 &&
+      regionIsFresh(state) &&
       unsplittableRowFitsOnlyWithoutRepeat(currentRowIndex, availableHeight);
     const repeatHeaderRowsForNormalFragment =
       !repeatYieldsToWholeRow &&
@@ -1360,9 +1393,7 @@ export function layoutTable({
         fragmentFootnoteHeight += rowFootnoteHeight;
         fittingRows += bandRowCount;
       } else if (fittingRows === 0) {
-        const isFreshFlowRegion =
-          state.cursorY === state.topMargin &&
-          state.page.fragments.length === 0;
+        const isFreshFlowRegion = regionIsFresh(state);
         if (isFreshFlowRegion) {
           const exactRowClip =
             bandRowCount === 1 &&
@@ -1382,7 +1413,7 @@ export function layoutTable({
           break;
         }
         fragmentFootnoteIds.splice(fragmentFootnoteCountBeforeRow);
-        paginator.forceColumnBreak();
+        advanceRegion();
         retryOnNextFlowRegion = true;
         break;
       } else {
@@ -1479,19 +1510,42 @@ export function layoutTable({
         (shouldRepeatHeaderRows(currentRowIndex, 0, nextState)
           ? headerRowsHeight
           : 0);
-      paginator.ensureFits(nextRowHeight);
+      if (pageWide) {
+        if (nextRowHeight > paginator.getAvailableHeight()) advanceRegion();
+      } else {
+        paginator.ensureFits(nextRowHeight);
+      }
     }
   }
 }
 
-/**
- * Layout a floating table (anchored) without advancing the cursor.
- */
-export function layoutFloatingTable(
+function floatingTableX(
   block: TableBlock,
-  measure: TableMeasure,
-  paginator: ReturnType<typeof createPaginator>,
-): void {
+  tableWidth: number,
+  paginator: LayoutTableOptions["paginator"],
+  column: number,
+): number {
+  const { page } = paginator.getCurrentState();
+  const { margins } = page;
+  const x = paginator.getColumnX(column);
+  return block.floating
+    ? resolveFloatingTablePageX({
+        anchor: block.floating,
+        table: block,
+        tableWidth,
+        marginWidth: page.size.w - margins.left - margins.right,
+        pageNumber: page.number,
+        pageWidth: page.size.w,
+        marginLeft: margins.left,
+        textFrameWidth: paginator.columnWidth,
+        textFrameLeft: x,
+      })
+    : x;
+}
+
+/** A float stays outside the text flow while the paper holds it. */
+export function layoutFloatingTable(options: LayoutTableOptions): void {
+  const { block, measure, paginator } = options;
   const anchorState = paginator.getCurrentState();
   const floating = block.floating;
 
@@ -1518,8 +1572,7 @@ export function layoutFloatingTable(
   } else if (
     floating?.vertAnchor === "text" &&
     vertical.frame === "anchor" &&
-    vertical.top >= 0 &&
-    !hasRaisedTableWrap(block)
+    vertical.top >= 0
   ) {
     // A float can occupy the bottom margin. Move its anchor only if the
     // physical page would clip it and a fresh text area can hold it whole.
@@ -1531,27 +1584,28 @@ export function layoutFloatingTable(
       state = paginator.ensureFits(extent);
     }
   }
-  const { page } = state;
-  const { margins } = page;
-  let x = paginator.getColumnX(state.columnIndex);
-  if (floating) {
-    x = resolveFloatingTablePageX({
-      anchor: floating,
-      table: block,
-      tableWidth,
-      marginWidth: page.size.w - margins.left - margins.right,
-      pageNumber: page.number,
-      pageWidth: page.size.w,
-      marginLeft: margins.left,
-      textFrameWidth: paginator.columnWidth,
-      textFrameLeft: paginator.getColumnX(state.columnIndex),
-    });
-  }
-
   const y = vertical
     ? vertical.top + (vertical.frame === "anchor" ? state.cursorY : 0)
     : state.cursorY;
 
+  // Keep the anchor's position for the first piece. Subsequent pieces
+  // open at the next region's top and text follows the last row.
+  if (
+    y + tableHeight > state.page.size.h + BREAK_OFFSET_EPSILON ||
+    (y < 0 && tableHeight > paginator.getContentHeight())
+  ) {
+    // Already placed text is a lower bound, even for a raised anchor.
+    state.cursorY = Math.max(state.cursorY, state.topMargin, y);
+    state.trailingSpacing = 0;
+    layoutTable(options);
+    if (floating?.horzAnchor !== "text" && state.page.columns) {
+      const column = paginator.getCurrentState().columnIndex;
+      const x = floatingTableX(block, tableWidth, paginator, column);
+      paginator.reserveFollowingColumns(x, tableWidth);
+    }
+    return;
+  }
+  const x = floatingTableX(block, tableWidth, paginator, state.columnIndex);
   const fragment: TableFragment = {
     kind: "table",
     blockId: block.id,

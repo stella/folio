@@ -287,3 +287,23 @@ test("a quarter turn keeps both text box paragraphs on page two of a split row",
     "10000004": { first: 2, last: 2 },
   });
 });
+
+test("an anchored cell reports each paragraph on its physical sheet", async () => {
+  const input = await buildRawPackage({
+    styles: WORD_STYLES,
+    body:
+      '<w:tbl><w:tblPr><w:tblpPr w:vertAnchor="page" w:tblpY="1800"/><w:tblW w:w="9360" w:type="dxa"/></w:tblPr><w:tblGrid><w:gridCol w:w="9360"/></w:tblGrid><w:tr><w:tc>' +
+      paragraph("10000006", "First line") +
+      paragraph("10000007", "Middle of a long cell. ".repeat(1200)) +
+      paragraph("10000008", "Last line") +
+      "</w:tc></w:tr></w:tbl>" +
+      SECTION(),
+  });
+  const result = (await docxBlockPages(input, options)).unwrap();
+  expect(result.pageCount).toBeGreaterThan(2);
+  expect(result.pageByBlockId).toMatchObject({
+    "10000006": { first: 1, last: 1 },
+    "10000007": { first: 1, last: result.pageCount },
+    "10000008": { first: result.pageCount, last: result.pageCount },
+  });
+});

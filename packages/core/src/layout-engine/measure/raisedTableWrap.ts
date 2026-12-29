@@ -57,7 +57,7 @@ const collectInputs = (
         }
         continue;
       }
-      if (fragment.kind !== "table") continue;
+      if (fragment.kind !== "table" || !fragment.isFloating) continue;
       const source = entries.get(fragment.blockId)?.block;
       if (source?.kind !== "table" || !hasRaisedTableWrap(source)) continue;
       const floating = source.floating;

@@ -147,6 +147,7 @@ export function createPaginator(options: PaginatorOptions): {
     coalescePageBreak: () => PageState;
     retargetCurrentBlankPage: () => boolean;
     forceColumnBreak: () => PageState;
+    reserveFollowingColumns: (x: number, width: number) => void;
     getColumnX: (columnIndex: number) => number;
     updateColumns: (newColumns: ColumnLayout) => void;
     updatePageLayout: (newPageSize?: {
