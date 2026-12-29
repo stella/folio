@@ -2711,6 +2711,44 @@ describe("canonical sequencing", () => {
       expect(equalForStaleness(document, outcome.authority)).toBe(true);
   });
 
+  test("a missing letter beside the conditional join is caught", async () => {
+    const scenario: Scenario = [
+      3,
+      [
+        focused(0, { kind: "format", a: 1, b: 0 }),
+        focused(1, { kind: "erase", a: 1, b: 0 }),
+        focused(2, { kind: "type", a: 1, b: 0 }),
+        ...submitAll,
+      ],
+    ];
+    await assertExamples(convergence(), [[scenario]]);
+
+    // In the opposite order erase the next letter too, keeping the same
+    // left edge. Joining the two plain runs cannot repair that difference.
+    const broken = convergenceOver({
+      ...HONEST,
+      kernel: {
+        ...SEQUENCING_KERNEL,
+        transformBatch: (batch, over, options) =>
+          SEQUENCING_KERNEL.transformBatch(batch, over, options).map((moved) =>
+            options?.order === "before"
+              ? {
+                  ...moved,
+                  ops: moved.ops.map((op) =>
+                    op.type === DOCUMENT_OP_TYPES.DELETE_RANGE
+                      ? { ...op, to: { ...op.to, offset: op.to.offset + 1 } }
+                      : op,
+                  ),
+                }
+              : moved,
+          ),
+      },
+    });
+    const result = await checkExamples(broken(), [[scenario]]);
+    expect(result.failed).toBe(true);
+    expect(String(result.errorInstance)).toMatch(/do not commute/u);
+  });
+
   test(
     "a format effect without its cut run is caught",
     async () => {
