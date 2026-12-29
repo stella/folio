@@ -3,4 +3,4 @@
 "@stll/folio-react": patch
 ---
 
-Accept and Reject decide the change at the caret. A cell merge around it stays pending.
+Accept and Reject at the caret decide the text change there. A cell merge around it stays pending.
