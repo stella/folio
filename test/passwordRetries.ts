@@ -1,8 +1,8 @@
 import { Result } from "better-result";
 import { expect, spyOn } from "bun:test";
 import { TextSelection } from "prosemirror-state";
-import type { EditorView } from "prosemirror-view";
 
+import type { FolioEditor } from "@stll/folio-core/controller/folioEditor";
 import { openOwnedCanonicalDocx } from "@stll/folio-core/docx/canonicalSessionInput";
 import {
   DOCX_ENCRYPTION_ERROR_CODES as codes,
@@ -16,7 +16,7 @@ import { createEmptyDocument } from "@stll/folio-core/utils/createDocument";
 type Adapter = {
   render: (buffer: ArrayBuffer, password?: string) => Promise<void>;
   flush: (work: () => Promise<void>) => Promise<void>;
-  view: () => EditorView;
+  view: () => NonNullable<ReturnType<FolioEditor["getView"]>>;
   errors: Error[];
 };
 

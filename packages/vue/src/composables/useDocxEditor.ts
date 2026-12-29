@@ -1492,15 +1492,11 @@ export function useDocxEditor(
     const generation = (loadGeneration += 1);
     parseError.value = null;
     isReady.value = false;
+    const attempted = toValue(password);
     try {
       // The editor keeps the document to itself until it seeds a session.
-      const attempted = toValue(password);
       const opened = await openEditorDocx(buffer, { password: attempted });
       if (generation !== loadGeneration) return;
-      if (opened.isErr() && needsPassword(opened.error)) {
-        if (attempted !== toValue(password)) return loadBuffer(buffer);
-        waitingForPassword = buffer;
-      }
       if (opened.isErr()) throw opened.error;
       commitLoadedDocument(opened.value.document, {
         generation,
@@ -1508,6 +1504,10 @@ export function useDocxEditor(
       });
     } catch (err) {
       if (generation !== loadGeneration) return;
+      if (needsPassword(err)) {
+        if (attempted !== toValue(password)) return loadBuffer(buffer);
+        waitingForPassword = buffer;
+      }
       const error = err instanceof Error ? err : new Error(String(err));
       if (
         docModel.value &&
