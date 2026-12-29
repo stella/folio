@@ -4796,11 +4796,18 @@ class CanonicalSession {
     const selection = moved(shown.value);
     for (const end of ["anchor", "head"] as const) {
       const offset = offsets?.[end];
-      if (offset !== undefined)
-        selection[end] = {
-          ...at,
-          offset: Math.min(at.offset + offset, point.offset),
-        };
+      if (
+        offset === undefined ||
+        shown.value.type !== "text" ||
+        !sameStory(at.story, selection[end].story)
+      )
+        continue;
+      selection[end] = {
+        ...at,
+        offset: Math.min(at.offset + offset, point.offset),
+      };
+      if (end === "anchor") delete selection.anchorSeam;
+      else delete selection.headSeam;
     }
     const storySelections = [...this.storySelections].map(
       ([key, held]) => [key, moved(held)] as const,

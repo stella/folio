@@ -218,7 +218,26 @@ describe("selection in text typed again", () => {
     expect([anchor.offset, head.offset]).toEqual([9, 2]);
   });
 
-  test("a click between answers replaces the old caret, including on redo", async () => {
+  test("a click while the room still owes an answer supersedes a held caret", async () => {
+    const opened = await openRefused({ letters: ["aba"], mode: "suggesting" });
+    const { room, writer, other, type, settleAll, refusing } = opened;
+    room.input(writer, { type: "select", from: 0, to: 4 });
+    room.input(writer, { type: "text", text: "aba" });
+    room.input(writer, {
+      type: "select",
+      from: room.homeTextOf(writer).indexOf("aba") + 1,
+    });
+    type(other, "X", 2);
+    await room.deliver();
+    expect(refusing.waiting).toBe(1);
+    expect(room.homeTextOf(writer)).toBe("..X..");
+    room.input(writer, { type: "select", from: 4 });
+    await settleAll();
+    expect(writer.returns).toHaveLength(1);
+    expect(room.textBeforeCaret(writer)).toBe("..X.");
+  });
+
+  test("redo restores the caret inside the second submission", async () => {
     const opened = await openRefused({ letters: ["aba"], times: 2 });
     const { room, writer, settleAll, refusing } = opened;
     room.input(writer, { type: "select", from: 2 });

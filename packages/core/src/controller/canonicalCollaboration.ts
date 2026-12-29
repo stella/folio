@@ -335,6 +335,7 @@ export const connectCanonicalRoom = async (
     };
     anchor ??= locate(shown.value.anchor);
     head ??= locate(shown.value.head);
+    if (anchor || head) tracked = editor.state();
   };
 
   /** Whether the session typed again text a refused edit took with it. */
