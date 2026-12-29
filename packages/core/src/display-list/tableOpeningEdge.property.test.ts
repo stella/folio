@@ -117,6 +117,7 @@ type RowSpec = {
 };
 
 type TableSpec = {
+  readonly nested?: "cell" | "row";
   readonly columns: 1 | 2;
   readonly header: boolean;
   readonly rows: readonly RowSpec[];
@@ -470,6 +471,9 @@ const lineIdsOf = (table: TableBlock): Map<number, string> => {
     for (const cell of row.cells) {
       let line = 0;
       for (const block of cell.blocks) {
+        if (block.kind === "table") {
+          for (const [start, id] of lineIdsOf(block)) ids.set(start, id);
+        }
         if (block.kind !== "paragraph") {
           continue;
         }
@@ -772,7 +776,49 @@ type PaintedPage = {
 
 /** The table a spec describes, measured and laid out on pages. */
 const layOutTable = (spec: TableSpec) => {
-  const table = buildTable(spec);
+  const inner = buildTable(spec);
+  const table: TableBlock =
+    spec.nested === "row"
+      ? {
+          kind: "table",
+          id: "t",
+          columnWidths: [CONTENT_WIDTH],
+          rows: [
+            {
+              id: "wrapper",
+              cells: [
+                {
+                  id: "holder",
+                  padding: { top: 0, bottom: 0, left: 0, right: 0 },
+                  blocks: [{ ...inner, id: "inner" }],
+                },
+              ],
+            },
+          ],
+        }
+      : inner;
+  if (spec.nested === "cell") {
+    const cell = table.rows[0]?.cells[0] ?? panic("missing holder");
+    cell.blocks = [
+      {
+        kind: "table",
+        id: "inner",
+        columnWidths: [CONTENT_WIDTH / 2 - 4],
+        rows: [
+          {
+            id: "inside",
+            cells: [
+              {
+                id: "nested",
+                blocks: cell.blocks,
+                padding: { top: 0, bottom: 0, left: 0, right: 0 },
+              },
+            ],
+          },
+        ],
+      },
+    ];
+  }
   const measures = measureBlocks(
     resolveEffectiveParagraphSpacingTree([table]),
     CONTENT_WIDTH,
@@ -2886,6 +2932,62 @@ describe("table opening edge", () => {
       ]);
     },
     propertyTestTimeout(30_000),
+  );
+
+  test(
+    "each cell line is clickable exactly once across random cuts and nested tables",
+    async () => {
+      await assertProperty(
+        fc.property(
+          fc.integer({ min: 33, max: 42 }),
+          fc.array(fc.integer({ min: 0, max: 90 }), {
+            minLength: 3,
+            maxLength: 5,
+          }),
+          fc.constantFrom(...ALIGNS),
+          (count, reserves, align) => {
+            for (const nested of [undefined, "cell", "row"] as const) {
+              const spec: TableSpec = {
+                ...(nested ? { nested } : {}),
+                reserves,
+                columns: 2,
+                header: false,
+                rows: [
+                  {
+                    hidden: false,
+                    cantSplit: false,
+                    cells: [plain(count), plain(count - 1, { align, top: 3 })],
+                  },
+                ],
+              };
+              const expected = [...lineIdsOf(buildTable(spec)).keys()];
+              const seen: number[] = [];
+              const pages = new Set<number>();
+              paintedPages(spec, (page) => {
+                const ids = lineIdsOf(page.placedTable);
+                for (const { start, visible } of visibleLines(page, ids)) {
+                  const position = page.click({
+                    x: visible.xPx + 1,
+                    y: visible.yPx + visible.heightPx / 2,
+                  });
+                  expect(position).toBe(start);
+                  seen.push(start);
+                  pages.add(page.pageIndex);
+                }
+              });
+              // A nested row flattens both siblings into one set of breaks.
+              // Staggered lines can leave no shared cut, so that row can
+              // overflow one page. Still check every line and click there.
+              if (nested !== "row")
+                expect(pages.size).toBeGreaterThanOrEqual(3);
+              expect(seen.toSorted((a, b) => a - b)).toEqual(expected);
+            }
+          },
+        ),
+        { id: "table multi-page line clicks", numRuns: 60 },
+      );
+    },
+    propertyTestTimeout(60_000),
   );
 
   test("a fractional overlap leaves a merged cell line clickable on just one page", () => {
