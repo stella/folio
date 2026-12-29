@@ -1021,6 +1021,14 @@ type TrackedInlineSegment =
   | { type: "plain"; xml: string }
   | { type: "hyperlink"; hyperlink: Hyperlink; xml: string }
   | {
+      /** A wrapper around a link: inside the link only where a change is. */
+      type: "linkedWrapper";
+      /** As it stands, for content no change goes around in this scope. */
+      xml: string;
+      /** Carried into the links it holds, for a change to go around. */
+      lifted: TrackedInlineSegment[];
+    }
+  | {
       type: "container";
       owner: InlineWrapper | InlineSdt | Hyperlink;
       children: TrackedInlineSegment[];
@@ -1057,6 +1065,8 @@ const containsLiftedShell = (segments: readonly TrackedInlineSegment[]) =>
 
 // Transparent wrappers share the current link scope. A content control owns its own.
 const isLinkInScope = (segment: TrackedInlineSegment): boolean => {
+  if (segment.type === "linkedWrapper")
+    return segment.lifted.some(isLinkInScope);
   if (segment.type !== "container") return segment.type === "hyperlink";
   if (segment.owner.type === "inlineSdt") return false;
   return (
@@ -1071,6 +1081,7 @@ const emitTrackedInlineSegments = (
     .map((segment) => {
       switch (segment.type) {
         case "plain":
+        case "linkedWrapper":
           return segment.xml;
         case "container":
           return liftedShell(
@@ -1087,6 +1098,16 @@ const emitTrackedInlineSegments = (
     })
     .join("");
 
+/** The segments a change goes around, each wrapper inside the links it holds. */
+const liftedSegments = (
+  segments: readonly TrackedInlineSegment[],
+): readonly TrackedInlineSegment[] =>
+  segments.some((segment) => segment.type === "linkedWrapper")
+    ? segments.flatMap((segment) =>
+        segment.type === "linkedWrapper" ? segment.lifted : [segment],
+      )
+    : segments;
+
 /** Wrap contiguous plain content once, and carry wrappers inside each lifted link. */
 const wrapTrackedInlineSegments = (
   segments: readonly TrackedInlineSegment[],
@@ -1100,11 +1121,13 @@ const wrapTrackedInlineSegments = (
     result.push({ type: "plain", xml: wrap(pending.join("")) });
     pending.length = 0;
   };
-  for (const segment of segments) {
+  for (const segment of liftedSegments(segments)) {
     switch (segment.type) {
       case "plain":
         pending.push(segment.xml);
         break;
+      case "linkedWrapper":
+        panic("A wrapper around a link is lifted before a change goes around");
       case "container":
         flush();
         result.push({
@@ -1170,7 +1193,7 @@ const wrappedPieceCount = (
   if (segments.length === 0) return 1;
   let count = 0;
   let plain = false;
-  for (const segment of segments) {
+  for (const segment of liftedSegments(segments)) {
     if (segment.type === "plain") {
       if (!plain) count += 1;
       plain = true;
@@ -1242,17 +1265,31 @@ const walkTrackedInlineContent = (
         // linked stretch: lifting still reversed their ancestry. A reader
         // restores the link below the wrapper before joining its pieces.
         const pieces = wrappedPieceCount(inner);
+        if (inner.every((part) => part.type === "plain")) {
+          segments.push(
+            ...wrapTrackedInlineSegments(inner, (xml) =>
+              serializeInlineWrapperMarkup(item, xml),
+            ),
+          );
+          break;
+        }
         let piece = 0;
-        segments.push(
-          ...wrapTrackedInlineSegments(inner, (xml) => {
-            const markup = serializeInlineWrapperMarkup(item, xml);
-            if (pieces === 1 && inner.every((part) => part.type === "plain"))
-              return markup;
-            const split = serializeSplitResolutionPiece({ piece, pieces });
-            piece += 1;
-            return markup.replace(/^<([^\s>/]+)/u, `<$1${split}`);
-          }),
-        );
+        const lifted = wrapTrackedInlineSegments(inner, (xml) => {
+          const split = serializeSplitResolutionPiece({ piece, pieces });
+          piece += 1;
+          return serializeInlineWrapperMarkup(item, xml).replace(
+            /^<([^\s>/]+)/u,
+            `<$1${split}`,
+          );
+        });
+        segments.push({
+          type: "linkedWrapper",
+          xml: serializeInlineWrapperMarkup(
+            item,
+            emitTrackedInlineSegments(inner),
+          ),
+          lifted,
+        });
         break;
       }
       case "inlineSdt": {
