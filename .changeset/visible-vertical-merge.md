@@ -3,4 +3,4 @@
 "@stll/folio-core": patch
 ---
 
-Keep occupied cells visible in the saved table when accepting a vertical merge.
+Accepting a suggested vertical merge over cells with text now keeps those cells apart in the saved file too.
