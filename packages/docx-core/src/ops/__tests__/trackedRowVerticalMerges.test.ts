@@ -185,12 +185,21 @@ describe("rejecting an inserted row inside a vertical merge", () => {
 });
 
 describe("a recorded cell merge", () => {
-  const recorded = (): Table => {
+  const original = (empty: boolean) => {
     const table = tableOf([
       row(1, undefined),
       row(2, undefined),
       row(3, undefined),
     ]);
+    if (empty)
+      for (const [index, entry] of table.rows.entries()) {
+        if (index > 0)
+          entry.cells[0] = cell(`000000${index + 1}0`, "", undefined);
+      }
+    return table;
+  };
+  const recorded = (empty: boolean): Table => {
+    const table = original(empty);
     table.rows.forEach((record, index) => {
       const first = record.cells[0];
       if (first === undefined) throw new Error("The row has a first cell.");
@@ -203,23 +212,73 @@ describe("a recorded cell merge", () => {
     return table;
   };
 
-  test("accepted, merges the cells it records when they state no merge", () => {
-    const accepted = firstTable(
-      resolve(documentOf(recorded()), [60, 61, 62], REVISION_DECISIONS.ACCEPT),
-    );
-    expect(merges(accepted)).toStrictEqual(["restart", "continue", "continue"]);
-    expect(
-      accepted.rows.every((record) =>
-        record.cells.every((entry) => entry.structuralChange === undefined),
-      ),
-    ).toBeTrue();
-    expect(tableGrid(accepted, DOCUMENT_OP_TYPES.SET_TABLE).isOk()).toBeTrue();
+  test("accepting empty records separately leaves no unpaired mark", () => {
+    for (const order of [
+      [60, 61, 62],
+      [62, 61, 60],
+    ]) {
+      let doc = documentOf(recorded(true));
+      for (const id of order) {
+        doc = resolve(doc, [id], REVISION_DECISIONS.ACCEPT);
+        expect(merges(firstTable(doc))).toEqual([
+          undefined,
+          undefined,
+          undefined,
+        ]);
+      }
+      expect(doc).toStrictEqual(documentOf(original(true)));
+    }
   });
 
-  test("rejected, leaves the cells as they were", () => {
-    const rejected = firstTable(
-      resolve(documentOf(recorded()), [60, 61, 62], REVISION_DECISIONS.REJECT),
+  test("a row of empty continuations closes when the merge is accepted", () => {
+    const table = recorded(true);
+    table.columnWidths = [2000];
+    for (const entry of table.rows) entry.cells = entry.cells.slice(0, 1);
+    const accepted = firstTable(
+      resolve(documentOf(table), [60, 61, 62], REVISION_DECISIONS.ACCEPT),
     );
-    expect(merges(rejected)).toStrictEqual([undefined, undefined, undefined]);
+    expect(texts(accepted)).toEqual([["A1"]]);
+    expect(merges(accepted)).toEqual([undefined]);
   });
+
+  for (const empty of [true, false]) {
+    const label = empty
+      ? "empty cells merge"
+      : "cells with words stay separate";
+    test("accepted, " + label, () => {
+      const accepted = firstTable(
+        resolve(
+          documentOf(recorded(empty)),
+          [60, 61, 62],
+          REVISION_DECISIONS.ACCEPT,
+        ),
+      );
+      expect(merges(accepted)).toStrictEqual(
+        empty
+          ? ["restart", "continue", "continue"]
+          : [undefined, undefined, undefined],
+      );
+      expect(texts(accepted)).toStrictEqual(texts(original(empty)));
+      expect(
+        accepted.rows.every((record) =>
+          record.cells.every((entry) => entry.structuralChange === undefined),
+        ),
+      ).toBeTrue();
+      expect(
+        tableGrid(accepted, DOCUMENT_OP_TYPES.SET_TABLE).isOk(),
+      ).toBeTrue();
+    });
+    test(
+      "reject restores the original table where acceptance means " + label,
+      () => {
+        expect(
+          resolve(
+            documentOf(recorded(empty)),
+            [60, 61, 62],
+            REVISION_DECISIONS.REJECT,
+          ),
+        ).toStrictEqual(documentOf(original(empty)));
+      },
+    );
+  }
 });

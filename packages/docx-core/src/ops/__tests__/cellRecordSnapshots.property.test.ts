@@ -343,6 +343,12 @@ describe("a restated vertical merge", () => {
       { minLength: 4, maxLength: 4 },
     ),
   });
+  // An empty row made entirely of continuations closes. Give the empty
+  // control a neighbour so the row survives to show its merge marks.
+  const twins = (shape: ArbitraryValue<typeof merges>) => [
+    { ...shape, empty: false },
+    { ...shape, empty: true, beside: Math.max(shape.beside, 1) },
+  ];
   const mergeTable = ({
     height,
     below,
@@ -352,7 +358,8 @@ describe("a restated vertical merge", () => {
     stated,
     stale,
     copies,
-  }: ArbitraryValue<typeof merges>): Table => ({
+    empty,
+  }: ArbitraryValue<typeof merges> & { empty: boolean }): Table => ({
     type: "table",
     columnWidths: Array.from({ length: span + beside }, () => 900),
     rows: Array.from({ length: height + below }, (_, rowIndex) => ({
@@ -373,6 +380,12 @@ describe("a restated vertical merge", () => {
         ];
         const spans = span === 1 ? {} : { gridSpan: span };
         if (column > 0) return { type: "tableCell", content };
+        if (empty && rowIndex > 0 && rowIndex < height)
+          content[0] = {
+            type: "paragraph",
+            paraId: paraIdOf(0x1000 + slot),
+            content: [],
+          };
         if (rowIndex >= height)
           return { type: "tableCell", content, formatting: { ...spans } };
         const state = rowIndex === 0 ? "rest" : "continue";
@@ -456,50 +469,55 @@ describe("a restated vertical merge", () => {
           "propertyFirst",
         ),
         (shape, nested, merge, property, order) => {
-          const source = documentOf(mergeTable(shape), nested);
-          const at = (base: number) =>
-            Array.from({ length: shape.height }, (_, row) => base + row * 8);
-          let document = source;
-          if (order === "together") {
-            document = resolvedDocument(
-              resolve(source, revisionIdsOf(source), merge),
-            );
-          } else if (order === "withoutEarlier") {
-            document = withEarlierRejected(
-              resolvedDocument(
-                resolve(source, [...at(OWN), ...at(PROPERTY)], merge),
-              ),
-            );
-          } else {
-            const steps = [
-              { ids: at(OWN), decision: merge },
-              { ids: at(PROPERTY), decision: property },
-            ];
-            if (order === "propertyFirst") {
-              steps.reverse();
-              if (
-                property === REVISION_DECISIONS.REJECT &&
-                shape.copies.slice(0, shape.height).includes("deleted")
-              ) {
-                const outcome = resolve(source, at(PROPERTY), property);
-                expect(
-                  outcome.type === "refused" ? outcome.reason : outcome.type,
-                ).toBe(DOCUMENT_OP_REFUSAL_REASONS.PENDING_TABLE_CHANGE);
-                return;
+          for (const twin of twins(shape)) {
+            const source = documentOf(mergeTable(twin), nested);
+            const at = (base: number) =>
+              Array.from({ length: shape.height }, (_, row) => base + row * 8);
+            let document = source;
+            if (order === "together") {
+              document = resolvedDocument(
+                resolve(source, revisionIdsOf(source), merge),
+              );
+            } else if (order === "withoutEarlier") {
+              document = withEarlierRejected(
+                resolvedDocument(
+                  resolve(source, [...at(OWN), ...at(PROPERTY)], merge),
+                ),
+              );
+            } else {
+              const steps = [
+                { ids: at(OWN), decision: merge },
+                { ids: at(PROPERTY), decision: property },
+              ];
+              if (order === "propertyFirst") {
+                steps.reverse();
+                if (
+                  property === REVISION_DECISIONS.REJECT &&
+                  shape.copies.slice(0, shape.height).includes("deleted")
+                ) {
+                  const outcome = resolve(source, at(PROPERTY), property);
+                  expect(
+                    outcome.type === "refused" ? outcome.reason : outcome.type,
+                  ).toBe(DOCUMENT_OP_REFUSAL_REASONS.PENDING_TABLE_CHANGE);
+                  continue;
+                }
               }
+              for (const { ids, decision } of steps)
+                document = resolvedDocument(resolve(document, ids, decision));
+              document = withEarlierRejected(document);
             }
-            for (const { ids, decision } of steps)
-              document = resolvedDocument(resolve(document, ids, decision));
-            document = withEarlierRejected(document);
+            expect(revisionIdsOf(document)).toEqual([]);
+            expect(columnMerges(document, shape.height)).toEqual(
+              (
+                merge === REVISION_DECISIONS.ACCEPT
+                  ? shape.original === "none" && twin.empty
+                  : shape.original === "merged"
+              )
+                ? mergedColumn(shape.height)
+                : Array.from({ length: shape.height }, () => undefined),
+            );
+            expect(paragraphsIn(document)).toEqual(paragraphsIn(source));
           }
-          expect(revisionIdsOf(document)).toEqual([]);
-          expect(columnMerges(document, shape.height)).toEqual(
-            (merge === REVISION_DECISIONS.ACCEPT) ===
-              (shape.original === "none")
-              ? mergedColumn(shape.height)
-              : Array.from({ length: shape.height }, () => undefined),
-          );
-          expect(paragraphsIn(document)).toEqual(paragraphsIn(source));
         },
       ),
       { id: "restated vertical merges resolve in any order", numRuns: 600 },
@@ -509,22 +527,30 @@ describe("a restated vertical merge", () => {
   test("accepted cell by cell leaves no merge the rows do not show", async () => {
     await assertProperty(
       fc.property(merges, decisions, fc.boolean(), (shape, property, up) => {
-        let document = documentOf(mergeTable({ ...shape, original: "none" }));
-        const rows = Array.from({ length: shape.height }, (_, row) => row);
-        if (up) rows.reverse();
-        for (const row of rows)
-          document = resolvedDocument(
-            resolve(document, [OWN + row * 8], REVISION_DECISIONS.ACCEPT),
+        for (const twin of twins(shape)) {
+          const source = documentOf(mergeTable({ ...twin, original: "none" }));
+          let document = source;
+          const rows = Array.from({ length: shape.height }, (_, row) => row);
+          if (up) rows.reverse();
+          for (const row of rows)
+            document = resolvedDocument(
+              resolve(document, [OWN + row * 8], REVISION_DECISIONS.ACCEPT),
+            );
+          const accepted = columnMerges(document, shape.height);
+          expect(accepted).toEqual(
+            shape.stated && twin.empty
+              ? mergedColumn(shape.height)
+              : Array.from({ length: shape.height }, () => undefined),
           );
-        const accepted = columnMerges(document, shape.height);
-        if (shape.stated) expect(accepted).toEqual(mergedColumn(shape.height));
-        for (let row = 0; row < shape.height; row += 1)
-          document = resolvedDocument(
-            resolve(document, [PROPERTY + row * 8], property),
-          );
-        document = withEarlierRejected(document);
-        expect(columnMerges(document, shape.height)).toEqual(accepted);
-        expect(revisionIdsOf(document)).toEqual([]);
+          for (let row = 0; row < shape.height; row += 1)
+            document = resolvedDocument(
+              resolve(document, [PROPERTY + row * 8], property),
+            );
+          document = withEarlierRejected(document);
+          expect(columnMerges(document, shape.height)).toEqual(accepted);
+          expect(revisionIdsOf(document)).toEqual([]);
+          expect(paragraphsIn(document)).toEqual(paragraphsIn(source));
+        }
       }),
       { id: "restated merges accepted cell by cell", numRuns: 300 },
     );

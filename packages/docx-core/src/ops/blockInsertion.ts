@@ -151,7 +151,7 @@ type MovedPendingBreakOptions = {
 };
 
 /** Whether two records were made by one change: alike in all but their ids. */
-const sameChange = (
+export const sameChange = (
   left: TrackedChangeInfo,
   right: TrackedChangeInfo,
 ): boolean => structurallyEqual({ ...left, id: 0 }, { ...right, id: 0 });

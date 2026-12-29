@@ -25,6 +25,7 @@ import {
 } from "../model/tableColumnWidths";
 import { gridSpanInColumns } from "../model/tableGridLimits";
 import type { BatchRecord } from "./apply";
+import { sameChange } from "./blockInsertion";
 import { storyBody, storyParagraphs } from "./blocks";
 import { combineEditEffects, type DocumentEdit } from "./edits";
 import { IDENTITY_SPACES, identityKeysIn, slotKey } from "./ids";
@@ -1227,7 +1228,8 @@ const coveredCopies = (table: Table, ids: ReadonlySet<number>) => {
   const chains = new Map<TableCell, TableCell[]>();
   for (const row of grid.value.rows)
     for (const slot of row) {
-      if (slot.cell.formatting?.vMerge !== "continue") continue;
+      if (slot.cell.formatting?.vMerge !== TABLE_CELL_VERTICAL_MERGES.CONTINUE)
+        continue;
       const owner = table.rows[slot.ownerRow]?.cells[slot.ownerIndex];
       if (!owner) continue;
       const chain = chains.get(owner) ?? [owner];
@@ -1246,17 +1248,18 @@ const coveredCopies = (table: Table, ids: ReadonlySet<number>) => {
         ids.has(cell.structuralChange.info.id),
     )?.structuralChange;
     if (!selected) continue;
-    for (const cell of affected) {
+    // A shifted span may share a continuation with the old grid. Removing
+    // just its new start would leave that continuation without an owner.
+    const allCopies = affected.every((cell) => {
       const record = cell.structuralChange;
-      if (
+      return (
         record?.type === "tableCellMerge" &&
         record.verticalMergeOriginal === undefined &&
         record.verticalMerge === (cell === chain[0] ? "rest" : "continue") &&
-        record.info.author === selected.info.author &&
-        record.info.date === selected.info.date
-      )
-        remove.add(cell);
-    }
+        sameChange(record.info, selected.info)
+      );
+    });
+    if (allCopies) for (const cell of affected) remove.add(cell);
   }
   return remove;
 };
