@@ -35,6 +35,7 @@ import {
   toWireJson,
   UNAVAILABLE_LEASE_ANSWER,
 } from "./canonicalRoomWire";
+import { reportRoomError } from "./reportRoomError";
 
 /*
  * A canonical room carried by a Yjs document, for hosts that already sync
@@ -353,11 +354,8 @@ export const serveCanonicalYjsRoom = ({
   };
 
   let status: "idle" | "taking" | "stopped" = "idle";
-  const report = (error: CanonicalYjsRoomError) => {
-    Result.try(() => onError(error));
-  };
-  const drain = (): void => {
-    if (status !== "idle") return;
+  const drain = (): CanonicalYjsRoomError[] => {
+    if (status !== "idle") return [];
     // The sequencer can move ahead of the journal if a write throws. Only
     // a restored authority can safely take the remaining requests.
     status = "taking";
@@ -373,15 +371,13 @@ export const serveCanonicalYjsRoom = ({
       });
     }
     status = "idle";
-    // The host hears of refusals last, so its callback cannot interrupt a
-    // request.
-    for (const error of refused) report(error);
+    return refused;
   };
   const watchJournal = (event: Y.YArrayEvent<unknown>): void => {
     for (const item of event.changes.added) {
       if (item.id.client === authority) continue;
       for (const _ of valuesOf(item))
-        report(
+        onError(
           yjsRoomError(
             "foreignJournalEntry",
             `Yjs client ${item.id.client} wrote the journal.`,
@@ -396,20 +392,30 @@ export const serveCanonicalYjsRoom = ({
     inbox.unobserve(takeInbox);
     journal.unobserve(watchJournal);
   };
+  let started = false;
+  const notify = (error: CanonicalYjsRoomError) => {
+    if (started && error.reason === "invalidInboxEntry") onError(error);
+    else reportRoomError(() => onError(error));
+  };
   const takeInbox = () => {
-    if (Result.try(drain).isOk()) return undefined;
+    const drained = Result.try(drain);
+    if (drained.isOk()) {
+      runEveryStep(drained.value.map((error) => () => notify(error)));
+      return undefined;
+    }
     stop();
     const error = yjsRoomError(
       "authorityStopped",
       "Restore the room authority from its journal.",
     );
-    report(error);
+    notify(error);
     return error;
   };
   if (seeded === undefined) write(() => room.set(SNAPSHOT_KEY, snapshot));
   inbox.observe(takeInbox);
   journal.observe(watchJournal);
   const failure = takeInbox();
+  started = true;
   if (failure !== undefined) return Result.err(failure);
 
   return Result.ok({

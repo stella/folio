@@ -29,6 +29,7 @@ import {
   encodeRoomFrame,
   encodeRoomSubmission,
 } from "./canonicalRoomWire";
+import { reportRoomError } from "./reportRoomError";
 
 /*
  * A room's authority, served by whoever holds the room's store: a server
@@ -471,7 +472,7 @@ export const leadCanonicalRoom = async ({
   };
 
   const report = (error: CanonicalRoomHostError) => {
-    Result.try(() => onError(error));
+    reportRoomError(() => onError(error));
   };
   const submit = async (from: string, value: unknown): Promise<void> => {
     const batch = validateDocumentBatch(value);
