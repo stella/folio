@@ -249,7 +249,7 @@ function canvasMeasureTextWidth(text: string, sourceStyle: FontStyle): number {
     return measureMixedScriptWidth(measuredText, style);
   }
 
-  const { font, fontCacheKey, horizontalScale, fontKerning } =
+  const { canvasFont, sizeScale, fontCacheKey, horizontalScale, fontKerning } =
     getMeasurementFont(style);
   const letterSpacing = style.letterSpacing ?? 0;
   const cached = getCachedTextWidth(measuredText, fontCacheKey, letterSpacing);
@@ -258,7 +258,7 @@ function canvasMeasureTextWidth(text: string, sourceStyle: FontStyle): number {
   }
 
   const ctx = getCanvasContext();
-  ctx.font = font;
+  ctx.font = canvasFont;
   ctx.fontKerning = fontKerning;
 
   const metrics = ctx.measureText(measuredText);
@@ -266,7 +266,7 @@ function canvasMeasureTextWidth(text: string, sourceStyle: FontStyle): number {
   // Use advance width for line breaking — this is the standard metric for text flow.
   // Painted width (actualBoundingBox) includes glyph overhang which is visual only
   // and should not affect line breaking decisions.
-  let width = metrics.width;
+  let width = metrics.width * sizeScale;
 
   // Apply letter spacing if specified
   if (letterSpacing) {
@@ -293,7 +293,8 @@ function canvasMeasureTextWidth(text: string, sourceStyle: FontStyle): number {
   // `OffscreenCanvas`/`Worker`. See `measureWorker.ts`.
   prefetchMeasurement({
     text: measuredText,
-    font,
+    font: canvasFont,
+    sizeScale,
     letterSpacing,
     horizontalScale,
     fontCacheKey,
@@ -508,8 +509,9 @@ function canvasMeasureRun(
   }
 
   const ctx = getCanvasContext();
-  const baseFont = buildFontString(style);
-  ctx.font = baseFont;
+  const baseFont = getMeasurementFont(style);
+  let font = baseFont;
+  ctx.font = font.canvasFont;
   ctx.fontKerning = style.kerning ? "normal" : "none";
   // CJK code points measure with the EA font (matching the painter); the rest
   // keep the base font. Only built when an EA font is present and the run has no
@@ -517,7 +519,7 @@ function canvasMeasureRun(
   // common path keeps a single `ctx.font` assignment.
   const eastAsiaFont =
     style.eastAsiaFontFamily !== undefined && !style.letterSpacing
-      ? buildFontString({
+      ? getMeasurementFont({
           ...style,
           fontFamily: style.eastAsiaFontFamily,
           ...(style.eastAsiaAlternateFontFamily !== undefined
@@ -527,13 +529,13 @@ function canvasMeasureRun(
       : undefined;
   const complexScriptFont =
     hasComplexScriptFormatting(style) && !style.letterSpacing
-      ? buildFontString(scriptStyle(style, SCRIPT_CLASS.complex))
+      ? getMeasurementFont(scriptStyle(style, SCRIPT_CLASS.complex))
       : undefined;
   const hAnsiFont =
     hasDistinctHAnsiFont(style) &&
     !style.forceComplexScript &&
     !style.letterSpacing
-      ? buildFontString(scriptStyle(style, SCRIPT_CLASS.hAnsi))
+      ? getMeasurementFont(scriptStyle(style, SCRIPT_CLASS.hAnsi))
       : undefined;
   // A synthesized small cap draws at `SMALL_CAPS_SCALE` of the run's size
   // (see smallCapsCasing.ts). Measured at that literal font string, not the
@@ -543,7 +545,7 @@ function canvasMeasureRun(
   // font-size).
   const smallCapsFont =
     style.fontVariant === "small-caps"
-      ? buildFontString({
+      ? getMeasurementFont({
           ...style,
           fontSize: (style.fontSize ?? DEFAULT_FONT_SIZE) * SMALL_CAPS_SCALE,
         })
@@ -585,20 +587,25 @@ function canvasMeasureRun(
     // Classified on every code point, small caps included, so a combining
     // mark always sees the slot of the code point it follows.
     const script = perScriptFonts ? classify(cp) : undefined;
+    let nextFont = font;
     if (isSmallCap && smallCapsFont !== undefined) {
-      ctx.font = smallCapsFont;
+      nextFont = smallCapsFont;
     } else if (script !== undefined) {
-      ctx.font =
+      nextFont =
         (script === SCRIPT_CLASS.eastAsia ? eastAsiaFont : undefined) ??
         (script === SCRIPT_CLASS.hAnsi ? hAnsiFont : undefined) ??
         (script === SCRIPT_CLASS.complex ? complexScriptFont : undefined) ??
         baseFont;
     } else if (smallCapsFont !== undefined) {
-      // The previous code point left `ctx.font` on the small-caps size; this
+      // The previous code point left the font on the small-caps size; this
       // one is full size again.
-      ctx.font = baseFont;
+      nextFont = baseFont;
     }
-    let charWidth = ctx.measureText(measured).width;
+    if (nextFont !== font) {
+      font = nextFont;
+      ctx.font = font.canvasFont;
+    }
+    let charWidth = ctx.measureText(measured).width * font.sizeScale;
 
     // Add letter spacing after each code point except the last.
     if (letterSpacing && offset + char.length < text.length) {

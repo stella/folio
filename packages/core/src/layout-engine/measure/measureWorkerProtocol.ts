@@ -19,8 +19,9 @@ import type { FontKerningMode } from "./textMeasurementPolicy";
  * Single measurement request inside a batch. Mirrors the inputs that
  * `measureTextWidth` already takes on the main thread.
  *
- * `font` is the already-built CSS font string (output of
- * `buildFontString`) so the worker does not need to know about the font
+ * `font` is the already-built CSS font string to measure in, and `sizeScale`
+ * what brings its widths to the exact size (`canvasFont` and `sizeScale` of
+ * `getMeasurementFont`), so the worker does not need to know about the font
  * resolver or `FontStyle` shape.
  *
  * `horizontalScale` is the multiplier (1.0 = 100 %), so the worker can
@@ -37,6 +38,8 @@ import type { FontKerningMode } from "./textMeasurementPolicy";
 export type MeasureRequestEntry = {
   text: string;
   font: string;
+  /** 1 where none is stated. */
+  sizeScale?: number;
   fontCacheKey: string;
   fontFingerprintText: string;
   fontFingerprintWidth: number;
