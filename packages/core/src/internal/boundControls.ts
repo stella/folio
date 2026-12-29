@@ -117,7 +117,7 @@ type FoundControl = Pick<
 > & { type: "inline" | "block" | "cell" | "row" };
 
 /** A control of a kind that repeats what it holds binds to no one value. */
-const REPEATING_KINDS = ["repeatingSection", "repeatingSectionItem"];
+export const REPEATING_KINDS = ["repeatingSection", "repeatingSectionItem"];
 
 type TableControl = {
   type: "cell" | "row";
@@ -178,7 +178,13 @@ const tableControls = ({ rows }: Table): TableControl[] => [
 ];
 
 /** Bound controls of blocks and the text boxes in them, in document order. */
-export const boundControlsIn = (blocks: BlockContent[]): BoundControl[] => {
+export const boundControlsIn = (blocks: BlockContent[]): BoundControl[] =>
+  collectBoundControls(blocks);
+
+export const collectBoundControls = (
+  blocks: BlockContent[],
+  visit?: (properties: SdtProperties) => void,
+): BoundControl[] => {
   const controls: BoundControl[] = [];
   const places = new Map<string, number>();
   /** The change around each list of blocks that stands in one. */
@@ -190,6 +196,7 @@ export const boundControlsIn = (blocks: BlockContent[]): BoundControl[] => {
     { type, ...found }: FoundControl,
     paragraphs: readonly Paragraph[],
   ) => {
+    visit?.(found.properties[0]);
     const [{ id, tag, sdtType, preserved }] = found.properties;
     const binding = preservedSdtChild(preserved, DATA_BINDING);
     if (

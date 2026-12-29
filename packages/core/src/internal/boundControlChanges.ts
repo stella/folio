@@ -17,6 +17,8 @@ export type BoundControlRecord = {
    * what was typed in another control on its node.
    */
   isAccepted?: boolean;
+  /** Text or revision membership changed while a suggestion was pending. */
+  proposalChanged?: true;
   /** What it showed when it came holding tracked text no one had judged. */
   suggested?: string;
   /**
@@ -59,6 +61,8 @@ export type RemovedBoundControl = {
 
 /** What a session's edits mean for its bound controls. */
 export type BoundControlChanges = {
+  /** Local save only. Snapshots clone their buffers, so share a cache key. */
+  localPackage?: { key: object; structure: "stable" | "changed" };
   /** The record of each control an edit touched, by its key. */
   records: ReadonlyMap<string, BoundControlRecord>;
   /** The controls edits removed and did not put back. */

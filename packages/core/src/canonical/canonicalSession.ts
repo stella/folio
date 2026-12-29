@@ -3005,7 +3005,9 @@ class CanonicalSession {
     );
     const document = cloneDocumentWithParagraphPropertySources(restored);
     const noteParagraphs = this.noteParagraphChanges();
-    const boundControls = this.boundControls.capture();
+    const boundControls = this.boundControls.capture(
+      this.leased === undefined ? "local" : "room",
+    );
     this.capturedIds = { version: this.currentVersion, blockIds };
     return {
       document,

@@ -15,6 +15,7 @@ import {
   boundControlsIn,
   boundControlStories,
   boundControlText,
+  holdsSuggestedText,
   isShown,
   judgmentOf,
   recordOfUntouched,
@@ -211,6 +212,7 @@ const recordEntry = (
 });
 
 type Entry =
+  | { type: "structure" }
   | RecordEntry
   | { type: "removed"; value: RemovedBoundControl }
   | { type: "cut"; value: Cut }
@@ -250,9 +252,12 @@ export class BoundControlJournal {
   /** How many controls have a record or had one. */
   private controls: number;
   private remoteEdits = 0;
+  private readonly packageKey: object;
 
   /** A journal for a session, going on from another's. */
   constructor(from?: BoundControlJournal) {
+    this.packageKey = from?.packageKey ?? {};
+    this.remoteEdits = from?.remoteEdits ?? 0;
     this.entries = new Map(from?.entries);
     this.touched = new Set(from?.touched);
     this.changes = from?.changes ?? 0;
@@ -403,6 +408,20 @@ export class BoundControlJournal {
     this.changes += 1;
     const newKey = () => `${String(this.changes)}.${String(entries.size)}`;
     const paired = pairedControls(earlier, later);
+    if (
+      changed.before.length !== changed.after.length ||
+      paired.size !== earlier.length ||
+      paired.size !== later.length ||
+      later.some((control) => {
+        const prior = paired.get(control);
+        return (
+          !prior ||
+          control.suggestion !== prior.suggestion ||
+          control.paragraphs.at(0)?.paraId !== prior.paragraphs.at(0)?.paraId
+        );
+      })
+    )
+      entries.set("structure", { type: "structure" });
     const staying = new Set(paired.values());
     for (const control of earlier) {
       if (staying.has(control)) continue;
@@ -455,6 +474,8 @@ export class BoundControlJournal {
       // What a paste can hold is what the control showed.
       const shownBefore = shownTextOf(from);
       const shown = shownTextOf(control);
+      const pendingBefore = holdsSuggestedText(from);
+      const pendingNow = holdsSuggestedText(control);
       if (record.added === "piece")
         entries.set(pieceTextKey(binding, shown), { type: "pieceText" });
       if (shown.length < shownBefore.length) {
@@ -473,6 +494,12 @@ export class BoundControlJournal {
             : {
                 ...next,
                 isTouched: true,
+                ...((pendingBefore || pendingNow) &&
+                  (shownBefore !== shown ||
+                    now !== was ||
+                    pendingBefore !== pendingNow) && {
+                    proposalChanged: true as const,
+                  }),
                 ...(now !== was && {
                   at: this.changes,
                   // Accepting changes what stands, not what is shown.
@@ -551,9 +578,18 @@ export class BoundControlJournal {
   }
 
   /** What a save writes for the changes recorded, or `undefined` for none. */
-  capture(): BoundControlChanges | undefined {
+  capture(scope?: "local" | "room"): BoundControlChanges | undefined {
     if (this.touched.size === 0) return undefined;
     return {
+      ...(scope === "local" &&
+        this.remoteEdits === 0 && {
+          localPackage: {
+            key: this.packageKey,
+            structure: this.entries.has("structure")
+              ? ("changed" as const)
+              : ("stable" as const),
+          },
+        }),
       records: new Map(
         [...this.entries].flatMap(([key, entry]) =>
           entry.type === "record" ? [[key.slice(1), entry.value]] : [],

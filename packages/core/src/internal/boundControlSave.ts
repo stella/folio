@@ -39,16 +39,19 @@ import {
   boundControlsIn,
   boundControlStories,
   characterOf,
+  collectBoundControls,
   DATA_BINDING,
   holdsSuggestedText,
   isShown,
   linesOf,
   recordOfUntouched,
   shownRunsOf,
+  shownTextOf,
   showsPrompt,
   statedTextOf,
   statesNothing,
 } from "./boundControls";
+import { liveBindings, singleBoundProposal } from "./singleBoundProposal";
 
 const DOCUMENT_RELATIONSHIPS = "word/_rels/document.xml.rels";
 
@@ -111,10 +114,13 @@ const resolverOf = async (source: ArrayBuffer) => {
       // oxlint-disable-next-line no-await-in-loop -- one part at a time bounds the bytes held at once
       parts.set(entry.path.toLowerCase(), await entry.text());
   const rels = await zip.entry(DOCUMENT_RELATIONSHIPS)?.text();
-  return createBindingResolver(
-    parts,
-    rels === undefined ? new Map() : parseRelationships(rels),
-  );
+  return {
+    zip,
+    resolve: createBindingResolver(
+      parts,
+      rels === undefined ? new Map() : parseRelationships(rels),
+    ),
+  };
 };
 
 /** `text` as the content of one run: a line end is a break, a tab a tab. */
@@ -168,7 +174,7 @@ export const saveBoundControls = async ({
   changes,
   source,
 }: SaveBoundControlsOptions): Promise<BoundControlSave> => {
-  const resolve = await resolverOf(source);
+  const { zip, resolve } = await resolverOf(source);
   const nodes = new Map<string, BoundNode | undefined>();
   const nodeOf = (xml: string) => {
     if (!nodes.has(xml)) {
@@ -196,16 +202,30 @@ export const saveBoundControls = async ({
     isShown(control) && isOnReached(control);
   const bound = (from: Document) =>
     boundControlStories(from).flatMap(boundControlsIn).filter(isReached);
-  const controls = bound(document);
+  const live = liveBindings();
+  const all = boundControlStories(document).flatMap((blocks) =>
+    collectBoundControls(blocks, live.visit),
+  );
+  const controls = all.filter(isReached);
+  const proposal = await singleBoundProposal({
+    zip,
+    document,
+    changes,
+    controls: all,
+    nodeOf,
+    live,
+  });
+  const proposedKey =
+    proposal?.type === "single" ? proposal.control.key : undefined;
   const recordOf = (control: BoundControl) =>
     changes.records.get(control.key) ?? recordOfUntouched(control);
   const textOf = (control: BoundControl) =>
-    statedTextOf(control, recordOf(control));
+    control.key === proposedKey
+      ? shownTextOf(control)
+      : statedTextOf(control, recordOf(control));
   /** How many controls stand on each node with every suggestion rejected. */
   const onNode = new Map<string, number>();
-  for (const { binding, suggestion } of boundControlStories(document)
-    .flatMap(boundControlsIn)
-    .filter(isOnReached)) {
+  for (const { binding, suggestion } of all.filter(isOnReached)) {
     const node = nodeOf(binding);
     if (node !== undefined && suggestion !== "insertion")
       onNode.set(node.key, (onNode.get(node.key) ?? 0) + 1);
@@ -249,7 +269,9 @@ export const saveBoundControls = async ({
               isAccepted,
             };
       if (added === "piece") return [];
-      return text !== base || states(record, text, node)
+      return control.key === proposedKey ||
+        text !== base ||
+        states(record, text, node)
         ? { binding, access, text, at, isAccepted }
         : [];
     }),
@@ -329,7 +351,13 @@ export const saveBoundControls = async ({
       : isTouched;
   };
   let written = document;
-  let unmatched = 0;
+  let unmatched =
+    proposal?.type === "shared" &&
+    isShown(proposal.control) &&
+    !disagrees(proposal.control) &&
+    savedValue(proposal.control).value !== proposal.shown
+      ? 1
+      : 0;
   let unbound = 0;
   const filledParagraphs: string[] = [];
   if (

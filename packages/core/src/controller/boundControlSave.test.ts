@@ -1,6 +1,7 @@
 /** What a save and a reopen make of the less common edits of a bound control. */
 import { panic } from "better-result";
 import { describe, expect, spyOn, test } from "bun:test";
+import * as fc from "fast-check";
 import { EditorState } from "prosemirror-state";
 
 import {
@@ -11,6 +12,10 @@ import {
 } from "@stll/docx-core/ops";
 import { ZipArchive } from "@stll/docx-core/zip";
 
+import {
+  assertProperty,
+  propertyTestTimeout,
+} from "../../../../test/property-testing";
 import { FolioDocxReviewer } from "../ai-edits/headless";
 import { hashFolioAIBlockText } from "../ai-edits/snapshot";
 import { DEFAULT_CANONICAL_MUTATION_OPS } from "../canonical/canonicalMutationOps";
@@ -250,6 +255,36 @@ const editAndSave = async (
 
 const controlCount = (value: unknown) =>
   JSON.stringify(value).split('"type":"inlineSdt"').length - 1;
+
+/** Pastes the first paragraph's control, as opened or with `text`, into another. */
+const pasteControlShowing =
+  (text?: string): Edit =>
+  (opened) => {
+    const [first] = opened.package.document.content;
+    const held =
+      first?.type === "paragraph"
+        ? first.content.find((item) => item.type === "inlineSdt")
+        : undefined;
+    if (held?.type !== "inlineSdt") return panic("Expected a control.");
+    const pasted = structuredClone(held);
+    if (text !== undefined)
+      pasted.content = [{ type: "run", content: [{ type: "text", text }] }];
+    return {
+      type: "replaceFragment",
+      from: at(0, "10000003"),
+      to: at(0, "10000003"),
+      paragraphs: [
+        {
+          type: "paragraph",
+          paraId: "10000009",
+          content: [pasted],
+        },
+      ],
+      openStart: 1,
+      openEnd: 1,
+    };
+  };
+const pasteControl = pasteControlShowing();
 
 describe("a bound control", () => {
   test("cut by pasted text keeps the text of both pieces", async () => {
@@ -544,36 +579,6 @@ describe("a bound control", () => {
     expect(saved.text).toEqual(["nLClick here"]);
     expect(saved.body).toContain("<w:showingPlcHdr/>");
   });
-
-  /** Pastes the first paragraph's control, as opened or with `text`, into another. */
-  const pasteControlShowing =
-    (text?: string): Edit =>
-    (opened) => {
-      const [first] = opened.package.document.content;
-      const held =
-        first?.type === "paragraph"
-          ? first.content.find((item) => item.type === "inlineSdt")
-          : undefined;
-      if (held?.type !== "inlineSdt") return panic("Expected a control.");
-      const pasted = structuredClone(held);
-      if (text !== undefined)
-        pasted.content = [{ type: "run", content: [{ type: "text", text }] }];
-      return {
-        type: "replaceFragment",
-        from: at(0, "10000003"),
-        to: at(0, "10000003"),
-        paragraphs: [
-          {
-            type: "paragraph",
-            paraId: "10000009",
-            content: [pasted],
-          },
-        ],
-        openStart: 1,
-        openEnd: 1,
-      };
-    };
-  const pasteControl = pasteControlShowing();
 
   test.each([
     ["on its own", ""],
@@ -1152,6 +1157,334 @@ describe("a suggestion in a bound control", () => {
     value,
     text: [value, value, value],
     reports,
+  });
+
+  describe("a single body field", () => {
+    const single = (content = run("old"), value = "old", properties = "") =>
+      packageOf({
+        body:
+          paragraph(BLOCK, control(40, content, properties)) +
+          paragraph(THIRD, run("Z")),
+        store: store(value),
+      });
+    const check = (
+      saved: Awaited<ReturnType<typeof editAndSave>>,
+      value: string,
+    ) => {
+      expect(outcome(saved)).toEqual({
+        value,
+        text: [value, "Z"],
+        reports: [],
+      });
+    };
+    test.each(["new", ""])(
+      "suggest %j, decide after reopen and undo across saves",
+      async (text) => {
+        const session = await openSession(await single());
+        session.suggest(typeOver(text, BLOCK));
+        const pending = await session.save();
+        check(pending, text);
+        expect(pending.body).toContain("delText");
+        session.edit("undo");
+        check(await session.save(), "old");
+        session.edit("redo");
+        check(await session.save(), text);
+        for (const action of ["rejectAll", "acceptAll"] as const) {
+          const reviewer = await FolioDocxReviewer.fromBuffer(pending.buffer);
+          reviewer[action]();
+          const decided = await readBack(await reviewer.toBuffer());
+          const expected = action === "rejectAll" ? "old" : text;
+          expect([decided.value, decided.text]).toEqual([
+            expected,
+            [expected, "Z"],
+          ]);
+          const again = await editAndSave(decided.buffer, []);
+          expect([again.store, again.body]).toEqual([
+            decided.store,
+            decided.body,
+          ]);
+        }
+      },
+    );
+
+    test(
+      "each partial decision writes the remaining proposal in either order",
+      async () => {
+        await assertProperty(
+          fc.property(
+            fc.constantFrom("abc", "žluť", "東京"),
+            fc.boolean(),
+            fc.boolean(),
+            fc.boolean(),
+            async (next, delFirst, takeDel, takeIns) => {
+              const source = await single(
+                change("del", 7, "old") + change("ins", 8, next),
+                next,
+              );
+              const del = (takeDel ? accept : reject)(7);
+              const ins = (takeIns ? accept : reject)(8);
+              const partial = await editAndSave(source, [delFirst ? del : ins]);
+              check(
+                partial,
+                (delFirst && !takeDel ? "old" : "") +
+                  (delFirst || takeIns ? next : ""),
+              );
+              check(
+                await editAndSave(partial.buffer, [delFirst ? ins : del]),
+                (takeDel ? "" : "old") + (takeIns ? next : ""),
+              );
+            },
+          ),
+          { id: "single-bound-decisions", numRuns: 24 },
+        );
+      },
+      propertyTestTimeout(30000),
+    );
+
+    test("a second author adds to an open suggestion", async () => {
+      const session = await openSession(await single(REPLACEMENT, "new"));
+      session.suggest(typing({ from: 5, text: "X" }));
+      check(await session.save(), "neXw");
+    });
+
+    test("an agent suggests a replacement", async () => {
+      const reviewer = await FolioDocxReviewer.fromBuffer(await single());
+      const result = reviewer.applyDocumentOperations(
+        {
+          version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+          mode: "tracked-changes",
+          operations: [
+            {
+              id: "change",
+              type: "replaceInBlock",
+              blockId: BLOCK,
+              find: "l",
+              replace: "X",
+            },
+          ],
+        },
+        { undefinedReferences: "refuse" },
+      );
+      expect(result.applied).toHaveLength(1);
+      expect((await readBack(await reviewer.toBuffer())).value).toBe("oXd");
+    });
+
+    test("a copy switches back to shared writes and reports the mismatch", async () => {
+      const session = await openSession(await single());
+      session.suggest(typeOver("new", BLOCK));
+      await session.save();
+      session.edit(pasteControl);
+      const copied = await session.save();
+      expect(copied.value).toBe("old");
+      expect(boundDiagnostics(copied)).toContain("boundControlUnmatched");
+      session.edit(typeOver("typed", THIRD));
+      const typed = await session.save();
+      expect(typed.value).toBe("typed");
+      expect(typed.text).toEqual(["new", "typedZ"]);
+      expect(typed.body).toContain(">old</w:delText>");
+      expect(typed.body).toContain(">new</w:t>");
+      const ids = [...typed.body.matchAll(/<w:(?:del|ins) w:id="(\d+)"/gu)].map(
+        (match) => Number(match[1]),
+      );
+      expect(ids).toHaveLength(2);
+      session.edit(reject(...ids));
+      expect((await session.save()).value).toBe("typed");
+      // Known 0.110.0 limit: after reopening this is an ordinary pair.
+      const reviewer = await FolioDocxReviewer.fromBuffer(typed.buffer);
+      reviewer.rejectAll();
+      expect((await readBack(await reviewer.toBuffer())).value).toBe("old");
+    });
+
+    test("a split beside the change uses the shared save rule", async () => {
+      const session = await openSession(await single());
+      session.suggest(typeOver("new", BLOCK));
+      check(await session.save(), "new");
+      session.edit({ type: "splitParagraph", at: at(6), newBlockId: TWIN });
+      const saved = await session.save();
+      expect(saved.value).toBe("old");
+      expect(boundDiagnostics(saved)).toContain("boundControlUnmatched");
+      session.edit("undo");
+      check(await session.save(), "new");
+    });
+
+    test("removing the field leaves the original store", async () => {
+      const session = await openSession(await single());
+      session.suggest(typeOver("new", BLOCK));
+      await session.save();
+      const state = EditorState.create({
+        schema,
+        doc: session.session.projection.doc,
+      });
+      publishCanonicalProjection({
+        session: session.session,
+        state,
+        commit: session.session
+          .prepareBatches(state, [
+            [{ type: "deleteBlocks", story: "main", blockIds: [BLOCK] }],
+          ])
+          .unwrap(),
+      }).unwrap();
+      const saved = await session.save();
+      expect(saved.body).not.toContain("dataBinding");
+      expect(saved.value).toBe("old");
+    });
+
+    test.each(["external", "old"])(
+      "a divergent store %s does not follow a partial rejection",
+      async (value) => {
+        const result = await editAndSave(await single(REPLACEMENT, value), [
+          reject(7),
+        ]);
+        expect(result.value).toBe(value);
+      },
+    );
+
+    test("whole strike without placeholder or application metadata restores from marks", async () => {
+      const source = await single(change("del", 7, "old"), "");
+      check(await editAndSave(source, [reject(7)]), "old");
+      check(await editAndSave(source, [accept(7)]), "");
+    });
+
+    test("a leased session keeps the original value", async () => {
+      const session = await openSession(await single());
+      session.session
+        .adoptIdLease({
+          blocks: [
+            { kind: "paragraph", start: 0x40000001, end: 0x40000041 },
+            { kind: "revision", start: 10000, end: 10400 },
+            { kind: "control", start: 20000, end: 20400 },
+          ],
+        })
+        .unwrap();
+      session.suggest(typeOver("new", BLOCK));
+      expect((await session.save()).value).toBe("old");
+    });
+
+    test.each([
+      ["prompt", "<w:showingPlcHdr/>", ""],
+      ["locked", '<w:lock w:val="sdtLocked"/>', "old"],
+      ["unmarked empty value", "", ""],
+    ])("%s stays on the shared save path", async (_, properties, value) => {
+      const session = await openSession(
+        await single(run("old"), value, properties),
+      );
+      session.suggest(
+        value === "" && !properties
+          ? typing({ from: 0, text: "new", inside })
+          : typeOver("new", BLOCK),
+      );
+      expect((await session.save()).value).toBe(value);
+    });
+
+    test.each([
+      "duplicate store",
+      "ambiguous leaf",
+      "glossary prompt",
+      "repeating section",
+      "unresolved",
+      "attribute",
+      "parent",
+      "table",
+      "text box",
+      "comment",
+    ])("excludes %s", async (kind) => {
+      const zip = await ZipArchive.read(await single());
+      const extra = control(78, run("old"))
+        .replaceAll("p:", "q:")
+        .replace("xmlns:p", "xmlns:q");
+      const body =
+        (await zip.entry("word/document.xml")?.text()) ?? panic("Missing body");
+      const add = (xml: string) =>
+        zip.set(
+          "word/document.xml",
+          body.replace("</w:body>", xml + "</w:body>"),
+        );
+      switch (kind) {
+        case "ambiguous leaf":
+          zip.set(
+            "customXml/item1.xml",
+            '<deal xmlns="urn:contract"><party>old</party><party>other</party></deal>',
+          );
+          break;
+        case "duplicate store":
+          zip.set(
+            "customXml/itemProps2.xml",
+            (await zip.entry("customXml/itemProps1.xml")?.text()) ??
+              panic("Missing store"),
+          );
+          break;
+        case "glossary prompt":
+          zip.set(
+            "word/glossary/document.xml",
+            `<w:glossaryDocument xmlns:w="${WORD}"><w:docParts><w:docPart><w:docPartBody><w:p>${run("old")}</w:p></w:docPartBody></w:docPart></w:docParts></w:glossaryDocument>`,
+          );
+          break;
+        case "repeating section":
+          add(
+            paragraph(
+              TWIN,
+              extra.replace(
+                "<w:text/>",
+                '<w15:repeatingSection xmlns:w15="http://schemas.microsoft.com/office/word/2012/wordml"/>',
+              ),
+            ),
+          );
+          break;
+        case "unresolved":
+          add(paragraph(TWIN, extra.replace(/ w:storeItemID="[^"]+"/u, "")));
+          break;
+        case "attribute":
+          add(paragraph(TWIN, extra.replace("/q:party", "/q:party/@name")));
+          break;
+        case "parent":
+          add(paragraph(TWIN, extra.replace("/q:party", "")));
+          break;
+        case "table":
+          add(
+            `<w:tbl><w:tr><w:tc>${paragraph(TWIN, extra)}</w:tc></w:tr></w:tbl>`,
+          );
+          break;
+        case "text box":
+          add(
+            `<w:p w14:paraId="10000004"><w:r><w:pict><w:txbxContent>${paragraph(TWIN, extra)}</w:txbxContent></w:pict></w:r></w:p>`,
+          );
+          break;
+        case "comment":
+          zip.set(
+            "word/comments.xml",
+            `<w:comments xmlns:w="${WORD}"><w:comment w:id="1" w:author="C">${paragraph(TWIN, extra)}</w:comment></w:comments>`,
+          );
+          break;
+        default:
+          panic("Unexpected case");
+      }
+      const session = await openSession(
+        (await zip.generate({ compression: "store" })).buffer,
+      );
+      session.suggest(typeOver("new", BLOCK));
+      expect((await session.save()).store).toBe(
+        await zip.entry("customXml/item1.xml")?.text(),
+      );
+    });
+
+    test.each([
+      "word/comments.xml",
+      "word/header2.xml",
+      "word/footer2.xml",
+      "word/endnotes.xml",
+      "word/footnotes.xml",
+    ])("an extra raw binding in %s excludes the package", async (path) => {
+      const zip = await ZipArchive.read(await single());
+      zip.set(
+        path,
+        `<w:root xmlns:w="${WORD}">${control(99, run("old"), "", { xpath: "/p:deal[1]/p:party[1]" })}</w:root>`,
+      );
+      const session = await openSession(
+        (await zip.generate({ compression: "store" })).buffer,
+      );
+      session.suggest(typeOver("new", BLOCK));
+      expect((await session.save()).value).toBe("old");
+    });
   });
 
   test("changes neither the store nor the twins until it is accepted", async () => {
