@@ -180,6 +180,14 @@
       "counterexample": "[[4,[{\"type\":\"edit\",\"peer\":1,\"seed\":{\"kind\":\"comment\",\"a\":0,\"b\":0,\"suggest\":false,\"focus\":true}},{\"type\":\"submit\",\"peer\":1},{\"type\":\"deliver\",\"seed\":11499},{\"type\":\"deliver\",\"seed\":11125},{\"type\":\"edit\",\"peer\":1,\"seed\":{\"kind\":\"type\",\"a\":0,\"b\":0,\"suggest\":false,\"focus\":true}},{\"type\":\"edit\",\"peer\":0,\"seed\":{\"kind\":\"replace\",\"a\":0,\"b\":90239,\"suggest\":true,\"focus\":true}},{\"type\":\"submit\",\"peer\":0},{\"type\":\"submit\",\"peer\":0},{\"type\":\"undo\",\"peer\":0},{\"type\":\"edit\",\"peer\":3,\"seed\":{\"kind\":\"format\",\"a\":0,\"b\":325,\"suggest\":false,\"focus\":true}},{\"type\":\"submit\",\"peer\":0},{\"type\":\"edit\",\"peer\":0,\"seed\":{\"kind\":\"type\",\"a\":0,\"b\":0,\"suggest\":false,\"focus\":true}}]]]",
       "note": "#4083: Rebase a format beside a tracked replacement split at a comment boundary.",
       "date": "2026-12-03"
+    },
+    {
+      "seed": 187757666,
+      "path": "22:7:6:5:5:6:8:7:4:6:6:5:5:11:11:11:11:11:11:11:11:11:11:11:11:11:11:11:11:11:11:12:2:13:13:13:13:13:13:13:13:13",
+      "digest": "f44686cc",
+      "counterexample": "[[4,[{\"type\":\"edit\",\"peer\":2,\"seed\":{\"kind\":\"type\",\"a\":1,\"b\":0,\"suggest\":false,\"focus\":true}},{\"type\":\"edit\",\"peer\":0,\"seed\":{\"kind\":\"format\",\"a\":18,\"b\":0,\"suggest\":false,\"focus\":true}},{\"type\":\"deliver\",\"seed\":0},{\"type\":\"edit\",\"peer\":0,\"seed\":{\"kind\":\"type\",\"a\":0,\"b\":0,\"suggest\":false,\"focus\":true}},{\"type\":\"edit\",\"peer\":0,\"seed\":{\"kind\":\"type\",\"a\":0,\"b\":0,\"suggest\":false,\"focus\":true}},{\"type\":\"edit\",\"peer\":0,\"seed\":{\"kind\":\"type\",\"a\":0,\"b\":0,\"suggest\":false,\"focus\":true}},{\"type\":\"edit\",\"peer\":1,\"seed\":{\"kind\":\"erase\",\"a\":1,\"b\":0,\"suggest\":false,\"focus\":true}},{\"type\":\"edit\",\"peer\":0,\"seed\":{\"kind\":\"type\",\"a\":0,\"b\":0,\"suggest\":false,\"focus\":true}},{\"type\":\"edit\",\"peer\":0,\"seed\":{\"kind\":\"type\",\"a\":0,\"b\":0,\"suggest\":false,\"focus\":true}},{\"type\":\"deliver\",\"seed\":0}]]]",
+      "note": "#5116: direct typing meets the gap left by deleting a formatted character.",
+      "date": "2026-12-29"
     }
   ],
   "canonical sequencing tracked pairs": [
@@ -255,6 +263,14 @@
       "counterexample": "[[3,[{\"type\":\"edit\",\"peer\":0,\"seed\":{\"kind\":\"type\",\"a\":5,\"b\":0,\"suggest\":true,\"focus\":true}},{\"type\":\"edit\",\"peer\":0,\"seed\":{\"kind\":\"type\",\"a\":5,\"b\":0,\"suggest\":true,\"focus\":true}},{\"type\":\"edit\",\"peer\":1,\"seed\":{\"kind\":\"type\",\"a\":22,\"b\":84765,\"suggest\":true,\"focus\":true}},{\"type\":\"edit\",\"peer\":0,\"seed\":{\"kind\":\"erase\",\"a\":20,\"b\":85930,\"suggest\":true,\"focus\":true}},{\"type\":\"submit\",\"peer\":1},{\"type\":\"edit\",\"peer\":1,\"seed\":{\"kind\":\"type\",\"a\":3,\"b\":0,\"suggest\":true,\"focus\":true}},{\"type\":\"edit\",\"peer\":0,\"seed\":{\"kind\":\"erase\",\"a\":0,\"b\":0,\"suggest\":true,\"focus\":true}},{\"type\":\"deliver\",\"seed\":40861},{\"type\":\"deliver\",\"seed\":19108},{\"type\":\"edit\",\"peer\":0,\"seed\":{\"kind\":\"type\",\"a\":0,\"b\":0,\"suggest\":true,\"focus\":true}},{\"type\":\"undo\",\"peer\":0},{\"type\":\"undo\",\"peer\":0},{\"type\":\"edit\",\"peer\":0,\"seed\":{\"kind\":\"type\",\"a\":9,\"b\":0,\"suggest\":true,\"focus\":true}},{\"type\":\"edit\",\"peer\":0,\"seed\":{\"kind\":\"replace\",\"a\":3,\"b\":52262,\"suggest\":true,\"focus\":true}}]]]",
       "note": "#3997: rebasing a restoration over a concurrent edit that cuts an identified record without supplying new ids reports INVALID_OPERATION rather than a block conflict.",
       "date": "2026-12-01"
+    },
+    {
+      "seed": 1057331972,
+      "path": "21:3:1:3:3:13:13:16:19:21:21:21:27:19:30:31:33:26:25:25:33:33:33:34:36:38:13:16:17:37:38:38:38:38:38:38:38:38:38:38:38:38:38:38:38:38:38:38:38:38",
+      "digest": "c5d5d035",
+      "counterexample": "[[3,[{\"type\":\"edit\",\"peer\":0,\"seed\":{\"kind\":\"type\",\"a\":0,\"b\":0,\"suggest\":true,\"focus\":true}},{\"type\":\"edit\",\"peer\":0,\"seed\":{\"kind\":\"format\",\"a\":20,\"b\":0,\"suggest\":true,\"focus\":true}},{\"type\":\"edit\",\"peer\":2,\"seed\":{\"kind\":\"type\",\"a\":2,\"b\":0,\"suggest\":true,\"focus\":true}},{\"type\":\"edit\",\"peer\":1,\"seed\":{\"kind\":\"erase\",\"a\":2,\"b\":0,\"suggest\":true,\"focus\":true}},{\"type\":\"edit\",\"peer\":2,\"seed\":{\"kind\":\"type\",\"a\":2,\"b\":0,\"suggest\":false,\"focus\":true}},{\"type\":\"edit\",\"peer\":1,\"seed\":{\"kind\":\"erase\",\"a\":18,\"b\":0,\"suggest\":false,\"focus\":true}},{\"type\":\"edit\",\"peer\":0,\"seed\":{\"kind\":\"type\",\"a\":0,\"b\":0,\"suggest\":true,\"focus\":true}},{\"type\":\"reconnect\",\"peer\":0},{\"type\":\"deliver\",\"seed\":0},{\"type\":\"submit\",\"peer\":0},{\"type\":\"edit\",\"peer\":0,\"seed\":{\"kind\":\"type\",\"a\":0,\"b\":0,\"suggest\":true,\"focus\":true}},{\"type\":\"deliver\",\"seed\":0},{\"type\":\"undo\",\"peer\":0},{\"type\":\"edit\",\"peer\":0,\"seed\":{\"kind\":\"type\",\"a\":0,\"b\":0,\"suggest\":true,\"focus\":true}}]]]",
+      "note": "#5118: direct typing meets the gap left by deleting a formatted character.",
+      "date": "2026-12-29"
     }
   ]
 }

@@ -60,7 +60,7 @@ import {
 import { foldBatches } from "../foldBatches";
 import { SEQUENCING_KERNEL, type SequencingKernel } from "../kernel";
 import { PAIR_RULES, type PairRules } from "../pairRules";
-import { isInlineInsertion, sameParagraph } from "../points";
+import { insertionWidth, isInlineInsertion, sameParagraph } from "../points";
 import { rebaseBatch } from "../rebase";
 import { isBlockScoped } from "../scope";
 import { type BatchSubmission, createSequencer } from "../sequencer";
@@ -755,6 +755,7 @@ const commutes = ({
   };
   // What each side joined, which a sequencer measures and hands over too.
   let mineAbsorbed = first.value.absorbedRevisions;
+  let opposite: readonly DocumentOp[] = [];
   for (const remote of tail) {
     const moved = kernel.transformBatch(remote, [mine], {
       order: "before",
@@ -764,6 +765,7 @@ const commutes = ({
     const applied = kernel.applyBatch(document, moved.value.ops);
     if (applied.isErr()) return undefined;
     document = applied.value.document;
+    opposite = moved.value.ops;
     const before = history.at(remote.revision - 1);
     const at = history.at(remote.revision);
     if (before === undefined || at === undefined) return undefined;
@@ -782,7 +784,47 @@ const commutes = ({
     };
     mineAbsorbed = placed.value.absorbedRevisions;
   }
-  return equalForStaleness(document, result);
+  if (equalForStaleness(document, result)) return true;
+
+  // A direct deletion can expose a different neighbour to typed text
+  // (sequencing/README.md, Inline insertions). Replay only the typing's
+  // conditional join at the deletion gap in the order that deleted last.
+  // All other cuts, formatting and identities must still match exactly.
+  const joinsAfterDeletion = (
+    typing: readonly DocumentOp[],
+    deletion: readonly DocumentOp[],
+    deletedLast: Document,
+    typedLast: Document,
+  ): boolean => {
+    const insertions = typing.filter(isInlineInsertion);
+    const joins = typing.filter(
+      (op) =>
+        op.type === DOCUMENT_OP_TYPES.JOIN_INLINE &&
+        op.ifAlike === true &&
+        insertions.some(
+          (insert) =>
+            !insert.revision &&
+            sameParagraph(insert.at, op.at) &&
+            (op.at.offset === insert.at.offset ||
+              op.at.offset === insert.at.offset + insertionWidth(insert)),
+        ) &&
+        deletion.some(
+          (cut) =>
+            cut.type === DOCUMENT_OP_TYPES.DELETE_RANGE &&
+            !cut.revision &&
+            sameParagraph(op.at, cut.from) &&
+            op.at.offset === cut.from.offset &&
+            (op.at.zeroWidthBefore ?? 0) === (cut.from.zeroWidthBefore ?? 0),
+        ),
+    );
+    if (joins.length === 0) return false;
+    const joined = kernel.applyBatch(deletedLast, joins);
+    return joined.isOk() && equalForStaleness(joined.value.document, typedLast);
+  };
+  return (
+    joinsAfterDeletion(mine.ops, opposite, document, result) ||
+    joinsAfterDeletion(opposite, mine.ops, result, document)
+  );
 };
 
 const simulateUnder = (
