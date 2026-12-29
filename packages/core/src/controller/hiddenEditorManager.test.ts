@@ -3197,6 +3197,13 @@ test("read-only switches synchronize DOM editability without changing the author
       expect(view.editable).toBe(!mode);
       expect(view.dom.getAttribute("contenteditable")).toBe(String(!mode));
       expect(view.dom.getAttribute("aria-readonly")).toBe(String(mode));
+      const write = spyOn(view.dom, "setAttribute");
+      try {
+        manager.syncEditable();
+        expect(write).not.toHaveBeenCalled();
+      } finally {
+        write.mockRestore();
+      }
       expect(view.state).toBe(state);
     }
   } finally {
