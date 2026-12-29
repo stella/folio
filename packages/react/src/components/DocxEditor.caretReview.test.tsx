@@ -21,6 +21,7 @@ import { createCanonicalSession } from "@stll/folio-core/canonical/canonicalSess
 import { resolveCanonicalReviewRange } from "@stll/folio-core/controller/canonicalReview";
 import { openCanonicalDocx } from "@stll/folio-core/docx/canonicalSessionInput";
 import { getFolioMessages } from "@stll/folio-core/i18n/messages";
+import type { Document } from "@stll/folio-core/types/document";
 
 import { itemAt } from "../../../../test/itemAt";
 import { actUntil } from "./actUntil.test-support";
@@ -37,6 +38,14 @@ afterAll(() => {
   GlobalRegistrator.unregister();
 });
 
+function hostReports() {
+  const reported: Document[] = [];
+  return {
+    reported,
+    onChange: (document: Document) => reported.push(document),
+  };
+}
+
 async function check(
   xml: string,
   decision: "Accept" | "Reject",
@@ -49,6 +58,7 @@ async function check(
   const root = createRoot(container);
   const editor = createRef<DocxEditorRef>();
   const bytes = await reviewBody(xml);
+  const { reported, onChange } = hostReports();
   const find = (name: string) =>
     document.querySelector<HTMLButtonElement>(`button[aria-label="${name}"]`);
   /** The button, in the bar or in its "…" popup. */
@@ -77,6 +87,7 @@ async function check(
           <DocxEditor
             accessibleName="Document editor"
             documentBuffer={bytes}
+            onChange={onChange}
             ref={editor}
           />
         </IntlProvider>,
@@ -129,6 +140,7 @@ async function check(
       expect(doc.textBetween(from, to)).toBe("Blue");
     }
     const tool = await button(decision + " Change");
+    const priorReports = reported.length;
     if (locked) {
       expect(tool.getAttribute("aria-disabled")).toBe("true");
       await act(async () => tool.click());
@@ -173,6 +185,11 @@ async function check(
     ).toEqual(left);
     if (left.includes(11)) expect(JSON.stringify(records())).toBe(before);
     if (place === "Blue" && cells.length) {
+      await actUntil(() => reported.length > priorReports);
+      expect(reported.length).toBeGreaterThan(priorReports);
+      expect(itemAt(reported, -1).package.document.content).toEqual(
+        api.getCanonicalDocument()?.package.document.content,
+      );
       if (decision === "Accept") {
         const current = view.state.doc;
         const end = itemAt(cells, 4);
