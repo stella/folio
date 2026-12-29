@@ -32,8 +32,10 @@ export const checkPasswordRetries = async ({
   const locked = await createDocx(
     createEmptyDocument({ initialText: "Protected" }),
   );
+  let pending: Promise<void> | undefined;
   const open = spyOn(loading, "openEditorDocx").mockImplementation(
     async (input, options) => {
+      if (pending) await pending;
       if (input === locked && options?.password !== "correct")
         return Result.err(
           new DocxEncryptionError({
@@ -57,6 +59,25 @@ export const checkPasswordRetries = async ({
       for (const result of open.mock.results.slice(before)) await result.value;
     });
     counts.push(open.mock.calls.length - before);
+  };
+  const changeDuringLoad = async (buffer: ArrayBuffer, initial?: string) => {
+    const gate = Promise.withResolvers<void>();
+    pending = gate.promise;
+    const before = open.mock.calls.length;
+    await render(buffer, initial);
+    expect(open.mock.calls.length - before).toBe(1);
+    await render(buffer, "correct");
+    expect(open.mock.calls.length - before).toBe(1);
+    await flush(async () => {
+      pending = undefined;
+      gate.resolve();
+      for (let i = before; i < open.mock.results.length; i++)
+        await open.mock.results[i]?.value;
+    });
+    return {
+      loads: open.mock.calls.length - before,
+      text: view().state.doc.textContent,
+    };
   };
   try {
     const malformed = new ArrayBuffer(4);
@@ -100,6 +121,16 @@ export const checkPasswordRetries = async ({
       counts: [1, 0, 1, 0, 1, 1, 1, 0, 1],
       edited: "Start edited",
       errorCount: 2,
+    });
+    errors.length = 0;
+    const required = await changeDuringLoad(locked);
+    const ordinary = await changeDuringLoad(plain, "old");
+    const invalid = await changeDuringLoad(locked, "wrong");
+    expect({ required, ordinary, invalid, errors }).toEqual({
+      required: { loads: 2, text: "Protected" },
+      ordinary: { loads: 1, text: "Start" },
+      invalid: { loads: 2, text: "Protected" },
+      errors: [],
     });
   } finally {
     open.mockRestore();

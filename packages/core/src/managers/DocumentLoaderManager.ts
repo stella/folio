@@ -78,9 +78,17 @@ export class DocumentLoaderManager {
   private loadGeneration = 0;
   private waitingForPassword: DocxInput | undefined;
 
-  canRetryPassword(source: DocxInput): boolean {
-    return this.waitingForPassword === source;
+  private updateAttempt: ((password: string | undefined) => void) | undefined;
+
+  passwordChanged(
+    password: string | undefined,
+    source: DocxInput | null | undefined,
+  ): void {
+    if (this.updateAttempt) this.updateAttempt(password);
+    else if (source && this.waitingForPassword === source)
+      void this.loadBuffer(source, { password });
   }
+
   private source: DocumentSource | null = null;
   private callbacks: DocumentLoaderCallbacks;
   private heldNotes: ReadonlySet<string> = new Set();
@@ -116,6 +124,7 @@ export class DocumentLoaderManager {
   loadParsedDocument(doc: Document): void {
     // Throws on a malformed model, before it could supersede a running load.
     const isReady = holdsUniqueSeedIds(doc);
+    this.updateAttempt = undefined;
     this.waitingForPassword = undefined;
     const generation = ++this.loadGeneration;
     if (isReady) {
@@ -190,6 +199,10 @@ export class DocumentLoaderManager {
     const { history, onError, setDocumentLoadState } = this.callbacks;
     this.waitingForPassword = undefined;
     const generation = ++this.loadGeneration;
+    let latest = options.password;
+    this.updateAttempt = (value) => {
+      latest = value;
+    };
     const hasLoadedDocument = history.state !== null;
     if (!hasLoadedDocument) {
       setDocumentLoadState({ status: "loading" });
@@ -210,6 +223,7 @@ export class DocumentLoaderManager {
         if (opened.isErr()) throw opened.error;
         doc = opened.value.document;
       } finally {
+        if (this.loadGeneration === generation) this.updateAttempt = undefined;
         recordDocumentLoadPhase(
           "docx-parse",
           performance.now() - parseStartedAt,
@@ -223,18 +237,18 @@ export class DocumentLoaderManager {
       if (this.loadGeneration !== generation) {
         return;
       }
-      if (needsPassword(error)) this.waitingForPassword = buffer;
+      if (needsPassword(error)) {
+        if (latest !== options.password)
+          return this.loadBuffer(buffer, { password: latest });
+        this.waitingForPassword = buffer;
+      }
       const message =
         error instanceof Error ? error.message : "Failed to parse document";
-      // An unsuccessful password retry leaves the mounted session intact.
-      if (
-        !history.state ||
-        !(
-          error instanceof DocxEncryptionError ||
-          isProtectedDocument(history.state)
-        )
-      )
-        setDocumentLoadState({ status: "error", message });
+      const keep =
+        history.state &&
+        (error instanceof DocxEncryptionError ||
+          isProtectedDocument(history.state));
+      if (!keep) setDocumentLoadState({ status: "error", message });
       onError?.(error instanceof Error ? error : new Error(message));
     }
   }

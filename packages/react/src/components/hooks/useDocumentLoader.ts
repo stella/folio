@@ -157,6 +157,11 @@ export const useDocumentLoader = ({
     setDocumentLoadState,
   ]);
 
+  useLayoutEffect(
+    () => manager.passwordChanged(password, documentBuffer),
+    [manager, password, documentBuffer],
+  );
+
   const loadCommittedSource = useEffectEvent(
     (source: ReturnType<typeof getDocumentLoadSource>) => {
       manager.setCallbacks({
@@ -201,11 +206,6 @@ export const useDocumentLoader = ({
       getDocumentLoadSource({ documentBuffer, initialDocument }),
     );
   }, [documentBuffer, initialDocument]);
-
-  useEffect(() => {
-    if (documentBuffer && manager.canRetryPassword(documentBuffer))
-      void manager.loadBuffer(documentBuffer, { password });
-  }, [documentBuffer, manager, password]);
 
   // A saved baseline belongs to this load; internal edits must not replace it.
   useEffect(() => {
