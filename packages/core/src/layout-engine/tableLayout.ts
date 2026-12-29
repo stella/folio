@@ -570,11 +570,28 @@ export function layoutTable({
       return false;
     }
     // One offset is the band's own end, so only the cells' lines can break it.
-    if (
-      (breakInfo.oversizedBreakOffsets[rowIndex]?.length ?? 0) <= 1 &&
-      !bandCells(rowIndex).some(({ lines }) => lines.length > 1)
-    ) {
-      return false;
+    if ((breakInfo.oversizedBreakOffsets[rowIndex]?.length ?? 0) <= 1) {
+      const cells = bandCells(rowIndex);
+      if (!cells.some(({ lines }) => lines.length > 1)) {
+        // Even single-line cells can finish separately when staggered.
+        // Move the whole row first. Only split it if a fresh page with
+        // its notes still cannot hold it.
+        if (
+          !regionIsFresh(state) ||
+          multiRow ||
+          sourceRow.cantSplit ||
+          bandFootnoteIds(rowIndex).length === 0 ||
+          sourceRow.cells.some((cell) =>
+            cell.blocks.some((child) => child.kind === "table"),
+          )
+        ) {
+          return false;
+        }
+        const ends = new Set(
+          cells.flatMap(({ lines }) => lines.map((line) => line.bottom)),
+        );
+        if (ends.size < 2) return false;
+      }
     }
     const freshRepeats = canRepeatHeaders(rowIndex, state);
     const freshHeaderOverhead = freshRepeats ? headerRowsHeight : 0;
@@ -923,6 +940,7 @@ export function layoutTable({
         };
         const { info: sliceInfo } = band;
         const sliceAvail = tableSliceRoom({
+          cells: cellCutFrom.cells,
           notes: band.notes.filter(
             ({ id }, index) =>
               !noted.has(index) &&

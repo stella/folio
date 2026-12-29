@@ -33,7 +33,7 @@ type Cell = {
   align: "top" | "bottom";
   nested: boolean;
 };
-type Case = { above: number; columns: 1 | 2; rows: Cell[][] };
+type Case = { header?: boolean; above: number; columns: 1 | 2; rows: Cell[][] };
 
 const cellArb: fc.Arbitrary<Cell> = fc.record({
   paragraphs: fc.array(
@@ -127,7 +127,7 @@ type Placed = {
 };
 
 /** The table, and where each of its lines is from the top of its row. */
-const buildTable = ({ rows }: Case) => {
+const buildTable = ({ rows, header }: Case) => {
   const heights = new Map<number, number>();
   const lines: Placed[] = [];
   const blocks: TableBlock["rows"] = [];
@@ -187,6 +187,7 @@ const buildTable = ({ rows }: Case) => {
     }
     blocks.push({
       id: `r${String(row)}`,
+      ...(header && row === 0 ? { isHeader: true } : {}),
       cells: contents.map(({ children, align }, index): TableCell => ({
         id: `r${String(row)}c${String(index)}`,
         blocks: children,
@@ -310,5 +311,77 @@ describe("footnotes of a table row that breaks", () => {
       );
     },
     propertyTestTimeout(60_000),
+  );
+
+  test(
+    "a line without a note can finish before a staggered reference",
+    async () => {
+      await assertProperty(
+        fc.property(
+          fc.boolean(),
+          fc.integer({ min: 1, max: LINE - 1 }),
+          fc.integer({ min: 0, max: BODY - SEPARATOR - LINE - 1 }),
+          (header, after, spare) => {
+            for (const above of [0, 2]) {
+              const room = BODY - (header ? LINE : 0);
+              const height = Math.max(1, room - LINE - SEPARATOR - spare);
+              const plain: Cell = {
+                paragraphs: [{ lines: 1, after: 0 }],
+                notes: [],
+                align: "top",
+                nested: false,
+              };
+              const { layout, lines } = layoutCase({
+                header,
+                above,
+                columns: 1,
+                rows: [
+                  ...(header ? [[plain, plain]] : []),
+                  [
+                    { ...plain, paragraphs: [{ lines: 1, after }] },
+                    { ...plain, align: "bottom", notes: [{ line: 0, height }] },
+                  ],
+                ],
+              });
+              if (LINE + after + height + SEPARATOR <= room) {
+                const body = layout.pages
+                  .flatMap(tablesOn)
+                  .filter((fragment) => fragment.toRow > Number(header));
+                expect(body).toHaveLength(1);
+                expect(body[0]?.topClip).toBeUndefined();
+                expect(body[0]?.bottomClip).toBeUndefined();
+              }
+              for (const line of lines.filter(
+                (item) => item.row === Number(header),
+              )) {
+                const pages = layout.pages.filter((page) =>
+                  tablesOn(page).some((fragment) => shows(fragment, line)),
+                );
+                expect(pages).toHaveLength(1);
+                if (line.notes.length > 0) {
+                  expect(pages[0]?.footnoteIds).toEqual([1]);
+                }
+              }
+              for (const page of layout.pages) {
+                const reserve = page.footnoteIds?.length
+                  ? height + SEPARATOR
+                  : 0;
+                for (const fragment of tablesOn(page)) {
+                  expect(
+                    fragment.y + fragment.height + reserve,
+                  ).toBeLessThanOrEqual(MARGIN + BODY + 0.05);
+                }
+              }
+            }
+          },
+        ),
+        {
+          id: "tables.staggered-note-with-plain-neighbor",
+          numRuns: 200,
+          examples: [[false, 12, 28]],
+        },
+      );
+    },
+    propertyTestTimeout(30_000),
   );
 });

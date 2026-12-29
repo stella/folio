@@ -24,5 +24,15 @@
       "note": "#5115: A bottom-aligned cell staggers the last lines of a continued row.",
       "date": "2026-12-29"
     }
+  ],
+  "tables.staggered-note-with-plain-neighbor": [
+    {
+      "seed": 291228,
+      "path": "2:2:0",
+      "digest": "d19881a6",
+      "counterexample": "[false,1,0]",
+      "note": "#5115: The plain line finishes one pixel before a reference that needs all remaining space.",
+      "date": "2026-12-29"
+    }
   ]
 }
