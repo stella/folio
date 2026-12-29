@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import * as fc from "fast-check";
 
 import { escapeXmlAttribute } from "@stll/docx-core";
+import { paragraphLength } from "@stll/docx-core/ops";
 import { ZipArchive } from "@stll/docx-core/zip";
 
 import {
@@ -248,6 +249,27 @@ const splitPiece = fc.record(
   { requiredKeys: ["piece", "pieces"] },
 );
 
+const isRevision = ({ kind }: Level) =>
+  REVISIONS.some((revision) => revision === kind);
+
+/**
+ * Whether a link keeps a change as markup: one in a wrapper in the link, unless
+ * a control in the link holds a change, which takes the link's content apart.
+ */
+const isKeptInLink = (levels: readonly Level[]): boolean => {
+  const link = levels.findIndex(({ kind }) => kind === "hyperlink");
+  if (link === -1) return false;
+  const held = levels.slice(link + 1);
+  const holdsChange = (container: (level: Level) => boolean) => {
+    const at = held.findIndex(container);
+    return at !== -1 && held.slice(at + 1).some(isRevision);
+  };
+  return (
+    holdsChange((level) => level.kind !== "sdt" && !isRevision(level)) &&
+    !holdsChange(({ kind }) => kind === "sdt")
+  );
+};
+
 /** A nesting with one link at most: folio's own refusals start at two. */
 const nesting = fc
   .array(
@@ -261,16 +283,15 @@ const nesting = fc
   .filter(
     (levels) =>
       levels.filter(({ kind }) => kind === "hyperlink").length <= 1 &&
-      levels.some(({ kind }) =>
-        REVISIONS.some((revision) => revision === kind),
-      ),
+      levels.some(isRevision) &&
+      !isKeptInLink(levels),
   );
 
 for (const revision of REVISIONS) {
   test(`${revision} in a control in a link opens and is decided`, async () => {
     await expectReviewable(plain("hyperlink", "sdt", revision));
     await expectReviewable(plain("hyperlink", "sdt", "sdt", revision));
-    await expectReviewable(plain("hyperlink", "customXml", revision));
+    await expectReviewable(plain("hyperlink", "customXml", "sdt", revision));
     await expectReviewable(plain(revision, "hyperlink", "sdt", revision));
   });
 
@@ -296,6 +317,44 @@ test("a change in a control in a link, or around a field in a field, shows its t
         .map(({ text }) => text)
         .join(""),
     ).toContain("in3;");
+});
+
+test("a paragraph keeps the positions open rooms count in it", async () => {
+  const widthOf = async (paragraph: string) => {
+    const { package: pack } = await parseDocx(
+      new Uint8Array(await fileWith(paragraph)).slice().buffer,
+      { preloadFonts: false },
+    );
+    const block = pack.document.content.at(1);
+    if (block?.type !== "paragraph") throw new TypeError("No paragraph.");
+    return paragraphLength(block);
+  };
+  const run = "<w:r><w:t>four</w:t></w:r>";
+  const around = (content: string) =>
+    `<w:hyperlink w:anchor="target">${run}${content}${run}</w:hyperlink>${run}`;
+  for (const revision of REVISIONS) {
+    const change = openingAndClosing(revision, 1, "").join(run);
+    // A change in a wrapper in a link takes no width.
+    for (const wrapper of ["customXml", "smartTag", "dir", "bdo"] as const)
+      expect(
+        await widthOf(around(openingAndClosing(wrapper, 2, "").join(change))),
+      ).toBe(12);
+    // A field takes one, whatever it holds.
+    const field = openingAndClosing("fldSimple", 3, "");
+    expect(await widthOf(`${field.join(field.join(change))}${run}`)).toBe(5);
+    expect(
+      await widthOf(
+        `${field.join(openingAndClosing(revision, 4, "").join(field.join(run)))}${run}`,
+      ),
+    ).toBe(5);
+  }
+  // A control in a link takes one where it holds any text, an annotation too.
+  const ruby =
+    "<w:r><w:ruby><w:rubyPr/><w:rt><w:r><w:t>ann</w:t></w:r></w:rt><w:rubyBase><w:r/></w:rubyBase></w:ruby></w:r>";
+  for (const content of [run, ruby])
+    expect(
+      await widthOf(around(openingAndClosing("sdt", 5, "").join(content))),
+    ).toBe(13);
 });
 
 test(
@@ -361,10 +420,10 @@ test("a nested field elsewhere in the paragraph leaves valid split marks alone",
 test("a field kept as markup shows a ruby's base text, not its annotation", async () => {
   const ruby =
     "<w:r><w:ruby><w:rubyPr/><w:rt><w:r><w:t>ann</w:t></w:r></w:rt><w:rubyBase><w:r><w:t>base</w:t></w:r></w:rubyBase></w:ruby></w:r>";
-  const reviewer = await open(
-    await fileWith(
-      `<w:fldSimple w:instr=" TITLE "><w:ins w:id="1" w:author="A"><w:fldSimple w:instr=" TITLE ">${ruby}</w:fldSimple></w:ins></w:fldSimple>`,
-    ),
-  );
-  expect(reviewer.getContent().at(1)?.text).toBe("base");
+  const field = openingAndClosing("fldSimple", 1, "");
+  const change = openingAndClosing("ins", 2, "");
+  for (const held of [field.join(ruby), change.join(field.join(ruby))]) {
+    const reviewer = await open(await fileWith(field.join(held)));
+    expect(reviewer.getContent().at(1)?.text).toBe("base");
+  }
 });

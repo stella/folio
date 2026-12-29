@@ -122,6 +122,7 @@ import {
 } from "./paraIdAttribute";
 import { paraIdInRange } from "./paraIdRangeNormalization";
 import {
+  onTheLine,
   preservedInlineCapture,
   preserveInlineChild,
   preserveRunChild,
@@ -135,7 +136,6 @@ import {
   parseParagraphPropertyChangeOwner,
   parseResolutionJoins,
   parseSplitResolutionPiece,
-  splitPieceAttribute,
   type SplitResolutionPiece,
   versionOneKeptMarkers,
 } from "./reviewResolutionProvenance";
@@ -946,21 +946,17 @@ const HYPERLINK_REVISION_HOISTING_HANDLERS = {
   moveTo: hoistRevision("moveTo"),
 } as const satisfies ChildHandlers<"w:hyperlink", HyperlinkRevisionWalk>;
 
-/**
- * Whether a link holds a tracked change inside one of `containers`, at any
- * depth in the same paragraph.
- */
-const holdsRevisionIn = (
+/** Whether a link holds a tracked change inside a control, in its paragraph. */
+const holdsRevisionInControl = (
   element: XmlElement,
-  containers: ReadonlySet<string>,
-  isContained = false,
+  isInControl = false,
 ): boolean =>
   getChildElements(element).some((child) => {
     const name = wordprocessingNameOf(child);
     if (name === "p") return false;
     return (
-      (isContained && HYPERLINK_REVISION_WRAPPERS.has(name)) ||
-      holdsRevisionIn(child, containers, isContained || containers.has(name))
+      (isInControl && HYPERLINK_REVISION_WRAPPERS.has(name)) ||
+      holdsRevisionInControl(child, isInControl || name === "sdt")
     );
   });
 
@@ -968,8 +964,6 @@ const wordprocessingNameOf = (element: XmlElement): string =>
   WORDPROCESSINGML_NAMESPACE_URIS.has(element.namespaceUri ?? "")
     ? getLocalName(element.name)
     : "";
-
-const LINKED_CONTROL_ELEMENTS: ReadonlySet<string> = new Set(["sdt"]);
 
 const LINKED_WRAPPER_ELEMENTS: ReadonlySet<string> = new Set(
   INLINE_WRAPPER_ELEMENTS,
@@ -1085,16 +1079,11 @@ function parseHyperlinkParagraphContents(
     previews.release(inner);
   }
   const children = getChildElements(node);
-  // Wrappers folio split around the link are put back by their marks.
-  const isSplit =
-    splitPieceAttribute(node) !== undefined || holdsSplitPiece(node);
-  if (
-    holdsRevisionIn(node, LINKED_CONTROL_ELEMENTS) ||
-    (!isSplit && holdsRevisionIn(node, LINKED_WRAPPER_ELEMENTS))
-  ) {
-    // A link keeps a control, and a change in a wrapper, as markup: the change
-    // would be out of the review. They are read as the paragraph reads them
-    // and hold the link's pieces instead.
+  if (holdsRevisionInControl(node)) {
+    // A link keeps a control as markup: the change would be out of the review.
+    // The control is read as the paragraph reads it and holds the link's
+    // pieces instead. A change in a wrapper alone stays markup of no width:
+    // open rooms count positions by that reading.
     return linkedPieces(
       parseHyperlinkShell(node, rels),
       parseParagraphContents(
@@ -1419,7 +1408,7 @@ const SIMPLE_FIELD_CHILD_HANDLERS = {
   // producer that wrote it, so it travels as the bytes it arrived as.
   fldData: CAPTURE,
   fldSimple: (child, { push }) => {
-    push(preserveInlineChild(child));
+    push(preserveInlineChild(child, onTheLine));
   },
   ins: fieldTrackedChange("insertion"),
   moveFrom: fieldTrackedChange("moveFrom"),
