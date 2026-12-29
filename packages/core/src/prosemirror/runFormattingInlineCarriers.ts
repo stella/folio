@@ -143,13 +143,25 @@ export const runFormattingInlineAtomCleanText = (
   );
 };
 
-/** The result a field shows, with the text of what it holds as markup. */
-export const structuredFieldText = (field: PMNode): string =>
-  field.textBetween(0, field.content.size, null, (leaf) =>
-    leaf.type.name === "preservedXml"
-      ? expectPreservedXmlAttrs(leaf).text
-      : (leaf.type.spec.leafText?.(leaf) ?? ""),
-  );
+/**
+ * The result a field shows, with the text of what it holds as markup and
+ * without the pieces `isOmitted` names.
+ */
+export const structuredFieldText = (
+  field: PMNode,
+  isOmitted: (node: PMNode) => boolean = () => false,
+): string => {
+  let text = "";
+  field.descendants((node) => {
+    if (isOmitted(node)) return false;
+    if (node.isText) text += node.text ?? "";
+    else if (node.type.name === "preservedXml")
+      text += expectPreservedXmlAttrs(node).text;
+    else if (node.isLeaf) text += node.type.spec.leafText?.(node) ?? "";
+    return true;
+  });
+  return text;
+};
 
 /**
  * Document text an inline atom contributes, as opposed to a control character:
