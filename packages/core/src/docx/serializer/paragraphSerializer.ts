@@ -957,24 +957,6 @@ const TRACKED_CHANGE_ELEMENT = {
   moveTo: "moveTo",
 } as const satisfies Record<TrackedRunChange["type"], string>;
 
-type TrackedChangeElement =
-  (typeof TRACKED_CHANGE_ELEMENT)[TrackedRunChange["type"]];
-
-/**
- * The text spelling of the runs each revision holds.
- *
- * ISO/IEC 29500-1 §17.3.3.7 reserves `w:delText` for runs in a deleted region
- * (`w:del`, §17.13.5.14), and `w:delInstrText` likewise. A move source
- * (`w:moveFrom`, §17.13.5.22) is not a deletion: its content moved elsewhere,
- * and the spec's own example spells its run text `w:t`.
- */
-const TRACKED_CHANGE_TEXT_SPELLING = {
-  ins: "text",
-  del: "deletedText",
-  moveFrom: "text",
-  moveTo: "text",
-} as const satisfies Record<TrackedChangeElement, RunTextSpelling>;
-
 function serializeDeletedRun(run: Run): string {
   const xml = serializeRun(run);
   const hasDrawingContent = run.content.some(
@@ -1155,9 +1137,12 @@ const wrapTrackedInlineSegments = (
 
 const trackedChangeSegments = (
   change: TrackedRunChange,
+  outer: RunTextSpelling = "text",
 ): TrackedInlineSegment[] => {
   const tag = TRACKED_CHANGE_ELEMENT[change.type];
-  const spelling = TRACKED_CHANGE_TEXT_SPELLING[tag];
+  // ISO/IEC 29500-1 §17.3.3.7 reserves w:delText for a deleted region,
+  // while §17.13.5.22 keeps w:t for a move source outside that region.
+  const spelling = tag === "del" ? "deletedText" : outer;
   const segments = walkTrackedInlineContent(change.content, spelling);
   const info = serializeTrackedChangeAttributes(change.info);
   // This is the only revision-wrapping boundary. A change holding a link is
@@ -1251,7 +1236,7 @@ const walkTrackedInlineContent = (
       case "deletion":
       case "moveFrom":
       case "moveTo":
-        segments.push(...trackedChangeSegments(item));
+        segments.push(...trackedChangeSegments(item, spelling));
         break;
       case "inlineWrapper": {
         const inner = walkTrackedInlineContent(item.content, spelling);

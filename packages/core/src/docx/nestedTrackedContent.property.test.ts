@@ -11,6 +11,7 @@ import {
 } from "../../../../test/property-testing";
 import { FolioDocxReviewer } from "../ai-edits/headless";
 import { FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION } from "../document-operations";
+import { misspelledText } from "./__tests__/deletedTextSpelling";
 import { parseParagraph } from "./paragraphParser";
 import { parseDocx } from "./parser";
 import { FOLIO_REVIEW_HISTORY_NAMESPACE } from "./reviewHistoryNamespace";
@@ -154,6 +155,14 @@ const wordsOf = async (
   return words(root, within === EVERYWHERE);
 };
 
+const saveChecked = async (reviewer: FolioDocxReviewer) => {
+  const saved = await reviewer.toBuffer();
+  const xml = await (await ZipArchive.read(saved)).entry(DOCUMENT_PART)?.text();
+  if (!xml) throw new TypeError("The document part is missing.");
+  expect(misspelledText(xml)).toEqual([]);
+  return saved;
+};
+
 const open = async (file: ArrayBuffer | Uint8Array) =>
   await FolioDocxReviewer.fromBuffer(new Uint8Array(file).slice().buffer, {
     author: "Reviewer",
@@ -192,7 +201,7 @@ const expectReviewable = async (
     const reviewer = await open(file);
     if (decision === "accept") reviewer.acceptAll();
     else reviewer.rejectAll();
-    const saved = await reviewer.toBuffer();
+    const saved = await saveChecked(reviewer);
     expect(await wordsOf(saved)).toBe(expected);
     // Nothing is left to decide.
     expect(await wordsOf(saved, new Set(REVISIONS))).toBe(expected);
@@ -211,9 +220,9 @@ const expectReviewable = async (
     { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
   );
   expect(mayBeRefused ? [] : skipped).toEqual([]);
-  const reopened = await open(await reviewer.toBuffer());
+  const reopened = await open(await saveChecked(reviewer));
   reopened.rejectAll();
-  expect(await wordsOf(await reopened.toBuffer())).toBe(rejected);
+  expect(await wordsOf(await saveChecked(reopened))).toBe(rejected);
 };
 
 const plain = (...kinds: Kind[]): Level[] =>
@@ -418,7 +427,7 @@ test("joins naming a missing record do not keep a change in a text box from bein
   );
   const reviewer = await open(file);
   reviewer.rejectAll();
-  expect(await wordsOf(await reviewer.toBuffer())).toBe("Start;End;");
+  expect(await wordsOf(await saveChecked(reviewer))).toBe("Start;End;");
 });
 
 test("a nested field elsewhere in the paragraph leaves valid split marks alone", () => {
@@ -455,7 +464,7 @@ test("a field kept as markup shows its result, not its code", async () => {
   );
   const reviewer = await open(file);
   expect(reviewer.getContent().at(1)?.text).toBe("result");
-  expect(await wordsOf(await reviewer.toBuffer())).toBe(await wordsOf(file));
+  expect(await wordsOf(await saveChecked(reviewer))).toBe(await wordsOf(file));
 });
 
 test("a field kept as markup shows a ruby's base text, not its annotation", async () => {
@@ -500,7 +509,7 @@ const changeIdsOf = async (file: ArrayBuffer): Promise<number[]> => {
 
 const expectSaveable = async (levels: readonly Level[]) => {
   const file = await fileWith(nested(levels));
-  const untouched = await wordsOf(await (await open(file)).toBuffer());
+  const untouched = await wordsOf(await saveChecked(await open(file)));
   for (const mode of ["tracked-changes", "direct"] as const)
     for (const type of [
       "deleteBlock",
@@ -522,7 +531,7 @@ const expectSaveable = async (levels: readonly Level[]) => {
         },
         { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
       );
-      const saved = await reviewer.toBuffer();
+      const saved = await saveChecked(reviewer);
       await open(saved);
       if (skipped.length === 0) continue;
       // Refused: nothing changed, and the next edit elsewhere still works.
@@ -542,13 +551,13 @@ const expectSaveable = async (levels: readonly Level[]) => {
         { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
       );
       expect(next.skipped).toEqual([]);
-      await open(await reviewer.toBuffer());
+      await open(await saveChecked(reviewer));
     }
   for (const decision of ["acceptAll", "rejectAll"] as const) {
     const reviewer = await open(file);
     const { skipped } = reviewer[decision]();
     // Read in the file: a change no list shows must not stay unreported.
-    const saved = await reviewer.toBuffer();
+    const saved = await saveChecked(reviewer);
     expect(await changeIdsOf(saved)).toEqual(
       skipped.map(({ id }) => id).toSorted((left, right) => left - right),
     );
@@ -645,7 +654,7 @@ test("a formatting change in a field in a field is decided or named as left", as
   ] as const) {
     const reviewer = await open(await fileWith(content));
     const { skipped } = reviewer[decision]();
-    const saved = await reviewer.toBuffer();
+    const saved = await saveChecked(reviewer);
     const xml =
       (await (await ZipArchive.read(saved)).entry(DOCUMENT_PART)?.text()) ?? "";
     expect(xml.includes("<w:rPrChange") ? [9] : []).toEqual(

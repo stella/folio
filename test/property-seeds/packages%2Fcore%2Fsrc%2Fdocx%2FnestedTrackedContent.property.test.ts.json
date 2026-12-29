@@ -1,0 +1,22 @@
+{
+  "tracked changes at any depth open, save and are decided, whatever their split marks say": [
+    {
+      "seed": 291322,
+      "path": "0:0:2:2:2:2:2:2:2:3:3:3:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4",
+      "digest": "59ae96ad",
+      "counterexample": "[[{\"kind\":\"sdt\",\"split\":\"{\\\"version\\\":2,\\\"value\\\":{\\\"piece\\\":0,\\\"pieces\\\":1}}\",\"joins\":\"{\\\"version\\\":2,\\\"value\\\":{\\\"before\\\":0,\\\"after\\\":0,\\\"remove\\\":0}}\"},{\"kind\":\"moveTo\",\"split\":\"\",\"joins\":undefined},{\"kind\":\"ins\",\"split\":\"\",\"joins\":\"{\\\"version\\\":2,\\\"value\\\":{\\\"before\\\":0,\\\"after\\\":0,\\\"remove\\\":0}}\"},{\"kind\":\"ins\",\"split\":\"{\\\"version\\\":2,\\\"value\\\":{\\\"piece\\\":0,\\\"pieces\\\":1}}\",\"joins\":\"{\\\"version\\\":2,\\\"value\\\":{\\\"before\\\":0,\\\"after\\\":0,\\\"remove\\\":0}}\"}]]",
+      "note": "A nested revision keeps deleted spelling under the enclosing deletion.",
+      "date": "2026-12-29"
+    }
+  ],
+  "an edit is applied and saved, or refused with nothing changed, whatever a paragraph nests": [
+    {
+      "seed": 291322,
+      "path": "0:1:4:4",
+      "digest": "4474ad66",
+      "counterexample": "[[{\"kind\":\"del\",\"split\":undefined,\"joins\":undefined},{\"kind\":\"moveFrom\",\"split\":undefined,\"joins\":undefined},{\"kind\":\"ins\",\"split\":undefined,\"joins\":undefined},{\"kind\":\"ins\",\"split\":undefined,\"joins\":undefined}]]",
+      "note": "A nested revision keeps deleted spelling under the enclosing deletion.",
+      "date": "2026-12-29"
+    }
+  ]
+}
