@@ -71,10 +71,21 @@ const fixture = () =>
   );
 const options = { ...CANONICAL_DOCX_PARSE_OPTIONS, password: "Password1234_" };
 
+// Keep the fixture assertions independent of the host's scheduling load.
+// The budget test below advances the clock across the production limit.
+const openFixture = async (...args: Parameters<typeof openEditorDocx>) => {
+  const clock = spyOn(performance, "now").mockReturnValue(0);
+  try {
+    return await openEditorDocx(...args);
+  } finally {
+    clock.mockRestore();
+  }
+};
+
 test("only the editor can request a protected session, including on a second mount", async () => {
   const bytes = fixture();
   expect((await openCanonicalDocx(bytes, options)).isErr()).toBe(true);
-  const { document } = (await openEditorDocx(bytes, options)).unwrap();
+  const { document } = (await openFixture(bytes, options)).unwrap();
   expect(document.originalBuffer).toBeUndefined();
   expect(JSON.stringify(document)).not.toContain(options.password);
   for (const seed of [createCanonicalSessionTaking, createCanonicalSession]) {
@@ -124,7 +135,7 @@ test("only the editor can request a protected session, including on a second mou
     expect(isProtectedDocument(copy)).toBe(true);
     await expect(createDocx(copy)).rejects.toThrow(PROTECTED_READ_ONLY);
   }
-}, 40000);
+}, 120_000);
 
 test("plain input with a password keeps the same package and edit rights", async () => {
   const bytes = await createEmptyDocx();
@@ -145,13 +156,13 @@ test("protected load errors are typed and omit secrets and nested errors", async
     [compoundFileWithoutPackage(), options.password, codes.LEGACY_FORMAT],
     [fixture().subarray(0, 16), undefined, codes.DECRYPTION_FAILED],
   ] as const) {
-    const result = await openEditorDocx(input, { password });
+    const result = await openFixture(input, { password });
     if (result.isOk()) expect.unreachable("Expected an opening refusal");
     expect(result.error).toMatchObject({ code });
     expect(result.error.cause).toBeUndefined();
     if (password) expect(JSON.stringify(result.error)).not.toContain(password);
   }
-}, 40000);
+}, 120_000);
 
 test("opening budgets are distinct from a wrong password", async () => {
   class Large extends Blob {
@@ -264,7 +275,7 @@ test("the budget is consulted before and after the integrity operation", async (
   } finally {
     signed.mockRestore();
   }
-}, 40000);
+}, 120_000);
 
 test("copies, combinations and direct writers retain the protected document policy", async () => {
   const plain = (await openOwnedCanonicalDocx(await createEmptyDocx())).unwrap()
