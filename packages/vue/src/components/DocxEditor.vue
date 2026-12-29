@@ -1917,7 +1917,6 @@ watch(
   { flush: "sync" },
 );
 useDocumentLifecycle({
-  password: () => props.password,
   documentBuffer: () => props.documentBuffer ?? null,
   document: () => props.document ?? null,
   loadDocumentBuffer: loadBuffer,

@@ -1,0 +1,107 @@
+import { Result } from "better-result";
+import { expect, spyOn } from "bun:test";
+import { TextSelection } from "prosemirror-state";
+import type { EditorView } from "prosemirror-view";
+
+import { openOwnedCanonicalDocx } from "@stll/folio-core/docx/canonicalSessionInput";
+import {
+  DOCX_ENCRYPTION_ERROR_CODES as codes,
+  DocxEncryptionError,
+} from "@stll/folio-core/docx/encryption/errors";
+import * as loading from "@stll/folio-core/docx/openEditorDocx";
+import { protectDocument } from "@stll/folio-core/docx/protectedDocument";
+import { createDocx } from "@stll/folio-core/docx/rezip";
+import { createEmptyDocument } from "@stll/folio-core/utils/createDocument";
+
+type Adapter = {
+  render: (buffer: ArrayBuffer, password?: string) => Promise<void>;
+  flush: (work: () => Promise<void>) => Promise<void>;
+  view: () => EditorView;
+  errors: Error[];
+};
+
+// The real encrypted fixture is tested separately. Here each adapter gets
+// the same controllable opening results and the same edits between renders.
+export const checkPasswordRetries = async ({
+  render,
+  flush,
+  view,
+  errors,
+}: Adapter) => {
+  const plain = await createDocx(createEmptyDocument({ initialText: "Start" }));
+  const locked = await createDocx(
+    createEmptyDocument({ initialText: "Protected" }),
+  );
+  const open = spyOn(loading, "openEditorDocx").mockImplementation(
+    async (input, options) => {
+      if (input === locked && options?.password !== "correct")
+        return Result.err(
+          new DocxEncryptionError({
+            code: options?.password
+              ? codes.PASSWORD_INVALID
+              : codes.PASSWORD_REQUIRED,
+            message: "Password needed",
+          }),
+        );
+      const result = await openOwnedCanonicalDocx(input);
+      if (input === locked && result.isOk())
+        protectDocument(result.value.document);
+      return result;
+    },
+  );
+  const counts: number[] = [];
+  const show = async (buffer: ArrayBuffer, password?: string) => {
+    const before = open.mock.calls.length;
+    await render(buffer, password);
+    await flush(async () => {
+      for (const result of open.mock.results.slice(before)) await result.value;
+    });
+    counts.push(open.mock.calls.length - before);
+  };
+  try {
+    const malformed = new ArrayBuffer(4);
+    await show(malformed);
+    await show(malformed, "updated");
+    expect(errors).toHaveLength(1);
+    errors.length = 0;
+    await show(plain, "old");
+    await flush(() => {
+      const current = view();
+      current.dispatch(
+        current.state.tr.setSelection(
+          TextSelection.create(current.state.doc, 6),
+        ),
+      );
+      current.dom.dispatchEvent(
+        new InputEvent("beforeinput", {
+          bubbles: true,
+          cancelable: true,
+          inputType: "insertText",
+          data: " edited",
+        }),
+      );
+      return Promise.resolve();
+    });
+    expect(view().state.doc.textContent).toBe("Start edited");
+    await show(plain, "new");
+    const edited = view().state.doc.textContent;
+    await show(locked);
+    expect(errors.at(-1)).toMatchObject({ code: codes.PASSWORD_REQUIRED });
+    await show(locked, "wrong");
+    expect(errors.at(-1)).toMatchObject({ code: codes.PASSWORD_INVALID });
+    await show(locked, "correct");
+    expect(view().editable).toBe(false);
+    expect(view().state.doc.textContent).toBe("Protected");
+    await show(locked);
+    const errorCount = errors.length;
+    await show(plain, "next");
+    expect(view().editable).toBe(true);
+    expect({ counts, edited, errorCount }).toEqual({
+      counts: [1, 0, 1, 0, 1, 1, 1, 0, 1],
+      edited: "Start edited",
+      errorCount: 2,
+    });
+  } finally {
+    open.mockRestore();
+  }
+};

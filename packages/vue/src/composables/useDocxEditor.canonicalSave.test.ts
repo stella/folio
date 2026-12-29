@@ -62,6 +62,9 @@ import {
   canonicalSaveParagraphXml,
   canonicalSaveSequence,
 } from "../../../../test/canonicalSaveSequence";
+import { checkPasswordRetries } from "../../../../test/passwordRetries";
+
+const { useDocumentLifecycle } = await import("./useDocumentLifecycle");
 import { itemAt } from "../../../../test/itemAt";
 import { reviewDifferences } from "../../../../test/reviewDifferences";
 import { canonicalReviewBlocks } from "../../../../test/reviewProjection";
@@ -195,6 +198,61 @@ test.each([
     }
   },
 );
+test("password changes retry only the waiting source", async () => {
+  const container = document.createElement("div");
+  const hidden = document.createElement("div");
+  const pages = document.createElement("div");
+  document.body.append(container, hidden, pages);
+  const buffer = shallowRef<ArrayBuffer | null>(null);
+  const password = ref<string>();
+  const errors: Error[] = [];
+  const holder: { editor?: ReturnType<typeof useDocxEditor> } = {};
+  const app = createApp(
+    defineComponent({
+      setup() {
+        const editor = useDocxEditor({
+          hiddenContainer: shallowRef(hidden),
+          pagesContainer: shallowRef(pages),
+          password,
+          onError: (error) => errors.push(error),
+        });
+        holder.editor = editor;
+        useDocumentLifecycle({
+          documentBuffer: () => buffer.value,
+          document: () => null,
+          loadDocumentBuffer: editor.loadBuffer,
+          loadDocument: editor.loadDocument,
+          sidebarAutoOpenedRef: ref(false),
+        });
+        return () => h("div");
+      },
+    }),
+  );
+  app.mount(container);
+  try {
+    await nextTick();
+    await checkPasswordRetries({
+      errors,
+      view: () =>
+        holder.editor?.editorView.value ?? panic("Expected body editor"),
+      render: async (input, secret) => {
+        buffer.value = input;
+        password.value = secret;
+        await nextTick();
+      },
+      flush: async (work) => {
+        await work();
+        await nextTick();
+      },
+    });
+  } finally {
+    app.unmount();
+    container.remove();
+    hidden.remove();
+    pages.remove();
+  }
+});
+
 test("password input opens for reading until a plain document replaces it", async () => {
   const container = document.createElement("div");
   const hidden = document.createElement("div");

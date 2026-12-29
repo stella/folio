@@ -42,6 +42,7 @@ import {
   canonicalSaveParagraphXml,
   canonicalSaveSequence,
 } from "../../../../test/canonicalSaveSequence";
+import { checkPasswordRetries } from "../../../../test/passwordRetries";
 import { propertyTestTimeout } from "../../../../test/property-testing";
 import { reviewDifferences } from "../../../../test/reviewDifferences";
 import {
@@ -94,6 +95,50 @@ const createSaveObserver = () => {
     },
   };
 };
+
+test("password changes retry only the waiting source", async () => {
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  const editor = createRef<DocxEditorRef>();
+  const observer = createSaveObserver();
+  try {
+    await checkPasswordRetries({
+      errors: observer.errors,
+      view: () =>
+        editor.current?.getEditor()?.getView() ?? panic("Expected body editor"),
+      render: async (buffer, password) => {
+        await act(async () =>
+          root.render(
+            <IntlProvider
+              locale="en"
+              timeZone="UTC"
+              messages={getFolioMessages("en")}
+            >
+              <DocxEditor
+                ref={editor}
+                accessibleName="Document editor"
+                documentBuffer={buffer}
+                password={password}
+                onError={observer.onError}
+                showToolbar={false}
+              />
+            </IntlProvider>,
+          ),
+        );
+      },
+      flush: async (work) => {
+        await act(work);
+        await act(async () =>
+          editor.current?.ensureEditorView({ focus: false }),
+        );
+      },
+    });
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
 
 test("password input permits reading but no save, export or autosave", async () => {
   const container = document.createElement("div");

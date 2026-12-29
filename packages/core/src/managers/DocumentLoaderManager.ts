@@ -5,7 +5,7 @@ import {
 } from "../docx/canonicalSessionInput";
 import { inspectDocxCompatibility } from "../docx/compatibility";
 import type { DocxCompatibility } from "../docx/compatibility";
-import { DocxEncryptionError } from "../docx/encryption/errors";
+import { DocxEncryptionError, needsPassword } from "../docx/encryption/errors";
 /**
  * DocumentLoaderManager
  *
@@ -76,6 +76,11 @@ export type DocumentLoaderCallbacks = {
 
 export class DocumentLoaderManager {
   private loadGeneration = 0;
+  private waitingForPassword: DocxInput | undefined;
+
+  canRetryPassword(source: DocxInput): boolean {
+    return this.waitingForPassword === source;
+  }
   private source: DocumentSource | null = null;
   private callbacks: DocumentLoaderCallbacks;
   private heldNotes: ReadonlySet<string> = new Set();
@@ -111,6 +116,7 @@ export class DocumentLoaderManager {
   loadParsedDocument(doc: Document): void {
     // Throws on a malformed model, before it could supersede a running load.
     const isReady = holdsUniqueSeedIds(doc);
+    this.waitingForPassword = undefined;
     const generation = ++this.loadGeneration;
     if (isReady) {
       this.commitParsedDocument(doc, { generation, source: doc });
@@ -182,6 +188,7 @@ export class DocumentLoaderManager {
     options: { password?: string | undefined } = {},
   ): Promise<void> {
     const { history, onError, setDocumentLoadState } = this.callbacks;
+    this.waitingForPassword = undefined;
     const generation = ++this.loadGeneration;
     const hasLoadedDocument = history.state !== null;
     if (!hasLoadedDocument) {
@@ -216,6 +223,7 @@ export class DocumentLoaderManager {
       if (this.loadGeneration !== generation) {
         return;
       }
+      if (needsPassword(error)) this.waitingForPassword = buffer;
       const message =
         error instanceof Error ? error.message : "Failed to parse document";
       // An unsuccessful password retry leaves the mounted session intact.

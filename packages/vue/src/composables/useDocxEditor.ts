@@ -112,7 +112,10 @@ import {
   prepareCanonicalDocumentInput,
 } from "@stll/folio-core/docx/canonicalSessionInput";
 import { cloneDocumentWithParagraphPropertySources } from "@stll/folio-core/docx/document-clone";
-import { DocxEncryptionError } from "@stll/folio-core/docx/encryption/errors";
+import {
+  DocxEncryptionError,
+  needsPassword,
+} from "@stll/folio-core/docx/encryption/errors";
 import { openEditorDocx } from "@stll/folio-core/docx/openEditorDocx";
 import { isProtectedDocument } from "@stll/folio-core/docx/protectedDocument";
 import type { FolioSelectiveSaveFlags } from "@stll/folio-core/docx/selectiveSaveFlags";
@@ -1472,10 +1475,20 @@ export function useDocxEditor(
 
   // A load started later supersedes one still preparing its document.
   let loadGeneration = 0;
+  let waitingForPassword: DocxInput | undefined;
+  // A simultaneous source change starts its own load before this retry.
+  watch(
+    () => toValue(password),
+    () => {
+      if (waitingForPassword) void loadBuffer(waitingForPassword);
+    },
+    { flush: "post" },
+  );
   type DocumentLoad = { generation: number; source: DocxInput | Document };
 
   async function loadBuffer(buffer: DocxInput): Promise<void> {
     if (destroyed) return;
+    waitingForPassword = undefined;
     const generation = (loadGeneration += 1);
     parseError.value = null;
     isReady.value = false;
@@ -1485,7 +1498,10 @@ export function useDocxEditor(
         password: toValue(password),
       });
       if (generation !== loadGeneration) return;
-      if (opened.isErr()) throw opened.error;
+      if (opened.isErr()) {
+        if (needsPassword(opened.error)) waitingForPassword = buffer;
+        throw opened.error;
+      }
       commitLoadedDocument(opened.value.document, {
         generation,
         source: buffer,
@@ -1513,6 +1529,7 @@ export function useDocxEditor(
     const raw = rawDocument(doc);
     // Throws on a malformed model, before it could supersede a running load.
     const hasIds = holdsUniqueParagraphIds(raw);
+    waitingForPassword = undefined;
     const generation = (loadGeneration += 1);
     parseError.value = null;
     if (hasIds) {

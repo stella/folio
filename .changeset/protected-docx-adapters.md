@@ -4,4 +4,4 @@
 "@stll/folio-vue": patch
 ---
 
-Open password-protected Agile DOCX files read-only in React and Vue, with typed errors for password retries.
+Open password-protected Agile DOCX files read-only in React and Vue, and retry on password changes only after a password prompt, preserving unsaved React edits.

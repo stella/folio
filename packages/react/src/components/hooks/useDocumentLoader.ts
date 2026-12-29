@@ -157,12 +157,8 @@ export const useDocumentLoader = ({
     setDocumentLoadState,
   ]);
 
-  type CommittedSourceOptions = {
-    source: ReturnType<typeof getDocumentLoadSource>;
-    loadPassword: typeof password;
-  };
   const loadCommittedSource = useEffectEvent(
-    ({ source, loadPassword }: CommittedSourceOptions) => {
+    (source: ReturnType<typeof getDocumentLoadSource>) => {
       manager.setCallbacks({
         history,
         onError,
@@ -181,7 +177,7 @@ export const useDocumentLoader = ({
         return;
       }
 
-      void api.loadBuffer(source.buffer, { password: loadPassword });
+      void api.loadBuffer(source.buffer, { password });
     },
   );
   // An editor hidden and shown again runs this effect again for the document
@@ -189,7 +185,7 @@ export const useDocumentLoader = ({
   const isReopened = useEffectEvent(() => isReopenedWhenShown);
   const committedSourceRef = useRef<Pick<
     UseDocumentLoaderParams,
-    "documentBuffer" | "initialDocument" | "password"
+    "documentBuffer" | "initialDocument"
   > | null>(null);
   useEffect(() => {
     const committed = committedSourceRef.current;
@@ -197,16 +193,19 @@ export const useDocumentLoader = ({
       committed !== null &&
       !isReopened() &&
       committed.documentBuffer === documentBuffer &&
-      committed.initialDocument === initialDocument &&
-      committed.password === password
+      committed.initialDocument === initialDocument
     )
       return;
-    committedSourceRef.current = { documentBuffer, initialDocument, password };
-    loadCommittedSource({
-      source: getDocumentLoadSource({ documentBuffer, initialDocument }),
-      loadPassword: password,
-    });
-  }, [documentBuffer, initialDocument, password]);
+    committedSourceRef.current = { documentBuffer, initialDocument };
+    loadCommittedSource(
+      getDocumentLoadSource({ documentBuffer, initialDocument }),
+    );
+  }, [documentBuffer, initialDocument]);
+
+  useEffect(() => {
+    if (documentBuffer && manager.canRetryPassword(documentBuffer))
+      void manager.loadBuffer(documentBuffer, { password });
+  }, [documentBuffer, manager, password]);
 
   // A saved baseline belongs to this load; internal edits must not replace it.
   useEffect(() => {

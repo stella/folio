@@ -11,7 +11,6 @@ import type { Document } from "@stll/folio-core/types/document";
 import type { DocxInput } from "@stll/folio-core/utils/docxInput";
 
 export type UseDocumentLifecycleOptions = {
-  password?: () => string | undefined;
   documentBuffer: () => DocxInput | null;
   document: () => Document | null;
   loadDocumentBuffer: (buffer: DocxInput) => Promise<void>;
@@ -30,7 +29,7 @@ export function useDocumentLifecycle(opts: UseDocumentLifecycleOptions) {
     opts.loadDocument(doc);
   }
 
-  watch([opts.documentBuffer, () => opts.password?.()], ([buf]) => {
+  watch(opts.documentBuffer, (buf) => {
     if (buf) void loadBufferReset(buf);
   });
 
