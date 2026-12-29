@@ -1,0 +1,27 @@
+name: Canvas size probe
+on:
+  push:
+    branches: [scratch/canvas-size-probe]
+permissions:
+  contents: read
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: npm install --global "$(node -p "require('./package.json').packageManager")"
+      - run: bun install --frozen-lockfile
+      - run: bunx playwright install --with-deps chromium
+      - run: bun build probe/probe-entry.ts --outdir probe/out --format iife
+      - run: node probe/probe.mjs
+      - run: bun run test:measure-parity
