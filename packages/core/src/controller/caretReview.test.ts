@@ -211,3 +211,18 @@ test("a partial word leaves the empty merge continuations pending", async () => 
   expect(originalIds(state, pos)).toEqual([10, 11, 12]);
   expect(ids(pos, pos + 1)).toEqual([]);
 });
+
+for (const [name, attribute, first] of [
+  ["absent", "", [10]],
+  ["empty", ' w:vMerge=""', [10]],
+  ["original only", ' w:vMergeOrig="cont"', []],
+] as const)
+  test("merge continuation with " + name + " value", async () => {
+    const xml = mergeTable().replace(' w:vMerge="cont"', attribute);
+    const { at, ids } = await open(xml);
+    const blue = at("Blue");
+    expect(ids(blue)).toEqual([25]);
+    expect(ids(blue, blue + 1)).toEqual([25]);
+    expect(ids(at("Amber") - 1, at("Amber") + 4)).toEqual([...first]);
+    expect(ids(at("Amber") - 1, at("Coral") + 4)).toEqual([10, 11, 12, 25]);
+  });

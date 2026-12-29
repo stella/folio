@@ -188,7 +188,8 @@ async function check(
       await actUntil(() => reported.length > priorReports);
       expect(reported.length).toBeGreaterThan(priorReports);
       expect(itemAt(reported, -1).package.document.content).toEqual(
-        api.getCanonicalDocument()?.package.document.content,
+        api.getCanonicalDocument()?.package.document.content ??
+          panic("Expected canonical content"),
       );
       if (decision === "Accept") {
         const current = view.state.doc;

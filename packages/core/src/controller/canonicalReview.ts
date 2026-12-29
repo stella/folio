@@ -13,6 +13,7 @@ import {
   hasLockedControls,
 } from "../canonical/canonicalLockGuard";
 import { canonicalRevisionLocks } from "../canonical/canonicalRevisionLocks";
+import { isTableCellMergeRevisionContinuation } from "../docx/tableParser";
 import { expectTableCellAttrs } from "../prosemirror/attrs";
 import { findChangeAtPosition } from "../prosemirror/projectionReview";
 import { findAIEditRevisionRange } from "../prosemirror/revisionRangeQueries";
@@ -72,8 +73,8 @@ const revisionIdsAtRange = (
     const { revisionId, author, date } = marker.info;
     const key = JSON.stringify([start, rect.left, rect.right, author, date]);
     const continuation =
-      marker.verticalMerge === "continue" ||
-      marker.verticalMergeOriginal === "continue";
+      isTableCellMergeRevisionContinuation(marker.verticalMerge) ||
+      isTableCellMergeRevisionContinuation(marker.verticalMergeOriginal);
     const above = continuation ? ends.get(key + rect.top) : undefined;
     const group: Group = above ?? { members: [], covered: true };
     group.members.push(revisionId);
