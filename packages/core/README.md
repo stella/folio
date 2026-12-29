@@ -84,12 +84,14 @@ clock and engine version (`docxBlockPagesVersion`).
 
 ## Password-protected documents
 
-The interactive editor opens Agile-encrypted DOCX files for reading, copying,
-searching and printing. Editing and DOCX export are unavailable. Hosts can
-check `isProtectedDocument(document)` from `@stll/docx-core/model`.
-This editor policy leaves the displayed text readable, so a host can rebuild
-a file from it. The policy does not cover hosts that import individual source
-files directly.
+The core API `openEditorDocx(bytes, { password })` from
+`@stll/folio-core/docx/openEditorDocx` opens Agile-encrypted DOCX files in a
+read-only session. Editing and DOCX export are unavailable. The React and Vue
+editors still refuse these files.
+
+Hosts can check `isProtectedDocument(document)` from `@stll/docx-core/model`.
+The session exposes readable text, so a host can rebuild a file from it.
+The policy does not cover hosts that import individual source files directly.
 
 ## Review display configuration
 
