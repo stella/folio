@@ -545,7 +545,7 @@ export const openCanonicalYjsRoom = ({
     if (closed || failure) return;
     const seeded = room.get(SNAPSHOT_KEY);
     if (seeded !== undefined && seeded !== snapshot)
-      fail(
+      return fail(
         yjsRoomError(
           "snapshotMismatch",
           "The room was seeded from another document.",
@@ -555,7 +555,7 @@ export const openCanonicalYjsRoom = ({
     // A provider can deliver the fragment before the canonical update.
     if (legacy && complete) return fail(legacy);
     if (!legacy) provisional = undefined;
-    if (!legacy && !failure && !notified && hasOlderText(doc)) {
+    if (!legacy && !notified && hasOlderText(doc)) {
       notified = true;
       reportRoomError(() => onNotice?.({ type: "olderTextPresent" }));
     }

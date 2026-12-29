@@ -110,8 +110,8 @@ test("a mixed room reports both texts once per opening and preserves the fragmen
       expect(
         Y.encodeStateAsUpdate(Y.createDocFromSnapshot(doc, state)),
       ).toEqual(original);
-      expect(doc.getXmlFragment(fragment).toString()).toBe(
-        earlier.getXmlFragment(fragment).toString(),
+      expect(doc.getXmlFragment(fragment).toJSON()).toBe(
+        earlier.getXmlFragment(fragment).toJSON(),
       );
     }
     expect(notices).toEqual(
