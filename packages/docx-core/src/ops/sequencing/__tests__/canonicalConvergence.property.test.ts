@@ -2725,6 +2725,10 @@ describe("canonical sequencing", () => {
 
     // In the opposite order erase the next letter too, keeping the same
     // left edge. Joining the two plain runs cannot repair that difference.
+    const widenErase = (op: DocumentOp): DocumentOp =>
+      op.type === DOCUMENT_OP_TYPES.DELETE_RANGE
+        ? { ...op, to: { ...op.to, offset: op.to.offset + 1 } }
+        : op;
     const broken = convergenceOver({
       ...HONEST,
       kernel: {
@@ -2732,14 +2736,7 @@ describe("canonical sequencing", () => {
         transformBatch: (batch, over, options) =>
           SEQUENCING_KERNEL.transformBatch(batch, over, options).map((moved) =>
             options?.order === "before"
-              ? {
-                  ...moved,
-                  ops: moved.ops.map((op) =>
-                    op.type === DOCUMENT_OP_TYPES.DELETE_RANGE
-                      ? { ...op, to: { ...op.to, offset: op.to.offset + 1 } }
-                      : op,
-                  ),
-                }
+              ? Object.assign({}, moved, { ops: moved.ops.map(widenErase) })
               : moved,
           ),
       },
