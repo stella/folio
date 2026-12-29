@@ -219,6 +219,7 @@ export const useDocumentLoader = ({
 
   // A simultaneous source change starts its own load before this retry.
   useEffect(() => {
+    if (password === undefined) return;
     const { update, waiting } = manager.passwords;
     if (update) update(password);
     else if (waiting) void manager.loadBuffer(waiting, { password });

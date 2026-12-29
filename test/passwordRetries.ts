@@ -60,13 +60,21 @@ export const checkPasswordRetries = async ({
     });
     counts.push(open.mock.calls.length - before);
   };
-  const changeDuringLoad = async (buffer: ArrayBuffer, initial?: string) => {
+  const changeDuringLoad = async ({
+    buffer,
+    initial,
+    replacement,
+  }: {
+    buffer: ArrayBuffer;
+    initial?: string;
+    replacement?: string;
+  }) => {
     const gate = Promise.withResolvers<void>();
     pending = gate.promise;
     const before = open.mock.calls.length;
     await render(buffer, initial);
     expect(open.mock.calls.length - before).toBe(1);
-    await render(buffer, "correct");
+    await render(buffer, replacement);
     expect(open.mock.calls.length - before).toBe(1);
     await flush(async () => {
       pending = undefined;
@@ -123,15 +131,34 @@ export const checkPasswordRetries = async ({
       errorCount: 2,
     });
     errors.length = 0;
-    const required = await changeDuringLoad(locked);
-    const ordinary = await changeDuringLoad(plain, "old");
-    const invalid = await changeDuringLoad(locked, "wrong");
+    const required = await changeDuringLoad({
+      buffer: locked,
+      replacement: "correct",
+    });
+    const ordinary = await changeDuringLoad({
+      buffer: plain,
+      initial: "old",
+      replacement: "correct",
+    });
+    const invalid = await changeDuringLoad({
+      buffer: locked,
+      initial: "wrong",
+      replacement: "correct",
+    });
     expect({ required, ordinary, invalid, errors }).toEqual({
       required: { loads: 2, text: "Protected" },
       ordinary: { loads: 1, text: "Start" },
       invalid: { loads: 2, text: "Protected" },
       errors: [],
     });
+    await show(plain);
+    const cleared = await changeDuringLoad({
+      buffer: locked,
+      initial: "wrong",
+    });
+    expect(cleared).toEqual({ loads: 1, text: "Start" });
+    expect(errors).toHaveLength(1);
+    expect(errors.at(0)).toMatchObject({ code: codes.PASSWORD_INVALID });
   } finally {
     open.mockRestore();
   }

@@ -1596,10 +1596,10 @@ test("a late password success from the callback cannot replace the next file", a
   }
 }, 15000);
 
-test("password review: prop change aborts an outstanding host prompt", async () => {
+test("password review: clearing preserves a host prompt and a new password aborts it", async () => {
   const fixture = await delayedPasswordFixture();
   const scope = effectScope();
-  const password = ref<string>();
+  const password = ref<string | undefined>("wrong");
   const signals: AbortSignal[] = [];
   const answer = Promise.withResolvers<string>();
   const prompted = Promise.withResolvers<void>();
@@ -1622,6 +1622,10 @@ test("password review: prop change aborts an outstanding host prompt", async () 
       ) ?? panic("Expected editor");
     const load = editor.loadBuffer(fixture.locked);
     await prompted.promise;
+    password.value = undefined;
+    await nextTick();
+    expect(signals.at(0)?.aborted).toBe(false);
+    expect(fixture.open).toHaveBeenCalledTimes(1);
     password.value = fixture.secret;
     await nextTick();
     expect(signals.at(0)?.aborted).toBe(true);

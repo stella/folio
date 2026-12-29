@@ -2038,6 +2038,8 @@ test.each([
   "locked switch",
   "prop",
   "imperative",
+  "clear dialog",
+  "clear host",
 ] as const)(
   "password review: %s",
   async (action) => {
@@ -2047,7 +2049,7 @@ test.each([
     const root = createRoot(container);
     const editor = createRef<DocxEditorRef>();
     const observer = createSaveObserver();
-    const answer = Promise.withResolvers<string>();
+    const answer = Promise.withResolvers<string | null>();
     const signals: AbortSignal[] = [];
     const ask = ({ signal }: { signal: AbortSignal }) => {
       signals.push(signal);
@@ -2070,6 +2072,7 @@ test.each([
               requestPassword={
                 action === "host" ||
                 action === "prop" ||
+                action === "clear host" ||
                 action === "imperative"
                   ? ask
                   : undefined
@@ -2087,6 +2090,22 @@ test.each([
       return input;
     };
     try {
+      if (action === "clear dialog" || action === "clear host") {
+        await render(fixture.locked, "wrong");
+        if (action === "clear dialog") field().value = "partially typed";
+        await render(fixture.locked);
+        if (action === "clear host") {
+          expect(signals.at(0)?.aborted).toBe(false);
+          expect(signals).toHaveLength(1);
+        } else {
+          expect(field().value).toBe("partially typed");
+          expect(container.querySelector("dialog")?.textContent).toContain(
+            "Incorrect password",
+          );
+        }
+        expect(fixture.open).toHaveBeenCalledTimes(1);
+        return;
+      }
       if (action === "host") {
         await render(fixture.unsupported);
         expect(observer.errors.at(0)).toMatchObject({
@@ -2146,7 +2165,7 @@ test.each([
         ),
       ).toEqual(["Close"]);
     } finally {
-      answer.resolve("wrong");
+      answer.resolve(null);
       fixture.dispose();
       await act(async () => root.unmount());
       container.remove();

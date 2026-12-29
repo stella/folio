@@ -71,8 +71,9 @@ the usual error view appears if no document is open.
 `requestPassword({ reason, signal })` receives `"required"`, `"incorrect"` or
 `"timeout"`. Return the password or `null` to cancel, directly or in a promise.
 Use the abort signal to dismiss your prompt when the source changes or the
-editor unmounts. Changing the `password` prop while the prompt is open
-aborts the prompt and retries with the new value. Late answers are ignored.
+editor unmounts. Supplying a new password while the prompt is open aborts
+the prompt and retries with the new value. Clearing the `password` prop to
+`undefined` leaves the prompt or current attempt intact. Late answers are ignored.
 
 The editor allows **copy, search and print**. It disables editing, autosave
 and collaboration even in editing mode. Both `save()` and `getDocx()` return
@@ -83,7 +84,7 @@ The editor lock leaves displayed text unencrypted, so a host can rebuild a file 
 A plain DOCX keeps its usual editing and saving behavior.
 
 You can also supply the initial `password` prop. Clear it after opening.
-Changing it alone retries a missing or incorrect password and leaves an
+Supplying a new value retries a missing or incorrect password and leaves an
 already open document and its edits intact. In `onError`, use
 `isDocxEncryptionError(error)` from `@stll/folio-core/docx` to distinguish
 `DOCX_PASSWORD_REQUIRED`, `DOCX_PASSWORD_INVALID` and retryable

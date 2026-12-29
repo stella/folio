@@ -1480,8 +1480,9 @@ export function useDocxEditor(
   // A simultaneous source change starts its own load before this retry.
   watch(
     () => toValue(password),
-    () => {
-      if (prompt.update) prompt.update(toValue(password));
+    (value) => {
+      if (value === undefined) return;
+      if (prompt.update) prompt.update(value);
       else if (prompt.waiting) void loadBuffer(prompt.waiting);
     },
     { flush: "post" },

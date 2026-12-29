@@ -1,5 +1,5 @@
 {
   "reason": "Both editors track cancellation from the start of each load, copy protected input and start the time budget before yielding, and include opening messages in the shared English fallback catalog.",
-  "react": { "minified": 4305, "gzip": 1878 },
-  "vue": { "minified": 4018, "gzip": 1857 }
+  "react": { "minified": 4326, "gzip": 1852 },
+  "vue": { "minified": 4027, "gzip": 1855 }
 }
