@@ -54,6 +54,7 @@
 import { expect, type Page, test, type TestInfo } from "@playwright/test";
 
 import {
+  CANVAS_PROBE_TEXT,
   canvasFontSize,
   learnCanvasSizes,
 } from "../../packages/core/src/layout-engine/measure/canvasFontSize";
@@ -759,23 +760,41 @@ const attachReport = async (
 
 const BUNDLED_FAMILIES = SUBSTITUTED_FAMILIES.map((entry) => entry.bundled);
 
-/** The sizes as folio asks Chromium's canvas for them, which cuts sizes. */
-const CANVAS_SIZES = (() => {
-  const cutting = {
-    font: "",
+/** A canvas that states the widths in `widths` and keeps which fonts it lacks. */
+const canvasOf = (widths: ReadonlyMap<string, number>, missing: string[]) => ({
+  font: "",
+  measureText(): TextMetrics {
+    const width = widths.get(this.font);
+    if (width === undefined) missing.push(this.font);
     // SAFETY: only the width is read.
-    measureText: () =>
-      ({
-        width: Math.trunc(Number.parseFloat(cutting.font) * 100),
-      }) as TextMetrics,
-  };
-  learnCanvasSizes(cutting);
+    return { width: width ?? 0 } as TextMetrics;
+  },
+});
+
+/** The sizes as folio asks this page's canvas for them. */
+const canvasSizesOf = async (page: Page) => {
+  const fonts: string[] = [];
+  learnCanvasSizes(canvasOf(new Map(), fonts));
+  const widths = await page.evaluate(
+    ({ asked, text }) => {
+      const canvas = document.createElement("canvas").getContext("2d");
+      if (canvas === null) throw new Error("no 2d canvas");
+      return asked.map((font): [string, number] => {
+        canvas.font = font;
+        return [font, canvas.measureText(text).width];
+      });
+    },
+    { asked: fonts, text: CANVAS_PROBE_TEXT },
+  );
+  const missing: string[] = [];
+  learnCanvasSizes(canvasOf(new Map(widths), missing));
+  expect(missing).toEqual([]);
   return SIZES_PT.map((pt) => {
     const exactPx = pt * PT_TO_PX;
     const { sizePx, scale } = canvasFontSize(exactPx);
     return { exactPx, canvasPx: sizePx, scale };
   });
-})();
+};
 
 test.describe("measure-backend parity", () => {
   test("canvas advances and hmtx advances agree within the platform's budget", async ({
@@ -786,7 +805,7 @@ test.describe("measure-backend parity", () => {
     const samples = await collectAdvanceSamples(page, {
       families: BUNDLED_FAMILIES,
       weights: [...WEIGHTS],
-      sizes: CANVAS_SIZES,
+      sizes: await canvasSizesOf(page),
       corpus: [...CORPUS],
     });
 
@@ -820,7 +839,7 @@ test.describe("measure-backend parity", () => {
     const samples = await collectAdvanceSamples(page, {
       families: BUNDLED_FAMILIES,
       weights: [...WEIGHTS],
-      sizes: CANVAS_SIZES,
+      sizes: await canvasSizesOf(page),
       corpus: CORPUS.filter((text) => !LIGATED_PAIR.test(text)),
     });
     const advanceMode = detectAdvanceMode(samples);
@@ -857,7 +876,7 @@ test.describe("measure-backend parity", () => {
     const samples = await collectAdvanceSamples(page, {
       families: BUNDLED_FAMILIES,
       weights: [...WEIGHTS],
-      sizes: CANVAS_SIZES,
+      sizes: await canvasSizesOf(page),
       corpus: [UNSHAPED_STRING],
     });
 
@@ -920,7 +939,7 @@ test.describe("measure-backend parity", () => {
     const samples = await collectAdvanceSamples(page, {
       families: BUNDLED_FAMILIES,
       weights: [...WEIGHTS],
-      sizes: CANVAS_SIZES,
+      sizes: await canvasSizesOf(page),
       corpus: [...LIGATURE_STRINGS],
     });
 

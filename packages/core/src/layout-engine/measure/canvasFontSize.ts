@@ -18,17 +18,27 @@ export const CANVAS_PROBE_TEXT = "Hamburgefonstiv 0123456789";
 /** Above any minimum font size a person sets in the browser. */
 const PROBE_PX = 100;
 
+/** Sizes at which a font has no width in whole pixels but by rounding. */
+const UNEVEN_PX = [33.37, 47.73, 71.19] as const;
+
 type ProbedCanvas = Pick<CanvasRenderingContext2D, "font" | "measureText">;
 
-/** Whether the canvas measures 100.009px as 100px, and 200px as more than that. */
+/**
+ * Whether the canvas measures 100.009px as 100px, and 200px as more than that.
+ * One that rounds each letter to whole pixels does so for the page too: there
+ * the width it states is the painted one, and nothing is to be scaled.
+ */
 const cutsSizes = (canvas: ProbedCanvas): boolean => {
   const widthAt = (px: number): number => {
     canvas.font = `${px}px serif`;
     return canvas.measureText(CANVAS_PROBE_TEXT).width;
   };
   const whole = widthAt(PROBE_PX);
+  const above = widthAt(PROBE_PX + 0.009);
+  const twice = widthAt(PROBE_PX * 2);
+  const uneven = UNEVEN_PX.map(widthAt);
   return (
-    widthAt(PROBE_PX + 0.009) === whole && widthAt(PROBE_PX * 2) > whole * 1.5
+    above === whole && twice > whole * 1.5 && !uneven.every(Number.isInteger)
   );
 };
 
@@ -62,8 +72,9 @@ const LARGEST_PX = 10_000;
  * The size to measure text of `exactPx` at. Chromium cuts a font size to
  * hundredths of a pixel in single precision, so 11pt (14.6667px) measures as
  * 14.66px and a line that just fits holds a word too many. Two neighbouring
- * hundredths can also share one font, whichever was asked for first. In such a browser the size returned is the nearest one below that it
- * keeps as it is; the scale brings its widths back to the exact size.
+ * hundredths can also share one font, whichever was asked for first. In such a
+ * browser the size returned is the nearest one below that it keeps as it is; the
+ * scale brings its widths back to the exact size.
  */
 export const canvasFontSize = (exactPx: number): CanvasFontSize => {
   if (!(isCutting ?? learnCanvasSizes()) || !(exactPx <= LARGEST_PX))

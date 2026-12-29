@@ -88,6 +88,15 @@ test("a canvas that keeps sizes is asked for the exact one", () => {
   }
 });
 
+test("a canvas that rounds each letter to whole pixels is asked for the exact size", () => {
+  const widthAt = chromiumWidths();
+  learnCanvasSizes(
+    canvasOf((text, px) => text.length * Math.round(widthAt("x", px))),
+  );
+  for (const sizePx of [32 / 3, 44 / 3, 46 / 3])
+    expect(canvasFontSize(sizePx)).toEqual({ sizePx, scale: 1 });
+});
+
 test("a size no document states is passed on", () => {
   learnCanvasSizes(canvasOf(chromiumWidths()));
   for (const sizePx of [0, 1e6, Number.POSITIVE_INFINITY, Number.NaN])
