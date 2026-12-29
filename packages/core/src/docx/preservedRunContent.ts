@@ -26,6 +26,8 @@ import {
   getChildElements,
   getLocalName,
   getTextContent,
+  OOXML_NAMESPACE_SCOPE,
+  parseXml,
   type XmlElement,
 } from "./xmlParser";
 
@@ -44,7 +46,16 @@ const VISIBLE_TEXT_CHILDREN: ReadonlyMap<string, readonly string[]> = new Map([
 /** Cap on the text one preserved child contributes, mirroring `w:t` handling. */
 const MAX_PRESERVED_TEXT_LENGTH = 100_000;
 
-const collectTextContent = (element: XmlElement, into: string[]): void => {
+/** The parts of an element whose text is read. */
+type TextSources = (element: XmlElement) => XmlElement[];
+
+const everyPart: TextSources = (element) => [element];
+
+const collectTextContent = (
+  element: XmlElement,
+  into: string[],
+  sourcesOf: TextSources = everyPart,
+): void => {
   for (const child of getChildElements(element)) {
     if (
       getLocalName(child.name) === "t" ||
@@ -53,9 +64,16 @@ const collectTextContent = (element: XmlElement, into: string[]): void => {
       into.push(getTextContent(child));
       continue;
     }
-    collectTextContent(child, into);
+    for (const source of sourcesOf(child))
+      collectTextContent(source, into, sourcesOf);
   }
 };
+
+/** The parts of an element whose text is on the line, not above or beside it. */
+export const onTheLine: TextSources = (element) =>
+  VISIBLE_TEXT_CHILDREN.get(getLocalName(element.name))?.flatMap((name) =>
+    findChildrenByLocalName(element, name),
+  ) ?? [element];
 
 /**
  * The visible text a preserved run child contributes, or `""` when it shows
@@ -133,11 +151,19 @@ export const preservedInlineCapture = (xml: string): PreservedInline => ({
   text: "",
 });
 
-/** Capture one unmodelled inline child of a paragraph or an inline wrapper. */
-export const preserveInlineChild = (element: XmlElement): PreservedInline => {
+/**
+ * Capture one unmodelled inline child of a paragraph or an inline wrapper.
+ *
+ * A capture outside a field takes a position only where it has text, so its
+ * text is read from every part: open rooms count positions by that reading.
+ */
+export const preserveInlineChild = (
+  element: XmlElement,
+  sourcesOf: TextSources = everyPart,
+): PreservedInline => {
   const parts: string[] = [];
   if (VISIBLE_TEXT_INLINE_CHILDREN.has(getLocalName(element.name))) {
-    collectTextContent(element, parts);
+    collectTextContent(element, parts, sourcesOf);
   }
   return {
     type: "preservedInline",
@@ -148,6 +174,17 @@ export const preserveInlineChild = (element: XmlElement): PreservedInline => {
       end: MAX_PRESERVED_TEXT_LENGTH,
     }),
   };
+};
+
+/** The text `xml`, inline markup of one item, puts on the line. */
+export const inlineMarkupText = (xml: string): string => {
+  const parts: string[] = [];
+  collectTextContent(parseXml(xml, OOXML_NAMESPACE_SCOPE), parts, onTheLine);
+  return sliceText({
+    text: parts.join(""),
+    units: "codeUnits",
+    end: MAX_PRESERVED_TEXT_LENGTH,
+  });
 };
 
 /**

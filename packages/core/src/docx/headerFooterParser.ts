@@ -160,6 +160,7 @@ export function parseHeader(
       inHeaderFooter: true,
       rootXmlns: collectXmlnsDeclarations(rootElement),
       previews,
+      context,
     },
   );
   if (watermarkResult) {
@@ -244,6 +245,7 @@ export function parseFooter(
       inHeaderFooter: true,
       rootXmlns: collectXmlnsDeclarations(rootElement),
       previews,
+      context,
     },
   );
 

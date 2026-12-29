@@ -8,7 +8,9 @@ import type { DeepReadonly } from "../types/documentModel";
 import { blockCustomXmlShell } from "./blockCustomXmlShell";
 import { parseBookmarkEnd, parseBookmarkStart } from "./bookmarkParser";
 import type { NumberingMap } from "./numberingParser";
+import type { ParseContext } from "./parseContext";
 import type { PreviewLedger } from "./previewBudget";
+import { dropUnusableReviewProvenance } from "./reviewProvenanceDiagnostics";
 import { captureSdtSiblingMarkers, parseSdtProperties } from "./sdtProperties";
 import type { StyleMap } from "./styleParser";
 import type { ParagraphParserFn, TableParserFn } from "./textBoxParser";
@@ -34,6 +36,7 @@ export function parseTextBoxContent(
   rels: RelationshipMap | null,
   media: Map<string, MediaFile> | null,
   previews: PreviewLedger,
+  context: ParseContext | undefined,
 ): TableCellBlock[] {
   if (!txbxContent) {
     return [];
@@ -99,5 +102,7 @@ export function parseTextBoxContent(
     return blocks;
   };
 
-  return readBlocks(txbxContent);
+  const content = readBlocks(txbxContent);
+  dropUnusableReviewProvenance(content, context);
+  return content;
 }

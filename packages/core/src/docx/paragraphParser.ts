@@ -83,13 +83,14 @@ import {
   isInlineSdtContent,
   isSimpleFieldContent,
   isTrackedChangeWrapperChild,
+  linkedPieces,
+  misplacedContentCount,
 } from "./inlineWrapperContent";
 import {
   INLINE_WRAPPER_ELEMENTS,
   inlineWrapperOf,
 } from "./inlineWrapperParser";
 import type { InlineWrapperElement } from "./inlineWrapperParser";
-import { preserveLinkedSdt } from "./linkedSdtPreservation";
 import {
   parseCopyOriginMarker,
   parseKeptCutMarker,
@@ -121,6 +122,7 @@ import {
 } from "./paraIdAttribute";
 import { paraIdInRange } from "./paraIdRangeNormalization";
 import {
+  onTheLine,
   preservedInlineCapture,
   preserveInlineChild,
   preserveRunChild,
@@ -144,7 +146,12 @@ import { omitsPreviousRunProperties } from "./runPropertyPresence";
 import { captureSdtSiblingMarkers, parseSdtProperties } from "./sdtProperties";
 import { parseSectionProperties } from "./sectionParser";
 import { respelledElement } from "./serializer/capturedTextSpelling";
-import { splitPieces, tagSplitPiece } from "./splitRevisionPieces";
+import {
+  holdsSplitPiece,
+  splitPieces,
+  tagSplitPiece,
+  withoutSplitPieces,
+} from "./splitRevisionPieces";
 import { hasAttributeAnySpelling } from "./strictNames";
 import type { StyleMap } from "./styleParser";
 import { scanRunForTextBoxDrawings } from "./textBoxParser";
@@ -939,6 +946,25 @@ const HYPERLINK_REVISION_HOISTING_HANDLERS = {
   moveTo: hoistRevision("moveTo"),
 } as const satisfies ChildHandlers<"w:hyperlink", HyperlinkRevisionWalk>;
 
+/** Whether a link holds a tracked change inside a control, in its paragraph. */
+const holdsRevisionInControl = (
+  element: XmlElement,
+  isInControl = false,
+): boolean =>
+  getChildElements(element).some((child) => {
+    const name = wordprocessingNameOf(child);
+    if (name === "p") return false;
+    return (
+      (isInControl && HYPERLINK_REVISION_WRAPPERS.has(name)) ||
+      holdsRevisionInControl(child, isInControl || name === "sdt")
+    );
+  });
+
+const wordprocessingNameOf = (element: XmlElement): string =>
+  WORDPROCESSINGML_NAMESPACE_URIS.has(element.namespaceUri ?? "")
+    ? getLocalName(element.name)
+    : "";
+
 const LINKED_WRAPPER_ELEMENTS: ReadonlySet<string> = new Set(
   INLINE_WRAPPER_ELEMENTS,
 );
@@ -1053,6 +1079,26 @@ function parseHyperlinkParagraphContents(
     previews.release(inner);
   }
   const children = getChildElements(node);
+  if (holdsRevisionInControl(node)) {
+    // A link keeps a control as markup: the change would be out of the review.
+    // The control is read as the paragraph reads it and holds the link's
+    // pieces instead. A change in a wrapper alone stays markup of no width:
+    // open rooms count positions by that reading.
+    return linkedPieces(
+      parseHyperlinkShell(node, rels),
+      parseParagraphContents(
+        node,
+        styles,
+        theme,
+        null,
+        rels,
+        media,
+        previews,
+        "default",
+        rootXmlns,
+      ),
+    );
+  }
   if (
     !children.some((child) =>
       HYPERLINK_REVISION_WRAPPERS.has(getLocalName(child.name)),
@@ -1362,7 +1408,7 @@ const SIMPLE_FIELD_CHILD_HANDLERS = {
   // producer that wrote it, so it travels as the bytes it arrived as.
   fldData: CAPTURE,
   fldSimple: (child, { push }) => {
-    push(preserveInlineChild(child));
+    push(preserveInlineChild(child, onTheLine));
   },
   ins: fieldTrackedChange("insertion"),
   moveFrom: fieldTrackedChange("moveFrom"),
@@ -2523,7 +2569,7 @@ const PARAGRAPH_CONTENT_HANDLERS = {
     },
   ) => {
     if (inlineScope === "hyperlink") {
-      contents.push(preserveLinkedSdt(child));
+      contents.push(preserveInlineChild(child));
       return;
     }
     // Structured document tag - extract properties and content
@@ -2767,9 +2813,11 @@ const joinSplitRevisionPieces = (
     }
     // A change nested in this one was split with it: its pieces are
     // neighbours now.
-    const content = joinSplitRevisionPieces(joined).filter(
-      isTrackedChangeWrapperChild,
-    );
+    const content = joinSplitRevisionPieces(joined);
+    if (!content.every(isTrackedChangeWrapperChild)) {
+      out.push(first);
+      continue;
+    }
     const { resolutionJoins: _pieceJoins, ...rest } = first;
     const whole = {
       ...rest,
@@ -3067,19 +3115,49 @@ export function parseParagraph(
   restoreEmptyMarkProperties(paragraph, node);
 
   // Parse paragraph contents (runs, hyperlinks, bookmarks, fields)
-  const rawContent = parseParagraphContents(
-    node,
-    styles,
-    theme,
-    numbering,
-    rels,
-    media,
-    options?.previews ?? standalonePreviewLedger(),
-    "default",
-    options?.rootXmlns ?? {},
-    "paragraph",
-    options?.fieldSeparators,
-  );
+  const previews = options?.previews ?? standalonePreviewLedger();
+  const contentsOf = (
+    element: XmlElement,
+    ledger: PreviewLedger,
+    fieldSeparators: boolean[] | undefined,
+  ): ParagraphContent[] =>
+    parseParagraphContents(
+      element,
+      styles,
+      theme,
+      numbering,
+      rels,
+      media,
+      ledger,
+      "default",
+      options?.rootXmlns ?? {},
+      "paragraph",
+      fieldSeparators,
+    );
+  const separatorsBefore = options?.fieldSeparators?.slice();
+  let rawContent = contentsOf(node, previews, options?.fieldSeparators);
+  // The split marks say how pieces were nested. Marks that build a nesting no
+  // container holds, where the elements alone build none, describe no document
+  // folio wrote: the pieces are read as the elements they are instead.
+  if (holdsSplitPiece(node)) {
+    const misplaced = misplacedContentCount(rawContent);
+    const unmarked = withoutSplitPieces(node);
+    if (
+      misplaced > 0 &&
+      misplacedContentCount(
+        contentsOf(
+          unmarked,
+          standalonePreviewLedger(),
+          separatorsBefore?.slice(),
+        ),
+      ) < misplaced
+    ) {
+      previews.release(rawContent);
+      if (separatorsBefore !== undefined)
+        options?.fieldSeparators?.splice(0, Infinity, ...separatorsBefore);
+      rawContent = contentsOf(unmarked, previews, options?.fieldSeparators);
+    }
+  }
 
   // Text-box enrichment matches model runs to source w:r elements by position.
   // Its block parsers defer this merge until that source-dependent pass ends.

@@ -16,6 +16,7 @@ import { OP_STORIES, type OpStory } from "@stll/docx-core/ops";
 
 import {
   expectParagraphAttrs,
+  expectPreservedXmlAttrs,
   expectRunPropertyChangeMarkAttrs,
   expectTrackedChangeMarkAttrs,
 } from "../prosemirror/attrs";
@@ -30,6 +31,7 @@ import {
   runFormattingInlineAtomCleanText,
   runFormattingInlineAtomDisposition,
   runFormattingInlineAtomResultText,
+  structuredFieldText,
 } from "../prosemirror/runFormattingInlineCarriers";
 import { getTableCellMergeChange } from "../prosemirror/tableCellMergeRevision";
 import { isTableRowRevisionCompanion } from "../prosemirror/tableRowRevisionOwnership";
@@ -1003,10 +1005,13 @@ const getTrackedChangeGroupsFromProjectedDoc = (
       return undefined;
     }
     const deletedField = deletionMark && node.type.name === "structuredField";
-    let text = readerTextOf(node, noteReferences);
+    let text =
+      node.type.name === "preservedXml"
+        ? expectPreservedXmlAttrs(node).text
+        : readerTextOf(node, noteReferences);
     if (deletionMark) {
       text = deletedField
-        ? node.textContent
+        ? structuredFieldText(node)
         : (runFormattingInlineAtomResultText(node) ?? text);
     }
     const attrs = expectTrackedChangeMarkAttrs(mark);
@@ -1415,7 +1420,7 @@ export const getCommentAnchorsFromDoc = (doc: PMNode): FolioCommentAnchor[] => {
     // children, but a comment over the field marks the field, not them.
     const isStructuredField = node.type.name === "structuredField";
     const atomText = isStructuredField
-      ? node.textContent
+      ? structuredFieldText(node)
       : runFormattingInlineAtomCleanText(node);
     if (!node.isInline || (node.text === undefined && atomText === null)) {
       return undefined;

@@ -43,6 +43,7 @@ import { parseParagraph } from "./paragraphParser";
 import { enrichParagraphTextBoxes } from "./paragraphTextBoxEnrichment";
 import type { ParseContext } from "./parseContext";
 import { type PreviewLedger, standalonePreviewLedger } from "./previewBudget";
+import { dropUnusableReviewProvenance } from "./reviewProvenanceDiagnostics";
 import { captureSdtSiblingMarkers, parseSdtProperties } from "./sdtProperties";
 import type { StyleMap } from "./styleParser";
 import { parseTable } from "./tableParser";
@@ -182,22 +183,33 @@ export const parseBlockContent = (
   rels: RelationshipMap | null,
   media: Map<string, MediaFile> | null,
   options?: ParseBlockContentOptions,
-): BlockContent[] =>
-  parseBlockContentWithState(parent, styles, theme, numbering, rels, media, {
-    styleLanguage: (styleId) => numbering?.styleLanguage?.(styleId),
-    listCounters: new Map(),
-    abstractCounters: new Map(),
-    startedLevels: new Set(),
-    fieldSeparators: [],
-    futureFieldEnds: futureFieldEnds(parent),
-    // Accumulate the container's own xmlns onto the inherited in-scope set so a
-    // captured VML `w:pict` replay resolves prefixes scoped on this level too.
-    options: {
-      ...options,
-      rootXmlns: mergeXmlnsDeclarations(options?.rootXmlns ?? {}, parent),
-      previews: options?.previews ?? standalonePreviewLedger(),
+): BlockContent[] => {
+  const content = parseBlockContentWithState(
+    parent,
+    styles,
+    theme,
+    numbering,
+    rels,
+    media,
+    {
+      styleLanguage: (styleId) => numbering?.styleLanguage?.(styleId),
+      listCounters: new Map(),
+      abstractCounters: new Map(),
+      startedLevels: new Set(),
+      fieldSeparators: [],
+      futureFieldEnds: futureFieldEnds(parent),
+      // Accumulate the container's own xmlns onto the inherited in-scope set so a
+      // captured VML `w:pict` replay resolves prefixes scoped on this level too.
+      options: {
+        ...options,
+        rootXmlns: mergeXmlnsDeclarations(options?.rootXmlns ?? {}, parent),
+        previews: options?.previews ?? standalonePreviewLedger(),
+      },
     },
-  });
+  );
+  dropUnusableReviewProvenance(content, options?.context);
+  return content;
+};
 
 /** The parts and maps a block sequence is read against. */
 type BlockContentResources = {

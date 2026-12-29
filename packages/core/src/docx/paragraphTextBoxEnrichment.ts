@@ -324,6 +324,7 @@ export const enrichParagraphTextBoxes = (
     media,
     parseTable,
     previews,
+    context,
   });
   // Matching consumes source w:r elements by position. Merge only after that
   // source-dependent pass so consolidation cannot move a box to another run.
@@ -430,6 +431,7 @@ const groupTextBoxShape = (
     media,
     parseTable,
     previews,
+    context,
   }: GroupTextBoxParsers,
 ): Shape | undefined => {
   const position = groupImage.position;
@@ -461,6 +463,7 @@ const groupTextBoxShape = (
     rels,
     media,
     previews,
+    context,
   );
   const transform =
     frame.rotation !== 0 || frame.flipH || frame.flipV
@@ -679,6 +682,7 @@ const enrichTextBoxRuns = ({
             rels,
             media,
             previews,
+            context,
           );
         }
       }
@@ -759,6 +763,7 @@ const enrichTextBoxRuns = ({
         media,
         parseTable,
         previews,
+        context,
       });
       if (!shape) {
         continue;
@@ -798,6 +803,7 @@ type VmlTextBoxShapeParsers = {
   media: Map<string, MediaFile> | null;
   parseTable: TableParserFn;
   previews: PreviewLedger;
+  context: ParseContext | undefined;
 };
 
 const parseVmlTextBoxShape = (
@@ -810,6 +816,7 @@ const parseVmlTextBoxShape = (
     media,
     parseTable,
     previews,
+    context,
   }: VmlTextBoxShapeParsers,
 ): Shape | null => {
   const parts = vmlTextBoxParts(pictEl);
@@ -857,6 +864,7 @@ const parseVmlTextBoxShape = (
         rels,
         media,
         previews,
+        context,
       ),
       ...(margins === undefined ? {} : { margins }),
       ...(anchor === undefined ? {} : { anchor }),

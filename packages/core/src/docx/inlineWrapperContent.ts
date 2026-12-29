@@ -364,6 +364,68 @@ export const holdsUnlinkableContent = (item: ParagraphContent): boolean =>
     (child) => !isHyperlinkContent(child) || holdsUnlinkableContent(child),
   );
 
+/** Whether a link stands in `item`, up to a content control. */
+const holdsLink = (item: ParagraphContent): boolean => {
+  switch (item.type) {
+    case "hyperlink":
+      return true;
+    case "inlineWrapper":
+    case "insertion":
+    case "deletion":
+    case "moveFrom":
+    case "moveTo":
+      return item.content.some(holdsLink);
+    default:
+      return false;
+  }
+};
+
+/**
+ * Markup holding a change no review reaches, or a link or field the writer
+ * cannot place in a revision.
+ */
+const CAPTURED_STRUCTURE =
+  /<(?:[^\s:<>/]+:)?(?:ins|del|moveFrom|moveTo|hyperlink|fldSimple)[\s/>]/u;
+
+/**
+ * How many children in `items`, at any depth, stand in a container that does
+ * not hold their kind, or hide structure in markup.
+ */
+export const misplacedContentCount = (
+  items: readonly ParagraphContent[],
+  holds: (item: ParagraphContent) => boolean = () => true,
+): number => {
+  let count = 0;
+  for (const item of items)
+    count += (holds(item) ? 0 : 1) + misplacedWithin(item);
+  return count;
+};
+
+const misplacedWithin = (item: ParagraphContent): number => {
+  switch (item.type) {
+    case "hyperlink":
+      return misplacedContentCount(
+        item.children,
+        (child) => isHyperlinkContent(child) && !holdsLink(child),
+      );
+    case "insertion":
+    case "deletion":
+    case "moveFrom":
+    case "moveTo":
+      return misplacedContentCount(item.content, isTrackedChangeWrapperChild);
+    case "inlineSdt":
+      return misplacedContentCount(item.content, isInlineSdtContent);
+    case "simpleField":
+      return misplacedContentCount(item.content, isSimpleFieldContent);
+    case "inlineWrapper":
+      return misplacedContentCount(item.content);
+    case "preservedInline":
+      return CAPTURED_STRUCTURE.test(item.xml) ? 1 : 0;
+    default:
+      return 0;
+  }
+};
+
 /** A field's content once its linked pieces are rebuilt: each came out of it. */
 const asFieldContent = (
   content: readonly ParagraphContent[],
@@ -380,7 +442,7 @@ const asFieldContent = (
  * content control or a field owns the link's pieces inside it, as the
  * paragraph parser reads a wrapper under a link's revision.
  */
-const linkedPieces = (
+export const linkedPieces = (
   link: Hyperlink,
   content: readonly ParagraphContent[],
 ): ParagraphContent[] => {

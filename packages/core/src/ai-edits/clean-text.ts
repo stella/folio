@@ -9,6 +9,7 @@ import {
   runFormattingInlineAtomCleanText,
   runFormattingInlineControlCharacter,
   runFormattingInlineControlNodeName,
+  structuredFieldText,
 } from "../prosemirror/runFormattingInlineCarriers";
 import type { PageBreakRunAttrs } from "../prosemirror/schema/nodes";
 import {
@@ -320,7 +321,7 @@ export const buildCleanBlockText = (
     if (fieldResults === "omitted") {
       atomText = runFormattingInlineControlCharacter(node);
     } else if (node.type.name === "structuredField") {
-      atomText = node.textContent;
+      atomText = structuredFieldText(node);
     } else {
       atomText = runFormattingInlineAtomCleanText(node);
     }
