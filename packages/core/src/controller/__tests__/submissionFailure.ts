@@ -111,7 +111,25 @@ export const expectSubmissionRefusal = async (
     expect(answers.at(0)).toMatchObject(rejection);
     expect(errors).toEqual([expected, expected]);
     expect(host.serving).toBe(true);
+    host.receive({
+      type: "submit",
+      from: "peer",
+      term: host.term,
+      batch: null,
+    });
+    host.receive({
+      type: "lease",
+      from: "peer",
+      term: host.term,
+      request: "empty",
+      actor: "",
+    });
     await submit(later);
+    expect(errors.slice(2).map((message) => message.split(" ").at(0))).toEqual([
+      "invalidRequest",
+      "invalidRequest",
+    ]);
+    expect(host.serving).toBe(true);
     expect(answers.at(1)).toMatchObject({ type: "ack", rev: 1 });
   } finally {
     host.stop();

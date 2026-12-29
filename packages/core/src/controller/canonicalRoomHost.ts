@@ -470,10 +470,13 @@ export const leadCanonicalRoom = async ({
     return true;
   };
 
+  const report = (error: CanonicalRoomHostError) => {
+    Result.try(() => onError(error));
+  };
   const submit = async (from: string, value: unknown): Promise<void> => {
     const batch = validateDocumentBatch(value);
     if (batch.isErr()) {
-      onError(hostError("invalidRequest", batch.error.message, batch.error));
+      report(hostError("invalidRequest", batch.error.message, batch.error));
       return;
     }
     const admission = admit(from, { type: "submit", batch: batch.value });
@@ -509,9 +512,7 @@ export const leadCanonicalRoom = async ({
       outcome: encodeRoomSubmission(answer),
     });
     if (answer.type === "reject" && answer.reason.cause !== undefined)
-      Result.try(() =>
-        onError(hostError("submissionFailed", answer.reason.message)),
-      );
+      report(hostError("submissionFailed", answer.reason.message));
   };
 
   const lease = async (
@@ -519,7 +520,7 @@ export const leadCanonicalRoom = async ({
   ): Promise<void> => {
     const { from, request, actor, kind } = frame;
     if (actor.length === 0 || request.length === 0) {
-      onError(
+      report(
         hostError(
           "invalidRequest",
           "A lease request requires an actor and id.",

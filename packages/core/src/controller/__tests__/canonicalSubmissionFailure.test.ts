@@ -254,3 +254,60 @@ test("restore preserves answers read before a later write interrupted the same d
     doc.destroy();
   }
 });
+
+for (const source of ["foreign", "malformed", "wrong operation"]) {
+  test(`a ${source} answer leaves a submission and a lease to be judged once`, async () => {
+    const doc = new Y.Doc();
+    const snapshot = "answers";
+    const authority = 17;
+    doc.clientID = source === "foreign" ? 23 : authority;
+    const answers = doc.getMap("folio.canonical.answers");
+    const inbox = doc.getArray("folio.canonical.inbox");
+    const key = JSON.stringify(["submit", "editor", "edit"]);
+    const leaseKey = JSON.stringify(["lease", "editor", "grant"]);
+    answers.set(
+      key,
+      source === "malformed"
+        ? {}
+        : {
+            type: "ack",
+            opId: source === "foreign" ? "edit" : "other",
+            rev: 99,
+          },
+    );
+    answers.set(
+      leaseKey,
+      source === "foreign" ? { ok: true, lease: { blocks: [] } } : {},
+    );
+    const peer = openCanonicalYjsRoom({ doc, snapshot, authority });
+    const request = typing(blockId, "edit");
+    const first = peer.submit(request);
+    const retry = peer.submit(request);
+    expect(await first).toEqual({ type: "disconnected", opId: "edit" });
+    expect(inbox.length).toBe(1);
+    inbox.push([{ type: "lease", actor: "editor", request: "grant" }]);
+    const server = serveCanonicalYjsRoom({
+      doc,
+      snapshot,
+      document,
+      authority,
+    }).unwrap();
+    try {
+      expect(await retry).toEqual({ type: "ack", opId: "edit", rev: 1 });
+      expect(server.journal).toHaveLength(1);
+      expect(inbox.length).toBe(0);
+      expect(answers.get(leaseKey)).toMatchObject({
+        ok: true,
+        lease: {
+          blocks: expect.arrayContaining([
+            expect.objectContaining({ kind: "paragraph" }),
+          ]),
+        },
+      });
+    } finally {
+      server.stop();
+      peer.close();
+      doc.destroy();
+    }
+  });
+}

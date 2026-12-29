@@ -162,6 +162,20 @@ const itemsOf = (array: Y.Array<unknown>): Y.Item[] => {
 const valuesOf = (item: Y.Item): readonly unknown[] =>
   item.deleted || !item.countable ? [] : item.content.getContent();
 
+const authorityAnswers = (answers: Y.Map<unknown>, authority: number) => {
+  const read = (key: string) => {
+    const item = answers._map.get(key);
+    return item?.id.client === authority ? valuesOf(item).at(0) : undefined;
+  };
+  const submission = (key: string, opId: string) => {
+    const answer = decodeRoomSubmission(read(key));
+    return answer?.opId === opId && answer.type !== "disconnected"
+      ? answer
+      : undefined;
+  };
+  return { read, submission };
+};
+
 export type ServeCanonicalYjsRoomOptions = {
   /** The server's copy of the room's Yjs document, with its stored state loaded. */
   doc: Y.Doc;
@@ -254,6 +268,7 @@ export const serveCanonicalYjsRoom = ({
 > => {
   readerCapturesIn(document);
   const { inbox, journal, answers, room } = roomTypes(doc);
+  const stored = authorityAnswers(answers, authority);
   const seeded = room.get(SNAPSHOT_KEY);
   if (seeded !== undefined && seeded !== snapshot)
     return Result.err(
@@ -305,7 +320,7 @@ export const serveCanonicalYjsRoom = ({
         // An interrupted drain can leave answered requests in the inbox.
         // The journal remembers accepted submissions but omits refusals.
         const key = submitKey(batch.value.actor, batch.value.opId);
-        if (answers.has(key)) return undefined;
+        if (stored.submission(key, batch.value.opId)) return undefined;
         const { answer, records: added } = sequencer.submit(batch.value);
         append(added);
         answers.set(key, toWireJson(encodeRoomSubmission(answer)));
@@ -316,7 +331,9 @@ export const serveCanonicalYjsRoom = ({
       case "lease": {
         const { actor, request, kind } = entry;
         const key = leaseKey(actor, request);
-        if (answers.has(key)) return undefined;
+        const decode =
+          kind === undefined ? decodeLeaseGrant : decodeLeaseRenewal;
+        if (decode(stored.read(key))) return undefined;
         if (kind === undefined) {
           const granted = sequencer.grantIdLease(actor);
           append(granted.records);
@@ -447,13 +464,14 @@ export const openCanonicalYjsRoom = ({
   onError = () => {},
 }: OpenCanonicalYjsRoomOptions): CanonicalYjsRoom => {
   const { inbox, journal, answers, room } = roomTypes(doc);
+  const stored = authorityAnswers(answers, authority);
   const origin = { openCanonicalYjsRoom: true };
   const sequenced: SequencedBatch[] = [];
   const waiting = new Map<number, SequencedBatch>();
   const refused = new WeakSet<Y.Item>();
   const submissions = new Map<
     string,
-    (outcome: CanonicalRoomSubmission) => void
+    { opId: string; resolve: (outcome: CanonicalRoomSubmission) => void }
   >();
   const leaseRequests = new Map<string, (answer: unknown) => boolean>();
   const subscriptions = new Set<(batch: SequencedBatch) => void>();
@@ -469,7 +487,8 @@ export const openCanonicalYjsRoom = ({
     const lost = [...submissions];
     submissions.clear();
     subscriptions.clear();
-    for (const [, resolve] of lost) resolve({ type: "disconnected", opId: "" });
+    for (const [, { resolve, opId }] of lost)
+      resolve({ type: "disconnected", opId });
     notifyConnection(false);
   };
   /** Answer every waiting lease call: no authority answer can reach it now. */
@@ -579,17 +598,17 @@ export const openCanonicalYjsRoom = ({
   };
 
   const settle = (key: string): void => {
-    const value = answers.get(key);
+    const value = stored.read(key);
     if (value === undefined) return;
     const submission = submissions.get(key);
     if (submission !== undefined) {
-      const outcome = decodeRoomSubmission(value);
+      const outcome = stored.submission(key, submission.opId);
       if (outcome === undefined) {
         onError(yjsRoomError("invalidAnswer", "An answer is malformed."));
         return;
       }
       submissions.delete(key);
-      submission(outcome);
+      submission.resolve(outcome);
       return;
     }
     const lease = leaseRequests.get(key);
@@ -738,15 +757,10 @@ export const openCanonicalYjsRoom = ({
         });
       const key = submitKey(batch.actor, batch.opId);
       return new Promise((resolve) => {
-        submissions.get(key)?.({ type: "disconnected", opId: batch.opId });
-        submissions.set(key, (outcome) =>
-          resolve(
-            outcome.type === "disconnected"
-              ? { type: "disconnected", opId: batch.opId }
-              : outcome,
-          ),
-        );
-        if (answers.has(key)) {
+        const { opId } = batch;
+        submissions.get(key)?.resolve({ type: "disconnected", opId });
+        submissions.set(key, { opId, resolve });
+        if (stored.submission(key, opId)) {
           queueMicrotask(() => settle(key));
           return;
         }
