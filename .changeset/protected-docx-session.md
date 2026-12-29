@@ -1,6 +1,6 @@
 ---
-"@stll/docx-core": patch
-"@stll/folio-core": patch
+"@stll/docx-core": minor
+"@stll/folio-core": minor
 ---
 
-Add a read-only editor session for password-protected Agile DOCX files and preserve the runtime Document.editorProtection field across copies.
+Add a core API for opening Agile-encrypted DOCX files in read-only sessions and expose `isProtectedDocument(document)` to check the runtime `Document.editorProtection` field across model copies.
