@@ -29,6 +29,7 @@ import { parseDocx } from "../docx/parser";
 import { createEmptyDocx } from "../docx/rezip";
 import { BoundControlJournal } from "../internal/boundControlJournal";
 import { saveBoundControls } from "../internal/boundControlSave";
+import { scanSingleBodyField } from "../internal/singleBoundProposal";
 import { schema } from "../prosemirror/schema";
 import type { Document } from "../types/document";
 import { readModel } from "../types/documentModel";
@@ -256,11 +257,15 @@ const editAndSave = async (
 const controlCount = (value: unknown) =>
   JSON.stringify(value).split('"type":"inlineSdt"').length - 1;
 
-/** Pastes the first paragraph's control, as opened or with `text`, into another. */
+/** Pastes the first inline control, as opened or with `text`, into another. */
 const pasteControlShowing =
   (text?: string): Edit =>
   (opened) => {
-    const [first] = opened.package.document.content;
+    const first = opened.package.document.content.find(
+      (block) =>
+        block.type === "paragraph" &&
+        block.content.some((item) => item.type === "inlineSdt"),
+    );
     const held =
       first?.type === "paragraph"
         ? first.content.find((item) => item.type === "inlineSdt")
@@ -1269,6 +1274,35 @@ describe("a suggestion in a bound control", () => {
       expect((await readBack(await reviewer.toBuffer())).value).toBe("oXd");
     });
 
+    test.each([
+      ["before", "original"],
+      ["before", "copy"],
+      ["after", "original"],
+      ["after", "copy"],
+    ] as const)(
+      "a copy %s the original warns when the %s is edited first",
+      async (place, first) => {
+        const original = paragraph(BLOCK, control(40, run("old")));
+        const target = paragraph(THIRD, run("Z"));
+        const session = await openSession(
+          await packageOf({
+            body: place === "before" ? target + original : original + target,
+            store: store("old"),
+          }),
+        );
+        session.edit(pasteControl);
+        const edits = [typeOver("new", BLOCK), typeOver("other", THIRD)];
+        for (const edit of first === "original" ? edits : edits.toReversed())
+          session.suggest(edit);
+        const saved = await session.save();
+        expect(saved.text).toEqual(
+          place === "before" ? ["otherZ", "new"] : ["new", "otherZ"],
+        );
+        expect(saved.value).toBe("old");
+        expect(boundDiagnostics(saved)).toContain("boundControlUnmatched");
+      },
+    );
+
     test("a copy switches back to shared writes and reports the mismatch", async () => {
       const session = await openSession(await single());
       session.suggest(typeOver("new", BLOCK));
@@ -1339,6 +1373,40 @@ describe("a suggestion in a bound control", () => {
       },
     );
 
+    test("an unreadable optional XML part leaves repeated saves on the shared path", async () => {
+      const zip = await ZipArchive.read(await single());
+      const part = "docProps/supplement.xml";
+      const payload = "<supplement>optional metadata</supplement>";
+      zip.set(part, payload);
+      const bytes = await zip.generate({ compression: "store" });
+      const marker = new TextEncoder().encode(payload);
+      const offset = bytes.findIndex(
+        (byte, index) =>
+          byte === marker[0] &&
+          marker.every((value, i) => bytes[index + i] === value),
+      );
+      expect(offset).toBeGreaterThan(0);
+      // The payload still parses, but its stored checksum no longer matches.
+      bytes[offset + payload.indexOf("optional")] = 88;
+      const session = await openSession(bytes.buffer);
+      session.suggest(typeOver("new", BLOCK));
+      const save = async () => {
+        const { buffer } = await serializeCanonicalSave({
+          snapshot: session.session.captureSaveSnapshot(),
+        });
+        const saved = await ZipArchive.read(buffer);
+        expect(saved.has(part)).toBe(true);
+        expect(await saved.entry("customXml/item1.xml")?.text()).toBe(
+          store("old"),
+        );
+        const body = await saved.entry("word/document.xml")?.text();
+        expect(body).toContain(">old</w:delText>");
+        expect(body).toContain(">new</w:t>");
+      };
+      await save();
+      await save();
+    });
+
     test("whole strike without placeholder or application metadata restores from marks", async () => {
       const source = await single(change("del", 7, "old"), "");
       check(await editAndSave(source, [reject(7)]), "old");
@@ -1376,96 +1444,110 @@ describe("a suggestion in a bound control", () => {
       expect((await session.save()).value).toBe(value);
     });
 
+    test("unexpected scan errors still reach the caller", async () => {
+      const zip = await ZipArchive.read(await single());
+      const error = new TypeError("Unexpected reader failure");
+      spyOn(zip, "entries").mockImplementation(() => {
+        throw error;
+      });
+      await expect(scanSingleBodyField(zip)).rejects.toBe(error);
+    });
+
+    test.each(["unresolved", "attribute", "parent"] as const)(
+      "excludes a single %s binding",
+      async (kind) => {
+        const xml =
+          kind === "attribute"
+            ? '<deal xmlns="urn:contract"><party name="old"/></deal>'
+            : store("old");
+        const field = control(40, run("old"));
+        const fields = {
+          attribute: field.replace("/p:party", "/p:party/@name"),
+          parent: field.replace("/p:party", ""),
+          unresolved: field.replace(/ w:storeItemID="[^"]+"/u, ""),
+        };
+        const session = await openSession(
+          await packageOf({ body: paragraph(BLOCK, fields[kind]), store: xml }),
+        );
+        session.suggest(typeOver("new", BLOCK));
+        const saved = await session.save();
+        expect(saved.text).toEqual(["new"]);
+        expect(saved.body).toContain("delText");
+        expect(saved.store).toBe(xml);
+      },
+    );
+
     test.each([
-      "duplicate store",
-      "ambiguous leaf",
-      "glossary prompt",
-      "repeating section",
-      "unresolved",
-      "attribute",
-      "parent",
+      "body",
       "table",
       "text box",
       "comment",
-    ])("excludes %s", async (kind) => {
-      const zip = await ZipArchive.read(await single());
-      const extra = control(78, run("old"))
-        .replaceAll("p:", "q:")
-        .replace("xmlns:p", "xmlns:q");
-      const body =
-        (await zip.entry("word/document.xml")?.text()) ?? panic("Missing body");
-      const add = (xml: string) =>
+      "repeating section",
+    ] as const)("locates the only raw binding in a %s", async (kind) => {
+      const field = control(40, run("old"));
+      const p = paragraph(BLOCK, field);
+      const bodies = {
+        body: p,
+        table: `<w:tbl><w:tr><w:tc>${p}</w:tc></w:tr></w:tbl>`,
+        "text box": paragraph(
+          THIRD,
+          `<w:r><w:pict><w:txbxContent>${p}</w:txbxContent></w:pict></w:r>`,
+        ),
+        comment: paragraph(THIRD, run("Z")),
+        "repeating section": p.replace(
+          "<w:text/>",
+          '<w:text/><w15:repeatingSection xmlns:w15="http://schemas.microsoft.com/office/word/2012/wordml"/>',
+        ),
+      };
+      const zip = await ZipArchive.read(
+        await packageOf({ body: bodies[kind], store: store("old") }),
+      );
+      if (kind === "comment")
         zip.set(
-          "word/document.xml",
-          body.replace("</w:body>", xml + "</w:body>"),
+          "word/comments.xml",
+          `<w:comments xmlns:w="${WORD}"><w:comment w:id="1" w:author="C">${p}</w:comment></w:comments>`,
         );
-      switch (kind) {
-        case "ambiguous leaf":
-          zip.set(
-            "customXml/item1.xml",
-            '<deal xmlns="urn:contract"><party>old</party><party>other</party></deal>',
-          );
-          break;
-        case "duplicate store":
-          zip.set(
-            "customXml/itemProps2.xml",
-            (await zip.entry("customXml/itemProps1.xml")?.text()) ??
-              panic("Missing store"),
-          );
-          break;
-        case "glossary prompt":
-          zip.set(
-            "word/glossary/document.xml",
-            `<w:glossaryDocument xmlns:w="${WORD}"><w:docParts><w:docPart><w:docPartBody><w:p>${run("old")}</w:p></w:docPartBody></w:docPart></w:docParts></w:glossaryDocument>`,
-          );
-          break;
-        case "repeating section":
-          add(
-            paragraph(
-              TWIN,
-              extra.replace(
-                "<w:text/>",
-                '<w15:repeatingSection xmlns:w15="http://schemas.microsoft.com/office/word/2012/wordml"/>',
-              ),
-            ),
-          );
-          break;
-        case "unresolved":
-          add(paragraph(TWIN, extra.replace(/ w:storeItemID="[^"]+"/u, "")));
-          break;
-        case "attribute":
-          add(paragraph(TWIN, extra.replace("/q:party", "/q:party/@name")));
-          break;
-        case "parent":
-          add(paragraph(TWIN, extra.replace("/q:party", "")));
-          break;
-        case "table":
-          add(
-            `<w:tbl><w:tr><w:tc>${paragraph(TWIN, extra)}</w:tc></w:tr></w:tbl>`,
-          );
-          break;
-        case "text box":
-          add(
-            `<w:p w14:paraId="10000004"><w:r><w:pict><w:txbxContent>${paragraph(TWIN, extra)}</w:txbxContent></w:pict></w:r></w:p>`,
-          );
-          break;
-        case "comment":
-          zip.set(
-            "word/comments.xml",
-            `<w:comments xmlns:w="${WORD}"><w:comment w:id="1" w:author="C">${paragraph(TWIN, extra)}</w:comment></w:comments>`,
-          );
-          break;
-        default:
-          panic("Unexpected case");
-      }
-      const session = await openSession(
-        (await zip.generate({ compression: "store" })).buffer,
-      );
-      session.suggest(typeOver("new", BLOCK));
-      expect((await session.save()).store).toBe(
-        await zip.entry("customXml/item1.xml")?.text(),
-      );
+      const proof = await scanSingleBodyField(zip);
+      if (kind === "body") expect(proof?.text).toBe("old");
+      else expect(proof).toBeUndefined();
     });
+
+    test.each(["duplicate store", "ambiguous leaf", "glossary prompt"])(
+      "excludes %s",
+      async (kind) => {
+        const zip = await ZipArchive.read(await single());
+        switch (kind) {
+          case "ambiguous leaf":
+            zip.set(
+              "customXml/item1.xml",
+              '<deal xmlns="urn:contract"><party>old</party><party>other</party></deal>',
+            );
+            break;
+          case "duplicate store":
+            zip.set(
+              "customXml/itemProps2.xml",
+              (await zip.entry("customXml/itemProps1.xml")?.text()) ??
+                panic("Missing store"),
+            );
+            break;
+          case "glossary prompt":
+            zip.set(
+              "word/glossary/document.xml",
+              `<w:glossaryDocument xmlns:w="${WORD}"><w:docParts><w:docPart><w:docPartBody><w:p>${run("old")}</w:p></w:docPartBody></w:docPart></w:docParts></w:glossaryDocument>`,
+            );
+            break;
+          default:
+            panic("Unexpected case");
+        }
+        const session = await openSession(
+          (await zip.generate({ compression: "store" })).buffer,
+        );
+        session.suggest(typeOver("new", BLOCK));
+        expect((await session.save()).store).toBe(
+          await zip.entry("customXml/item1.xml")?.text(),
+        );
+      },
+    );
 
     test.each([
       "word/comments.xml",
@@ -1477,7 +1559,7 @@ describe("a suggestion in a bound control", () => {
       const zip = await ZipArchive.read(await single());
       zip.set(
         path,
-        `<w:root xmlns:w="${WORD}">${control(99, run("old"), "", { xpath: "/p:deal[1]/p:party[1]" })}</w:root>`,
+        `<w:root xmlns:w="${WORD}">${control(99, run("old"), "", { xpath: "/q:deal[1]/q:party[1]" }).replace("xmlns:p", "xmlns:q")}</w:root>`,
       );
       const session = await openSession(
         (await zip.generate({ compression: "store" })).buffer,

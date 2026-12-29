@@ -1,5 +1,7 @@
+import { Result } from "better-result";
+
 import { readXml, scanStreamingXmlElements } from "@stll/docx-core/xml";
-import type { ZipArchive } from "@stll/docx-core/zip";
+import { type ZipArchive, ZipError } from "@stll/docx-core/zip";
 
 import type { BoundNode } from "../docx/boundControlValues";
 import { readContentTypes } from "../docx/contentTypeRegistry";
@@ -135,7 +137,19 @@ const scan = async (zip: ZipArchive) => {
   return { text, prompts };
 };
 
-const scans = new WeakMap<object, ReturnType<typeof scan>>();
+// Opening can keep an unreadable optional part as opaque bytes. Cache the
+// absence of proof in that case, so later saves can still preserve the part.
+export const scanSingleBodyField = async (zip: ZipArchive) => {
+  const result = await Result.tryPromise({
+    try: () => scan(zip),
+    catch: (cause) => cause,
+  });
+  if (result.isOk()) return result.value;
+  if (result.error instanceof ZipError) return undefined;
+  throw result.error;
+};
+
+const scans = new WeakMap<object, ReturnType<typeof scanSingleBodyField>>();
 
 const bindingInventory = () => {
   let count = 0;
@@ -180,16 +194,17 @@ export const singleBoundProposal = async ({
 }: ProposalOptions) => {
   const { localPackage } = changes;
   if (!localPackage) return;
-  const candidate = controls.find(
-    (control) => changes.records.get(control.key)?.proposalChanged,
-  );
+  // A pasted copy can precede the original and carry its own edits.
+  const candidate = controls.find(({ key }) => {
+    const record = changes.records.get(key);
+    return record?.proposalChanged && record.added === undefined;
+  });
   if (!candidate) return;
   const record = changes.records.get(candidate.key);
   const node = nodeOf(candidate.binding);
   const props = candidate.properties[0];
   if (
     !record ||
-    record.added ||
     record.prompt !== undefined ||
     !node ||
     node.attribute !== undefined ||
@@ -211,7 +226,7 @@ export const singleBoundProposal = async ({
     if (!child || children.length !== 1) return;
     leaf = child;
   }
-  const pending = scans.get(localPackage.key) ?? scan(zip);
+  const pending = scans.get(localPackage.key) ?? scanSingleBodyField(zip);
   scans.set(localPackage.key, pending);
   const source = await pending;
   if (!source || source.text !== node.value || source.prompts.has(record.base))
