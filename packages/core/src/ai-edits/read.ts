@@ -16,6 +16,7 @@ import { OP_STORIES, type OpStory } from "@stll/docx-core/ops";
 
 import {
   expectParagraphAttrs,
+  expectPreservedXmlAttrs,
   expectRunPropertyChangeMarkAttrs,
   expectTrackedChangeMarkAttrs,
 } from "../prosemirror/attrs";
@@ -1004,7 +1005,10 @@ const getTrackedChangeGroupsFromProjectedDoc = (
       return undefined;
     }
     const deletedField = deletionMark && node.type.name === "structuredField";
-    let text = readerTextOf(node, noteReferences);
+    let text =
+      node.type.name === "preservedXml"
+        ? expectPreservedXmlAttrs(node).text
+        : readerTextOf(node, noteReferences);
     if (deletionMark) {
       text = deletedField
         ? structuredFieldText(node)

@@ -72,7 +72,7 @@ const wrapperInField = (wrapper: InlineWrapper): InlineWrapper => {
       return inner;
     }
     if (readInField(item)) {
-      const next = normalizedItem(item);
+      const next = withoutNestedFields(normalizedItem(item));
       if (next !== item) changed = true;
       return next;
     }

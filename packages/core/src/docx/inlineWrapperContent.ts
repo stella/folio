@@ -387,40 +387,42 @@ const holdsLink = (item: ParagraphContent): boolean => {
 const CAPTURED_STRUCTURE =
   /<(?:[^\s:<>/]+:)?(?:ins|del|moveFrom|moveTo|hyperlink|fldSimple)[\s/>]/u;
 
-/** Whether every container in `item` holds only what the model lets it hold. */
-export const isPlacedContent = (item: ParagraphContent): boolean => {
+/**
+ * How many children in `items`, at any depth, stand in a container that does
+ * not hold their kind, or hide structure in markup.
+ */
+export const misplacedContentCount = (
+  items: readonly ParagraphContent[],
+  holds: (item: ParagraphContent) => boolean = () => true,
+): number => {
+  let count = 0;
+  for (const item of items)
+    count += (holds(item) ? 0 : 1) + misplacedWithin(item);
+  return count;
+};
+
+const misplacedWithin = (item: ParagraphContent): number => {
   switch (item.type) {
     case "hyperlink":
-      return item.children.every(
-        (child: ParagraphContent) =>
-          isHyperlinkContent(child) &&
-          !holdsLink(child) &&
-          isPlacedContent(child),
+      return misplacedContentCount(
+        item.children,
+        (child) => isHyperlinkContent(child) && !holdsLink(child),
       );
     case "insertion":
     case "deletion":
     case "moveFrom":
     case "moveTo":
-      return item.content.every(
-        (child: ParagraphContent) =>
-          isTrackedChangeWrapperChild(child) && isPlacedContent(child),
-      );
+      return misplacedContentCount(item.content, isTrackedChangeWrapperChild);
     case "inlineSdt":
-      return item.content.every(
-        (child: ParagraphContent) =>
-          isInlineSdtContent(child) && isPlacedContent(child),
-      );
+      return misplacedContentCount(item.content, isInlineSdtContent);
     case "simpleField":
-      return item.content.every(
-        (child: ParagraphContent) =>
-          isSimpleFieldContent(child) && isPlacedContent(child),
-      );
+      return misplacedContentCount(item.content, isSimpleFieldContent);
     case "inlineWrapper":
-      return item.content.every(isPlacedContent);
+      return misplacedContentCount(item.content);
     case "preservedInline":
-      return !CAPTURED_STRUCTURE.test(item.xml);
+      return CAPTURED_STRUCTURE.test(item.xml) ? 1 : 0;
     default:
-      return true;
+      return 0;
   }
 };
 

@@ -81,10 +81,10 @@ import {
   holdsUnlinkableContent,
   isHyperlinkContent,
   isInlineSdtContent,
-  isPlacedContent,
   isSimpleFieldContent,
   isTrackedChangeWrapperChild,
   linkedPieces,
+  misplacedContentCount,
 } from "./inlineWrapperContent";
 import {
   INLINE_WRAPPER_ELEMENTS,
@@ -953,21 +953,15 @@ const HYPERLINK_REVISION_HOISTING_HANDLERS = {
 const holdsRevisionIn = (
   element: XmlElement,
   containers: ReadonlySet<string>,
+  isContained = false,
 ): boolean =>
   getChildElements(element).some((child) => {
     const name = wordprocessingNameOf(child);
     if (name === "p") return false;
     return (
-      (containers.has(name) && holdsRevision(child)) ||
-      holdsRevisionIn(child, containers)
+      (isContained && HYPERLINK_REVISION_WRAPPERS.has(name)) ||
+      holdsRevisionIn(child, containers, isContained || containers.has(name))
     );
-  });
-
-const holdsRevision = (element: XmlElement): boolean =>
-  getChildElements(element).some((child) => {
-    const name = wordprocessingNameOf(child);
-    if (name === "p") return false;
-    return HYPERLINK_REVISION_WRAPPERS.has(name) || holdsRevision(child);
   });
 
 const wordprocessingNameOf = (element: XmlElement): string =>
@@ -3133,8 +3127,11 @@ export function parseParagraph(
 
   // Parse paragraph contents (runs, hyperlinks, bookmarks, fields)
   const previews = options?.previews ?? standalonePreviewLedger();
-  const separatorsBefore = [...(options?.fieldSeparators ?? [])];
-  const contentsOf = (element: XmlElement): ParagraphContent[] =>
+  const contentsOf = (
+    element: XmlElement,
+    ledger: PreviewLedger,
+    fieldSeparators: boolean[] | undefined,
+  ): ParagraphContent[] =>
     parseParagraphContents(
       element,
       styles,
@@ -3142,20 +3139,35 @@ export function parseParagraph(
       numbering,
       rels,
       media,
-      previews,
+      ledger,
       "default",
       options?.rootXmlns ?? {},
       "paragraph",
-      options?.fieldSeparators,
+      fieldSeparators,
     );
-  let rawContent = contentsOf(node);
+  const separatorsBefore = options?.fieldSeparators?.slice();
+  let rawContent = contentsOf(node, previews, options?.fieldSeparators);
   // The split marks say how pieces were nested. Marks that build a nesting no
-  // container holds describe no document folio wrote: the pieces are read as
-  // the elements they are instead.
-  if (holdsSplitPiece(node) && !rawContent.every(isPlacedContent)) {
-    previews.release(rawContent);
-    options?.fieldSeparators?.splice(0, Infinity, ...separatorsBefore);
-    rawContent = contentsOf(withoutSplitPieces(node));
+  // container holds, where the elements alone build none, describe no document
+  // folio wrote: the pieces are read as the elements they are instead.
+  if (holdsSplitPiece(node)) {
+    const misplaced = misplacedContentCount(rawContent);
+    const unmarked = withoutSplitPieces(node);
+    if (
+      misplaced > 0 &&
+      misplacedContentCount(
+        contentsOf(
+          unmarked,
+          standalonePreviewLedger(),
+          separatorsBefore?.slice(),
+        ),
+      ) < misplaced
+    ) {
+      previews.release(rawContent);
+      if (separatorsBefore !== undefined)
+        options?.fieldSeparators?.splice(0, Infinity, ...separatorsBefore);
+      rawContent = contentsOf(unmarked, previews, options?.fieldSeparators);
+    }
   }
 
   // Text-box enrichment matches model runs to source w:r elements by position.

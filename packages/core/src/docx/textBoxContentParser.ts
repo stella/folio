@@ -9,6 +9,7 @@ import { blockCustomXmlShell } from "./blockCustomXmlShell";
 import { parseBookmarkEnd, parseBookmarkStart } from "./bookmarkParser";
 import type { NumberingMap } from "./numberingParser";
 import type { PreviewLedger } from "./previewBudget";
+import { dropUnusableReviewProvenance } from "./reviewProvenanceDiagnostics";
 import { captureSdtSiblingMarkers, parseSdtProperties } from "./sdtProperties";
 import type { StyleMap } from "./styleParser";
 import type { ParagraphParserFn, TableParserFn } from "./textBoxParser";
@@ -99,5 +100,7 @@ export function parseTextBoxContent(
     return blocks;
   };
 
-  return readBlocks(txbxContent);
+  const content = readBlocks(txbxContent);
+  dropUnusableReviewProvenance(content, undefined);
+  return content;
 }

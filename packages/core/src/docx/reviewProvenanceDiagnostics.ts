@@ -1,13 +1,10 @@
 import { PARSE_WARNING_CODES } from "@stll/docx-core/model";
 import {
-  documentStories,
   dropUnusableResolutionJoins,
-  storyBody,
   storyParagraphs,
-  textBoxContentsIn,
 } from "@stll/docx-core/ops";
 
-import type { Document } from "../types/document";
+import type { BlockContent } from "../types/document";
 import { sliceText } from "../utils/sliceText";
 import type { PackageXmlScan } from "./packageXmlScan";
 import type { ParseContext } from "./parseContext";
@@ -85,34 +82,23 @@ export const diagnoseReviewProvenance = (
 };
 
 /**
- * Drop the resolution joins no resolution of `document` could use and report
- * them. Each value reads by itself; what it names is not in its story. Joins
- * are advice on how a decided change closes up, and a value nobody could
- * follow must not keep the change it annotates from being decided.
+ * Drop from one story's blocks the resolution joins no resolution could use,
+ * and report them. Each value reads by itself; what it names is not in the
+ * story. Joins are advice on how a decided change closes up, and a value
+ * nobody could follow must not keep the change it annotates from being
+ * decided.
  */
 export const dropUnusableReviewProvenance = (
-  document: Document,
-  context: ParseContext,
+  content: BlockContent[],
+  context: ParseContext | undefined,
 ): void => {
-  for (const story of documentStories(document)) {
-    const count = [
-      storyBody(document, story).content,
-      ...textBoxContentsIn(document, story),
-    ].reduce(
-      (total, content) =>
-        total +
-        dropUnusableResolutionJoins(
-          storyParagraphs({ content: [...content] }).map(
-            ({ paragraph }) => paragraph,
-          ),
-        ),
-      0,
-    );
-    if (count === 0) continue;
-    context.warn({
-      code: PARSE_WARNING_CODES.reviewProvenanceDropped,
-      count,
-      detail: "joins naming records the story does not hold",
-    });
-  }
+  const count = dropUnusableResolutionJoins(
+    storyParagraphs({ content }).map(({ paragraph }) => paragraph),
+  );
+  if (count === 0) return;
+  context?.warn({
+    code: PARSE_WARNING_CODES.reviewProvenanceDropped,
+    count,
+    detail: "joins naming records the story does not hold",
+  });
 };

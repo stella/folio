@@ -10,9 +10,11 @@ import {
 } from "../../../../test/property-testing";
 import { FolioDocxReviewer } from "../ai-edits/headless";
 import { FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION } from "../document-operations";
+import { parseParagraph } from "./paragraphParser";
 import { parseDocx } from "./parser";
 import { FOLIO_REVIEW_HISTORY_NAMESPACE } from "./reviewHistoryNamespace";
 import { createDocx, createEmptyDocx } from "./rezip";
+import { serializeParagraph } from "./serializer/paragraphSerializer";
 import {
   getChildElements,
   getLocalName,
@@ -23,7 +25,6 @@ import {
 
 const WORD = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 const DOCUMENT_PART = "word/document.xml";
-const TIMEOUT = propertyTestTimeout(20_000);
 
 const REVISIONS = ["ins", "del", "moveFrom", "moveTo"] as const;
 const WRAPPERS = ["sdt", "customXml", "smartTag", "dir", "bdo"] as const;
@@ -121,23 +122,30 @@ const fileWith = async (paragraph: string) => {
 };
 
 const NOTHING: ReadonlySet<string> = new Set();
+const EVERYWHERE = undefined;
 
-/** The words of `file`'s body, without what stands in an element of `removed`. */
+/**
+ * The words of `file`'s body, without what stands in an element of `removed`,
+ * and only those in an element of `within` where one is named.
+ */
 const wordsOf = async (
   file: ArrayBuffer | Uint8Array,
   removed: ReadonlySet<string> = NOTHING,
+  within: Kind | undefined = EVERYWHERE,
 ): Promise<string> => {
   const xml = await (await ZipArchive.read(file)).entry(DOCUMENT_PART)?.text();
   const root = parseXmlDocument(xml ?? "");
   if (!root) throw new TypeError("The document part did not parse.");
-  const words = (element: XmlElement): string => {
+  const words = (element: XmlElement, isWithin: boolean): string => {
     const name = getLocalName(element.name);
     if (removed.has(name)) return "";
-    return name === "t" || name === "delText"
-      ? getTextContent(element)
-      : getChildElements(element).map(words).join("");
+    if (name === "t" || name === "delText")
+      return isWithin ? getTextContent(element) : "";
+    return getChildElements(element)
+      .map((child) => words(child, isWithin || name === within))
+      .join("");
   };
-  return words(root);
+  return words(root, within === EVERYWHERE);
 };
 
 const open = async (file: ArrayBuffer | Uint8Array) =>
@@ -157,6 +165,11 @@ const expectReviewable = async (levels: readonly Level[]) => {
     }),
   );
   expect(await wordsOf(rewritten)).toBe(whole);
+  // The link and each kind of change still hold the words they held.
+  for (const kind of ["hyperlink", ...REVISIONS] as const)
+    expect(await wordsOf(rewritten, NOTHING, kind)).toBe(
+      await wordsOf(file, NOTHING, kind),
+    );
   await open(rewritten);
 
   for (const [decision, expected] of [
@@ -174,7 +187,7 @@ const expectReviewable = async (levels: readonly Level[]) => {
 
   const reviewer = await open(file);
   const block = reviewer.getContent().at(1);
-  reviewer.applyDocumentOperations(
+  const { skipped } = reviewer.applyDocumentOperations(
     {
       version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
       mode: "tracked-changes",
@@ -182,8 +195,13 @@ const expectReviewable = async (levels: readonly Level[]) => {
         { id: "delete", type: "deleteBlock", blockId: block?.id ?? "" },
       ],
     },
-    { undefinedReferences: "refuse" },
+    { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
   );
+  // With marks at odds the edit may be refused, which leaves the file as it was.
+  const isMarked = levels.some(
+    ({ split, joins: held }) => split !== undefined || held !== undefined,
+  );
+  expect(isMarked ? [] : skipped).toEqual([]);
   const reopened = await open(await reviewer.toBuffer());
   reopened.rejectAll();
   expect(await wordsOf(await reopened.toBuffer())).toBe(rejected);
@@ -258,6 +276,7 @@ for (const revision of REVISIONS) {
 
   test(`a field in ${revision} in a field opens and is decided`, async () => {
     await expectReviewable(plain("fldSimple", revision, "fldSimple"));
+    await expectReviewable(plain("fldSimple", "dir", revision, "fldSimple"));
   });
 }
 
@@ -270,6 +289,13 @@ test("a change in a control in a link, or around a field in a field, shows its t
     await fileWith(nested(plain("fldSimple", "ins", "fldSimple"))),
   );
   expect(field.getContent().at(1)?.text).toBe("a0;a1;a2;in3;b2;b1;b0;");
+  for (const reviewer of [link, field])
+    expect(
+      reviewer
+        .getChanges()
+        .map(({ text }) => text)
+        .join(""),
+    ).toContain("in3;");
 });
 
 test(
@@ -285,5 +311,49 @@ test(
       },
     );
   },
-  TIMEOUT,
+  propertyTestTimeout(20_000),
 );
+
+/** Joins naming a record no story holds. */
+const STRAY_JOINS = JSON.stringify({
+  version: 2,
+  value: {
+    before: 0,
+    after: 0,
+    remove: 0,
+    deferredRemove: [{ depth: 0, blockers: [99] }],
+  },
+});
+
+test("joins naming a missing record do not keep a change in a text box from being decided", async () => {
+  const inserted = `<w:ins w:id="1" w:author="A" w:date="2026-01-01T00:00:00Z"${markOf("resolutionJoins", STRAY_JOINS)}><w:r><w:t>boxed</w:t></w:r></w:ins>`;
+  // The box and the paragraph it is drawn in carry no paragraph id.
+  const file = await fileWith(
+    `<w:r><w:pict><v:shape xmlns:v="urn:schemas-microsoft-com:vml" id="box" style="width:90pt;height:40pt"><v:textbox><w:txbxContent><w:p>${inserted}</w:p></w:txbxContent></v:textbox></v:shape></w:pict></w:r>`,
+  );
+  const reviewer = await open(file);
+  reviewer.rejectAll();
+  expect(await wordsOf(await reviewer.toBuffer())).toBe("Start;End;");
+});
+
+test("a nested field elsewhere in the paragraph leaves valid split marks alone", () => {
+  const read = (xml: string) => {
+    const root = parseXmlDocument(
+      `<w:p xmlns:w="${WORD}" xmlns:folio="${FOLIO_REVIEW_HISTORY_NAMESPACE}">${xml}</w:p>`,
+    );
+    if (!root) throw new TypeError("The paragraph did not parse.");
+    return parseParagraph(root, null, null, null);
+  };
+  const field =
+    '<w:fldSimple w:instr=" TITLE "><w:fldSimple w:instr=" TITLE "><w:r><w:t>f</w:t></w:r></w:fldSimple></w:fldSimple>';
+  const change = read(
+    '<w:ins w:id="1" w:author="A"><w:r><w:t>a</w:t></w:r><w:hyperlink w:anchor="target"><w:r><w:t>b</w:t></w:r></w:hyperlink><w:r><w:t>c</w:t></w:r></w:ins>',
+  );
+  const written = serializeParagraph(change)
+    .replace(/^<w:p[^>]*>/u, "")
+    .replace(/<\/w:p>$/u, "");
+  expect(written).toContain("splitResolutionJoins");
+  expect(
+    read(written + field).content.filter(({ type }) => type === "insertion"),
+  ).toEqual(read(written).content);
+});
