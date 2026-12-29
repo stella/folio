@@ -12,7 +12,6 @@ import {
   RENDERED_BREAK_REFLOW_TOLERANCE_LINES,
 } from "./layoutFlowShared";
 import {
-  hasRaisedTableWrap,
   resolveFloatingTablePageX,
   resolveFloatingTableY,
 } from "./measure/floatingTablePosition";
@@ -1572,8 +1571,7 @@ export function layoutFloatingTable(options: LayoutTableOptions): void {
   } else if (
     floating?.vertAnchor === "text" &&
     vertical.frame === "anchor" &&
-    vertical.top >= 0 &&
-    !hasRaisedTableWrap(block)
+    vertical.top >= 0
   ) {
     // A float can occupy the bottom margin. Move its anchor only if the
     // physical page would clip it and a fresh text area can hold it whole.
