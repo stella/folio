@@ -26,6 +26,7 @@ import {
   assertProperty,
   propertyTestTimeout,
 } from "../../../../test/property-testing";
+import { createPendingPairDocument } from "../__tests__/listedOrderPairs";
 import { createDocx } from "../docx/rezip";
 import { fromMarkdown } from "../markdown";
 import { FolioDocxReviewer } from "./headless";
@@ -374,6 +375,193 @@ const outcomes = async (base: ArrayBuffer, { earlier, batch }: Case) => {
   if (applied.skipped.length > 0) return null;
   return { accepted: kinds(accepted), direct: kinds(direct) };
 };
+
+describe("a merge chain through an inserted break", () => {
+  test("the second join owns the alignment it passes across a pending split", async () => {
+    const { bytes } = await createPendingPairDocument("splitB");
+    const reviewer = await open(bytes, "Reviewer");
+    const before = reviewer.toDocument();
+    const merge = () =>
+      reviewer.applyDocumentOperations(
+        {
+          version: 1,
+          mode: "suggested",
+          operations: [
+            { id: "left", type: "mergeBlockWithNext", blockId: "1000000A" },
+            { id: "right", type: "mergeBlockWithNext", blockId: "1000000B" },
+          ],
+        },
+        { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
+      );
+    const result = merge();
+    expect(result.skipped).toEqual([]);
+    if (!result.undoHandle) throw new Error("Missing merge undo handle");
+    expect(reviewer.undoDocumentOperations(result.undoHandle).status).toBe(
+      "undone",
+    );
+    expect(reviewer.toDocument()).toStrictEqual(before);
+    expect(merge().skipped).toEqual([]);
+    expect(reviewer.acceptSuggestion("left")).toBe(true);
+    expect(reviewer.acceptSuggestion("right")).toBe(true);
+    const saved = await reviewer.toBuffer();
+    for (const acceptLeft of [true, false]) {
+      for (const leftFirst of [true, false]) {
+        const reopened = await open(saved, "Reviewer");
+        const [left, right] = reopened
+          .getChanges()
+          .filter((change) => change.type === "paragraphMarkDeleted");
+        if (!left || !right) throw new Error("Expected both pending merges");
+        const accept = acceptLeft ? left : right;
+        for (const change of leftFirst ? [left, right] : [right, left]) {
+          expect(
+            change === accept
+              ? reopened.acceptChange(change.id)
+              : reopened.rejectChange(change.id),
+          ).toBe(true);
+        }
+        // Bravo inherits left alignment from Alpha. The second join alone
+        // changes "two" from its original right alignment to that value.
+        const target = textBlocks(reopened).find(
+          (block) => block.text === (acceptLeft ? "two" : "Bravotwo"),
+        );
+        expect(target).toBeDefined();
+        const paragraph = reopened
+          .toDocument()
+          .package.document.content.find(
+            (block) =>
+              block.type === "paragraph" && block.paraId === target?.id,
+          );
+        expect(paragraph).toMatchObject({
+          formatting: { alignment: acceptLeft ? "right" : "left" },
+        });
+      }
+    }
+  });
+
+  test("a merge through the author's move destination keeps the requested style", async () => {
+    const document = fromMarkdown("Left.\n\nMiddle.\n\nEnd.");
+    const paragraph = document.package.document.content[1];
+    if (paragraph?.type !== "paragraph")
+      throw new Error("Missing middle paragraph");
+    paragraph.pPrMark = { kind: "moveTo", info: { id: 1, author: "Batch" } };
+    const reviewer = await open(await createDocx(document), "Batch");
+    const [left, middle] = textBlocks(reviewer);
+    if (!left || !middle) throw new Error("Missing merge paragraphs");
+    const result = reviewer.applyDocumentOperations(
+      {
+        version: 1,
+        mode: "tracked-changes",
+        operations: [
+          {
+            id: "left",
+            type: "mergeBlockWithNext",
+            blockId: left.id,
+            separator: " ",
+          },
+          {
+            id: "right",
+            type: "mergeBlockWithNext",
+            blockId: middle.id,
+            separator: " ",
+            mergedParagraphProperties: {
+              styleId: "Heading2",
+              numbering: { kind: "none" },
+            },
+          },
+        ],
+      },
+      { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
+    );
+    expect(result.skipped).toEqual([]);
+    expect(textBlocks(reviewer)[1]).toMatchObject({
+      text: "Middle. End.",
+      styleId: "Heading2",
+    });
+  });
+
+  for (const owner of [
+    "other author",
+    "earlier suggestion",
+    "same suggestion",
+    "same author",
+  ] as const) {
+    test(owner, async () => {
+      const suggested =
+        owner === "earlier suggestion" || owner === "same suggestion";
+      const mode = suggested ? "suggested" : "tracked-changes";
+      const base = await createDocx(fromMarkdown("Left.\n\nMiddle.\n\nEnd."));
+      const first = await open(
+        base,
+        owner === "other author" ? "First" : "Batch",
+      );
+      const [left, middle] = textBlocks(first);
+      if (!left || !middle) throw new Error("Missing merge paragraphs");
+      const split = first.applyDocumentOperations(
+        {
+          version: 1,
+          mode,
+          operations: [
+            { id: "split", type: "splitBlock", blockId: middle.id, offset: 1 },
+          ],
+        },
+        { snapshot: first.snapshot(), undefinedReferences: "refuse" },
+      );
+      expect(split.skipped).toEqual([]);
+      const reviewer =
+        owner === "other author"
+          ? await open(await first.toBuffer(), "Batch")
+          : first;
+      const group =
+        owner === "same suggestion" ? { suggestionId: "split" } : {};
+      const result = reviewer.applyDocumentOperations(
+        {
+          version: 1,
+          mode,
+          operations: [
+            {
+              id: "left",
+              type: "mergeBlockWithNext",
+              blockId: left.id,
+              separator: " ",
+              ...group,
+            },
+            {
+              id: "right",
+              type: "mergeBlockWithNext",
+              blockId: middle.id,
+              separator: " ",
+              ...group,
+              mergedParagraphProperties: {
+                styleId: "Heading2",
+                numbering: { kind: "none" },
+              },
+            },
+          ],
+        },
+        { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
+      );
+      if (owner === "same author" || owner === "same suggestion") {
+        expect(result.skipped).toEqual([]);
+        expect(textBlocks(reviewer).map((b) => b.text)).toEqual([
+          "Left. ",
+          "M iddle.",
+          "End.",
+        ]);
+      } else {
+        expect(result.applied.map(({ id }) => id)).toEqual(["right"]);
+        expect(result.skipped).toMatchObject([
+          { id: "left", reason: "pendingParagraphPropertyChange" },
+        ]);
+        expect(textBlocks(reviewer).map((b) => b.text)).toEqual([
+          "Left.",
+          "M ",
+          "iddle.",
+          "End.",
+        ]);
+      }
+    });
+  }
+});
 
 describe("a suggested list edit beside another author's inserted break", () => {
   test("a paragraph put before one a merge joins on copies the joined paragraph", async () => {

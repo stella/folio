@@ -55,6 +55,7 @@ import {
   introducedDocumentIds,
   isBlockBoundary,
   isCommentAnchorCarrierType,
+  isOwnAddedParagraphMark,
   joinPropertyChangeLink,
   type LeasedId,
   leasedIdCensus,
@@ -233,6 +234,7 @@ import {
   standsBesideBlocks,
 } from "../prosemirror/anchoredTextBoxes";
 import {
+  expectParagraphAttrs,
   expectRunPropertyChangeMarkAttrs,
   expectTableAttrs,
 } from "../prosemirror/attrs";
@@ -866,6 +868,7 @@ type CanonicalBatchOrderOptions<
 > = {
   items: readonly T[];
   doc: PMNode;
+  author: string;
   readsIncomingJoin: (item: T) => boolean;
   mode: FolioDocumentOperationMode;
 };
@@ -906,6 +909,7 @@ const orderCanonicalBatch = <
   items,
   doc,
   readsIncomingJoin,
+  author,
   mode,
 }: CanonicalBatchOrderOptions<T>): {
   ordered: T[];
@@ -965,17 +969,25 @@ const orderCanonicalBatch = <
       plan.claim.type === "merge" && plan.claim.joinsNow ? [plan.block] : [],
     ),
   );
-  // A tracked join retracting a split can consume the very mark an
-  // earlier join writes to. Preserve that order so the final explicit
-  // properties are applied after the split is taken back.
-  const retractingJoins = new Map<number, number>();
-  for (const { plan } of items)
+  // A join through an inserted break inherits what the preceding join
+  // wrote. Run it second so its own deletion owns the inherited formatting.
+  // Explicit properties need that order only when retracting our own mark.
+  const joinsInListedOrder = new Map<number, number>();
+  for (const { plan, operation } of items) {
+    if (plan.claim.type !== "merge" || plan.claim.joinsNow) continue;
+    const source = doc.nodeAt(plan.block);
+    const mark =
+      source === null ? undefined : expectParagraphAttrs(source).pPrMark;
+    const suggestionId = suggestionIdOf(mode, operation);
     if (
-      plan.claim.type === "merge" &&
-      !plan.claim.joinsNow &&
-      isInsertedPPrMark(doc.nodeAt(plan.block)?.attrs["pPrMark"])
+      (!plan.claim.setsProperties && isInsertedPPrMark(mark)) ||
+      isOwnAddedParagraphMark(mark, {
+        author,
+        ...(suggestionId === undefined ? {} : { suggestionId }),
+      })
     )
-      retractingJoins.set(plan.block, plan.address.inputIndex);
+      joinsInListedOrder.set(plan.block, plan.address.inputIndex);
+  }
   const deletedSplits = new Set(
     items.flatMap(({ operation, plan }) => {
       if (
@@ -1243,8 +1255,8 @@ const orderCanonicalBatch = <
         isDeletedPPrMark(doc.nodeAt(plan.block)?.attrs["pPrMark"])
       )
         return { addresses: [plan.block], removes: [joinEndAt(plan.block)] };
-      const retraction = retractingJoins.get(claim.next);
-      if (retraction !== undefined && retraction > plan.address.inputIndex)
+      const nextJoin = joinsInListedOrder.get(claim.next);
+      if (nextJoin !== undefined && nextJoin > plan.address.inputIndex)
         return {
           addresses: [plan.block, joinEndAt(claim.next)],
           removes: [joinEndAt(plan.block)],
@@ -7965,6 +7977,7 @@ export class CanonicalPublicOperations {
       collapsedRunStarts,
     } = orderCanonicalBatch({
       items: resolved,
+      author: options.author ?? "AI",
       doc: projected.value.doc,
       readsIncomingJoin: ({ plan, operation }) =>
         joinRunsParagraphsInto({

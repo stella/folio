@@ -284,6 +284,7 @@ export {
 } from "./batchOrder";
 export {
   allocateCommentAnchorIds,
+  isOwnAddedParagraphMark,
   planTrackedDeletion,
   type PlanTrackedDeletionOptions,
   revisionIdDemand,
