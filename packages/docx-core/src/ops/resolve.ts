@@ -5819,17 +5819,16 @@ const resolveList = ({
         resolution.ids.has(record.info.id) &&
         removesContent(record, resolution.decision)
       ) {
-        // Another removal in this batch stands between the markers and the
-        // surviving record. Hand it their piece and the closed join taking
-        // it: its own removal then routes them onward as resolving the two
-        // removals separately does.
+        // Pass the markers to the next removal even when it has no join
+        // to close. Its removal then routes them as in separate decisions.
         handKeptBeside({
           index,
           side: "before",
           from: node.info.id,
           to: record.info.id,
         });
-        pending[index + 1] = withJoinClosed(record, "before", joins.before);
+        if (record.resolutionJoins !== undefined)
+          pending[index + 1] = withJoinClosed(record, "before", joins.before);
         placed.before = true;
       }
     }
