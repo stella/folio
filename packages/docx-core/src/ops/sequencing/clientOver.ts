@@ -78,6 +78,7 @@ const RETURN_LIMIT = 3;
 
 /** Text of a batch the document no longer shows. */
 type HeldText = Omit<ReturningText, "struck"> & {
+  source: ReturningText;
   opId: string;
   returns: number;
 };
@@ -132,6 +133,7 @@ export const clientOver = (
   const localIds = new Set<string>();
   const notices: ClientNotice[] = [];
   /** In document order, each placed in `current`. */
+  const sources = new WeakMap<ClientDocumentChange, readonly ReturningText[]>();
   let held: HeldText[] = [];
   /** What a batch whose text is held struck in its place, in `current`. */
   const struck = new Map<string, readonly TextSpan[]>();
@@ -709,7 +711,8 @@ export const clientOver = (
           known: new Set(run.slice(index).map(({ batch }) => batch.opId)),
         });
       const returns = run[index]?.returns ?? 0;
-      for (const text of typed) taken.push({ ...text, opId, returns });
+      for (const text of typed)
+        taken.push({ ...text, source: text, opId, returns });
       // Its own strike goes with it: not struck any more is no decision.
       if (typed.length > 0)
         struck.set(
@@ -717,7 +720,13 @@ export const clientOver = (
           strikesOver(strikes, over, { ...documents, struck: "taken back" }),
         );
     }
-    if (taken.length > 0) held = inDocumentOrder(previous, [...held, ...taken]);
+    if (taken.length > 0) {
+      sources.set(
+        change,
+        taken.map(({ source }) => source),
+      );
+      held = inDocumentOrder(previous, [...held, ...taken]);
+    }
     const own = held.findLastIndex(({ opId }) => opId === sequenced);
     held = heldOver(
       held,
@@ -728,7 +737,9 @@ export const clientOver = (
     held = held.filter(({ opId }) => opId !== sequenced);
   };
 
-  const returnText = (type: (text: ReturningText) => boolean): void => {
+  const returnText = (
+    type: (text: ReturningText, pieces: readonly ReturningText[]) => boolean,
+  ): void => {
     // Nothing is sent before the answer, and text of a batch the room took
     // after all is not typed again.
     if (withheld !== undefined) return;
@@ -776,12 +787,15 @@ export const clientOver = (
       for (const { opId } of texts) struck.delete(opId);
       const typed =
         takesTextAt(current, at) &&
-        type({
-          at,
-          runs: joinedRuns(texts.flatMap(({ runs }) => runs)),
-          ...(author === undefined ? {} : { author }),
-          ...(strikes.length === 0 ? {} : { struck: strikes }),
-        });
+        type(
+          {
+            at,
+            runs: joinedRuns(texts.flatMap(({ runs }) => runs)),
+            ...(author === undefined ? {} : { author }),
+            ...(strikes.length === 0 ? {} : { struck: strikes }),
+          },
+          texts.map(({ source }) => source),
+        );
       typing = undefined;
       held = held.slice(texts.length);
       for (const { opId } of texts) {
@@ -1144,6 +1158,7 @@ export const clientOver = (
     receiveAck,
     receiveReject,
     receiveBroadcast,
+    takenText: (change) => sources.get(change) ?? [],
     returnText,
     get document(): Document {
       return current;

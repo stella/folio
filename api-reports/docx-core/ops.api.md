@@ -366,7 +366,8 @@ export const createClient: (document: Document_2) => {
     receiveAck: (ack: BatchAck) => void;
     receiveReject: (rejection: BatchReject) => readonly ClientDocumentChange[];
     receiveBroadcast: (batch: SequencedBatch) => Result<readonly ClientDocumentChange[], BatchRejection>;
-    returnText: (type: (text: ReturningText) => boolean) => void;
+    takenText: (change: ClientDocumentChange) => readonly ReturningText[];
+    returnText: (type: (text: ReturningText, pieces: readonly ReturningText[]) => boolean) => void;
     readonly document: Document_2;
     readonly headRev: number;
     readonly pending: readonly DocumentBatch[];

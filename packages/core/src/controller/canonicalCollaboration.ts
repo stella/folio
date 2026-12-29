@@ -16,7 +16,9 @@ import {
   type IdLeaseRefusal,
   idLeaseRemaining,
   type ReturningText,
+  sameStory,
   type SequencedBatch,
+  type TextPosition,
 } from "@stll/docx-core/ops";
 
 import type {
@@ -300,19 +302,78 @@ export const connectCanonicalRoom = async (
     reported = notices.length;
   };
 
+  // An inverse collapses positions in text it takes back. Keep the two
+  // ends on the exact pieces until they return, even across a delayed answer.
+  type End = { piece: ReturningText; offset: number };
+  let anchor: End | undefined;
+  let head: End | undefined;
+  let tracked: EditorState | undefined;
+  const forget = (): void => {
+    anchor = undefined;
+    head = undefined;
+    tracked = undefined;
+  };
+  const width = (piece: ReturningText) =>
+    piece.runs.reduce((sum, run) => sum + run.text.length, 0);
+  const capture = (change: ClientDocumentChange): void => {
+    const pieces = client.takenText(change);
+    if (!pieces.length) return;
+    const shown = session.projection.selectionAt(editor.state());
+    if (shown.isErr() || shown.value.type !== "text") return;
+    const locate = (end: TextPosition): End | undefined => {
+      let start: End | undefined;
+      for (const piece of pieces) {
+        const { at } = piece;
+        if (at.blockId !== end.blockId || !sameStory(at.story, end.story))
+          continue;
+        const offset = end.offset - at.offset;
+        // At a shared boundary follow the letter on the left.
+        if (offset > 0 && offset <= width(piece)) return { piece, offset };
+        if (offset === 0) start = { piece, offset };
+      }
+      return start;
+    };
+    anchor ??= locate(shown.value.anchor);
+    head ??= locate(shown.value.head);
+    if (anchor || head) tracked = editor.state();
+  };
+
   /** Whether the session typed again text a refused edit took with it. */
-  const typeAgain = (text: ReturningText): boolean => {
+  const typeAgain = (
+    text: ReturningText,
+    pieces: readonly ReturningText[],
+  ): boolean => {
     if (stopped || session.isComposing) return false;
     if (editor.takesLocalEdits?.() === false) return false;
+    if (tracked && tracked !== editor.state()) forget();
+    const offsetInGroup = (end: End | undefined) => {
+      if (!end) return undefined;
+      let offset = 0;
+      for (const piece of pieces) {
+        if (piece === end.piece) return offset + end.offset;
+        offset += width(piece);
+      }
+      return undefined;
+    };
+    const offsets = {
+      anchor: offsetInGroup(anchor),
+      head: offsetInGroup(head),
+    };
+    if (offsets.anchor !== undefined) anchor = undefined;
+    if (offsets.head !== undefined) head = undefined;
     const { struck, ...alone } = text;
-    let prepared = session.prepareReturnedText(editor.state(), text);
+    let prepared = session.prepareReturnedText(editor.state(), text, offsets);
     // Where what it struck cannot be struck again, the text goes back alone.
     if (prepared.isErr() && struck !== undefined)
-      prepared = session.prepareReturnedText(editor.state(), alone);
-    return prepared.isOk() && editor.publish(prepared.value).isOk();
+      prepared = session.prepareReturnedText(editor.state(), alone, offsets);
+    const typed = prepared.isOk() && editor.publish(prepared.value).isOk();
+    if (typed && (anchor || head)) tracked = editor.state();
+    return typed;
   };
 
   const show = (change: ClientDocumentChange): boolean => {
+    if (tracked && tracked !== editor.state()) forget();
+    capture(change);
     const prepared = session.prepareRemote(editor.state(), change);
     if (prepared.isErr()) {
       if (prepared.error.reason === "noChange") return true;
@@ -320,6 +381,7 @@ export const connectCanonicalRoom = async (
       return false;
     }
     const published = editor.publish(prepared.value);
+    if (anchor || head) tracked = editor.state();
     if (published.isErr()) {
       diverge(published.error.message, published.error);
       return false;
@@ -401,6 +463,7 @@ export const connectCanonicalRoom = async (
         const item = inbox.shift();
         if (item === undefined || !receive(item)) break;
         client.returnText(typeAgain);
+        if (tracked && client.waitingTexts === 0) forget();
         reportRefusals();
       }
     } finally {
