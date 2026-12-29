@@ -31,9 +31,21 @@ as different actors. A fresh decision can include the other tab’s changes.
 The authority keeps changed keys beside each journal entry and rebuilds
 them on replay. A removal checks those keys against what disappears from
 the complete batch, including nested content and section links. A change
-that was later undone still calls for a fresh decision. Two copies of the
-same picture can share a relationship, so editing one can also require a
-fresh decision on the other.
+that was later undone still calls for a fresh decision. Removing a reply
+checks that reply individually. Removing the anchor checks the entire thread.
+
+The check protects entered values in checkboxes, lists and date controls.
+It does not protect settings of parts removed as a whole, such as cell
+shading, row settings or other control properties. Switching off a header
+can hide an edit to it. Removing a comment can leave a note referenced
+only from that comment without a visible reference. A shared header
+or footer can require a fresh decision even if another section keeps it.
+Two copies of the same picture can share a relationship, so editing one
+can also require a fresh decision on the other.
+
+Reload open tabs when upgrading. An older tab can advance a waiting
+decision's base past a change the reviewer has not seen. The authority
+cannot distinguish that request from a fresh decision.
 
 When a refusal requires a `replaced` change, the affected session clears
 both Undo and Redo and reports the counts through `onHistoryDrop`. Fresh

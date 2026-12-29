@@ -872,7 +872,14 @@ export const clientOver = (
       );
     }
     const normalized = { ...validated.value, ops: normalizedOps };
+    // An earlier optimistic removal can still hide a confirmed edit.
+    const earlier = entries.at(-1)?.unseen;
+    const unseen = new Set<string>();
+    if (earlier?.size)
+      for (const key of dependentChanges(confirmed, current).removed)
+        if (earlier.has(key)) unseen.add(key);
     entries.push({
+      ...(unseen.size ? { unseen } : {}),
       batch: normalized,
       inverse: applied.value.inverse,
       effects: applied.value.effects,
@@ -1067,11 +1074,7 @@ export const clientOver = (
       // temporarily hide this part, then expose it when refused.
       let changed: string[] | undefined;
       for (const entry of entries) {
-        if (
-          entry.status !== PENDING_STATUSES.QUEUED ||
-          entry.batch.actor === next.actor
-        )
-          continue;
+        if (entry.batch.actor === next.actor) continue;
         changed ??= dependentChanges(confirmed, applied.value.document).changed;
         entry.unseen ??= new Set();
         for (const key of changed) entry.unseen.add(key);

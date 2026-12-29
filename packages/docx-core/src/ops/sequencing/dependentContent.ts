@@ -28,14 +28,33 @@ const bindings = (parts: Parts, section?: SectionProperties) => {
     add(parts, `footers:${ref.rId}`, ref);
 };
 
+const changedRoots = <T>(
+  a: readonly T[],
+  b: readonly T[],
+  visit: (value: T, peer: T | undefined) => void,
+) => {
+  if (a === b) return;
+  const { start, previousEnd } = changedListBounds(a, b);
+  for (let i = start; i < previousEnd; i++) {
+    const item = a.at(i);
+    if (item !== undefined && item !== b.at(i)) visit(item, b.at(i));
+  }
+};
+
 // Inspect only changed roots. A nested paragraph identifies the contents of
 // a cell or text box even when a decision names only its outermost host.
 const collect = (
   parts: Parts,
   nodes: readonly (InlineNode | BlockContent)[],
   nested = false,
+  peer?: BlockContent,
 ): void => {
   for (const node of nodes) {
+    if (node.type === "blockSdt" || node.type === "inlineSdt") {
+      const { id, checked, dropdownLastValue, dateValueISO } = node.properties;
+      if (id !== undefined)
+        add(parts, `control:${id}`, [checked, dropdownLastValue, dateValueISO]);
+    }
     switch (node.type) {
       case "paragraph":
         bindings(parts, node.sectionProperties);
@@ -43,10 +62,17 @@ const collect = (
           add(parts, node.paraId ? `p:${idKey(node.paraId)}` : UNKNOWN, node);
         collect(parts, node.content);
         break;
-      case "table":
-        for (const row of node.rows)
-          for (const cell of row.cells) collect(parts, cell.content, true);
+      case "table": {
+        const rows = peer?.type === "table" ? peer.rows : [];
+        changedRoots(node.rows, rows, (row, other) =>
+          changedRoots(row.cells, other?.cells ?? [], (cell, mate) =>
+            changedRoots(cell.content, mate?.content ?? [], (child, next) =>
+              collect(parts, [child], true, next),
+            ),
+          ),
+        );
         break;
+      }
       case "blockCustomXml":
       case "blockSdt":
         collect(parts, node.content, nested);
@@ -108,32 +134,21 @@ const collect = (
   }
 };
 
-const changedRoots = <T>(
-  a: readonly T[],
-  b: readonly T[],
-  visit: (value: T) => void,
-) => {
-  if (a === b) return;
-  const { start, previousEnd } = changedListBounds(a, b);
-  for (let i = start; i < previousEnd; i++) {
-    const item = a.at(i);
-    if (item !== undefined && item !== b.at(i)) visit(item);
-  }
-};
-
 const partsIn = ({ package: a }: Document, { package: b }: Document) => {
   const parts: Parts = new Map();
   if (a.document.finalSectionProperties !== b.document.finalSectionProperties)
     bindings(parts, a.document.finalSectionProperties);
-  changedRoots(a.document.content, b.document.content, (node) =>
-    collect(parts, [node]),
+  changedRoots(a.document.content, b.document.content, (node, peer) =>
+    collect(parts, [node], false, peer),
   );
   changedRoots(
     a.document.comments ?? [],
     b.document.comments ?? [],
     (comment) => {
-      add(parts, `comment:${comment.parentId ?? comment.id}`, comment);
-      collect(parts, comment.content, true);
+      add(parts, `comment:${comment.id}`, comment);
+      if (comment.parentId !== undefined)
+        add(parts, `thread:${comment.parentId}`, comment);
+      collect(parts, comment.content);
     },
   );
   for (const kind of ["footnotes", "endnotes"] as const) {
@@ -168,6 +183,11 @@ export const dependentChanges = (
     const previous = old.get(key) ?? [],
       current = next.get(key) ?? [];
     if (equalForStaleness(previous, current)) continue;
+    // A reply changes the thread, but removing it leaves the anchor.
+    if (key.startsWith("thread:")) {
+      changed.push(key.replace("thread:", "comment:"));
+      continue;
+    }
     changed.push(key);
     if (
       key === UNKNOWN ||
