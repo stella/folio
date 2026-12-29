@@ -238,6 +238,7 @@ test("password input opens for reading until a plain document replaces it", asyn
     await editor.loadBuffer(bytes);
     expect(errors.at(-1)).toMatchObject({ code: "DOCX_PASSWORD_REQUIRED" });
     expect(editor.editorView.value).toBe(view);
+    expect(editor.isReady.value).toBe(true);
     expect(view.editable).toBe(false);
     expect(await editor.save()).toBeNull();
     await editor.loadBuffer(
@@ -385,6 +386,11 @@ test("canonical edits save and reopen the canonical text and paragraph identity"
       createEmptyDocument({ initialText: "Start" }),
     );
     await editor.loadBuffer(bytes);
+    expect(editor.isReady.value).toBe(true);
+    const ordinaryReload = editor.loadBuffer(bytes);
+    expect(editor.isReady.value).toBe(false);
+    await ordinaryReload;
+    expect(editor.isReady.value).toBe(true);
     const detachedRead =
       editor.getDocument() ?? panic("Expected canonical document snapshot");
     detachedRead.package.document.content = [];

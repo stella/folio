@@ -1478,8 +1478,7 @@ export function useDocxEditor(
     if (destroyed) return;
     const generation = (loadGeneration += 1);
     parseError.value = null;
-    const readyBeforeLoad = isReady.value;
-    if (!docModel.value) isReady.value = false;
+    isReady.value = false;
     try {
       // The editor keeps the document to itself until it seeds a session.
       const opened = await openEditorDocx(buffer, {
@@ -1498,7 +1497,7 @@ export function useDocxEditor(
         docModel.value &&
         (protectedView.value || error instanceof DocxEncryptionError)
       )
-        isReady.value = readyBeforeLoad;
+        isReady.value = manager.readCurrentState() !== null;
       else {
         isReady.value = false;
         parseError.value = error.message;

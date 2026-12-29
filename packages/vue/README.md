@@ -38,6 +38,7 @@ and collaboration even in editing mode. Both `save()` and `getDocx()` return
 `null` because exporting a new DOCX would remove the original protection.
 The runtime `Document.editorProtection` field travels with model copies.
 Markdown and ProseMirror projections remain readable, just like copied text.
+The editor lock leaves displayed text unencrypted, so a host can rebuild a file from it.
 A plain DOCX keeps its usual editing and saving behavior.
 
 Handle `onError` and check `isDocxEncryptionError(error)` from
