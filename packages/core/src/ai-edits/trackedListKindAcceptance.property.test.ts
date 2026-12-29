@@ -375,6 +375,91 @@ const outcomes = async (base: ArrayBuffer, { earlier, batch }: Case) => {
   return { accepted: kinds(accepted), direct: kinds(direct) };
 };
 
+describe("a merge chain through an inserted break", () => {
+  for (const owner of [
+    "other author",
+    "earlier suggestion",
+    "same suggestion",
+    "same author",
+  ] as const) {
+    test(owner, async () => {
+      const suggested =
+        owner === "earlier suggestion" || owner === "same suggestion";
+      const mode = suggested ? "suggested" : "tracked-changes";
+      const base = await createDocx(fromMarkdown("Left.\n\nMiddle.\n\nEnd."));
+      const first = await open(
+        base,
+        owner === "other author" ? "First" : "Batch",
+      );
+      const [left, middle] = textBlocks(first);
+      if (!left || !middle) throw new Error("Missing merge paragraphs");
+      const split = first.applyDocumentOperations(
+        {
+          version: 1,
+          mode,
+          operations: [
+            { id: "split", type: "splitBlock", blockId: middle.id, offset: 1 },
+          ],
+        },
+        { snapshot: first.snapshot(), undefinedReferences: "refuse" },
+      );
+      expect(split.skipped).toEqual([]);
+      const reviewer =
+        owner === "other author"
+          ? await open(await first.toBuffer(), "Batch")
+          : first;
+      const group =
+        owner === "same suggestion" ? { suggestionId: "split" } : {};
+      const result = reviewer.applyDocumentOperations(
+        {
+          version: 1,
+          mode,
+          operations: [
+            {
+              id: "left",
+              type: "mergeBlockWithNext",
+              blockId: left.id,
+              separator: " ",
+              ...group,
+            },
+            {
+              id: "right",
+              type: "mergeBlockWithNext",
+              blockId: middle.id,
+              separator: " ",
+              ...group,
+              mergedParagraphProperties: {
+                styleId: "Heading2",
+                numbering: { kind: "none" },
+              },
+            },
+          ],
+        },
+        { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
+      );
+      if (owner === "same author" || owner === "same suggestion") {
+        expect(result.skipped).toEqual([]);
+        expect(textBlocks(reviewer).map((b) => b.text)).toEqual([
+          "Left. ",
+          "M iddle.",
+          "End.",
+        ]);
+      } else {
+        expect(result.applied.map(({ id }) => id)).toEqual(["right"]);
+        expect(result.skipped).toMatchObject([
+          { id: "left", reason: "pendingParagraphPropertyChange" },
+        ]);
+        expect(textBlocks(reviewer).map((b) => b.text)).toEqual([
+          "Left.",
+          "M ",
+          "iddle.",
+          "End.",
+        ]);
+      }
+    });
+  }
+});
+
 describe("a suggested list edit beside another author's inserted break", () => {
   test("a paragraph put before one a merge joins on copies the joined paragraph", async () => {
     const base = await numberedDocx();

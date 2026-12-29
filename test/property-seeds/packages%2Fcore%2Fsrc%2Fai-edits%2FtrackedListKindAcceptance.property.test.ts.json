@@ -7,6 +7,14 @@
       "counterexample": "[{\"earlier\":[[{\"type\":\"delete\",\"at\":11}]],\"batch\":[{\"type\":\"merge\",\"at\":10,\"properties\":{\"styleId\":\"Heading2\",\"numbering\":\"none\"}},{\"type\":\"insertBefore\",\"at\":10,\"numbering\":\"none\",\"styleId\":undefined},{\"type\":\"split\",\"at\":0,\"offset\":1}]}]",
       "note": "#4621: a paragraph put before a merge following a whole deletion copies the merged heading",
       "date": "2026-12-19"
+    },
+    {
+      "seed": 246111399,
+      "path": "15:4:4:5:7:10",
+      "digest": "2d55b1ec",
+      "counterexample": "[{\"earlier\":[[{\"type\":\"split\",\"at\":4,\"offset\":1},{\"type\":\"delete\",\"at\":0}]],\"batch\":[{\"type\":\"merge\",\"at\":2,\"properties\":undefined},{\"type\":\"merge\",\"at\":3,\"properties\":{\"styleId\":\"Heading2\",\"numbering\":\"none\"}}]}]",
+      "note": "A merge across another author's inserted break keeps the later join's pending heading change.",
+      "date": "2026-12-29"
     }
   ]
 }

@@ -233,6 +233,7 @@ import {
   standsBesideBlocks,
 } from "../prosemirror/anchoredTextBoxes";
 import {
+  expectParagraphAttrs,
   expectRunPropertyChangeMarkAttrs,
   expectTableAttrs,
 } from "../prosemirror/attrs";
@@ -866,6 +867,7 @@ type CanonicalBatchOrderOptions<
 > = {
   items: readonly T[];
   doc: PMNode;
+  author: string;
   readsIncomingJoin: (item: T) => boolean;
   mode: FolioDocumentOperationMode;
 };
@@ -906,6 +908,7 @@ const orderCanonicalBatch = <
   items,
   doc,
   readsIncomingJoin,
+  author,
   mode,
 }: CanonicalBatchOrderOptions<T>): {
   ordered: T[];
@@ -969,13 +972,20 @@ const orderCanonicalBatch = <
   // earlier join writes to. Preserve that order so the final explicit
   // properties are applied after the split is taken back.
   const retractingJoins = new Map<number, number>();
-  for (const { plan } of items)
+  // Another reviewer's inserted mark stays until acceptance. Joins
+  // through it keep the usual order and respect pending property changes.
+  for (const { plan, operation } of items) {
+    if (plan.claim.type !== "merge" || plan.claim.joinsNow) continue;
+    const source = doc.nodeAt(plan.block);
+    const mark =
+      source === null ? undefined : expectParagraphAttrs(source).pPrMark;
     if (
-      plan.claim.type === "merge" &&
-      !plan.claim.joinsNow &&
-      isInsertedPPrMark(doc.nodeAt(plan.block)?.attrs["pPrMark"])
+      mark?.kind === "ins" &&
+      mark.info.author === author &&
+      mark.info.suggestionId === suggestionIdOf(mode, operation)
     )
       retractingJoins.set(plan.block, plan.address.inputIndex);
+  }
   const deletedSplits = new Set(
     items.flatMap(({ operation, plan }) => {
       if (
@@ -7965,6 +7975,7 @@ export class CanonicalPublicOperations {
       collapsedRunStarts,
     } = orderCanonicalBatch({
       items: resolved,
+      author: options.author ?? "AI",
       doc: projected.value.doc,
       readsIncomingJoin: ({ plan, operation }) =>
         joinRunsParagraphsInto({
