@@ -3,7 +3,10 @@ import { expect, test } from "bun:test";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
-import { FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION as version } from "../document-operations";
+import {
+  FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION as version,
+  type FolioDocumentOperationBatch,
+} from "../document-operations";
 import {
   control,
   documentXml,
@@ -105,7 +108,7 @@ for (const place of ["body", "cell", "note"] as const) {
           await fixture(place, markup),
           { author: "Reviewer" },
         );
-        const batch = {
+        const batch: FolioDocumentOperationBatch = {
           version,
           mode: "tracked-changes",
           operations: [
@@ -119,7 +122,7 @@ for (const place of ["body", "cell", "note"] as const) {
                   replace: "",
                 },
           ],
-        } as const;
+        };
         const story = { type: "footnote", noteId: 1 } as const;
         const result =
           place === "note"
@@ -131,6 +134,7 @@ for (const place of ["body", "cell", "note"] as const) {
                 undefinedReferences: "refuse",
               })
             : reviewer.applyDocumentOperations(batch, {
+                snapshot: reviewer.snapshot(),
                 undefinedReferences: "refuse",
               });
         if (
@@ -255,7 +259,7 @@ for (const move of ["moveFrom", "moveTo"] as const) {
           mode: "tracked-changes",
           operations: [{ id: "b", type: "deleteBlock", blockId: TARGET }],
         },
-        { undefinedReferences: "refuse" },
+        { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
       );
       const bytes = await reviewer.toBuffer();
       const xml = await documentXml(bytes);
