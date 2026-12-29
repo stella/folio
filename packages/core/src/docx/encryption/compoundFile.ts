@@ -10,7 +10,7 @@ import { Result } from "better-result";
 
 import { decodeText } from "../../utils/textEncoding";
 import { joinBytes } from "./cryptoBytes";
-import { DOCX_ENCRYPTION_ERROR_CODES, DocxEncryptionError } from "./errors";
+import { DOCX_ENCRYPTION_ERROR_CODES as codes, openingError } from "./errors";
 
 const HEADER_BYTES = 512;
 const DIRECTORY_RECORD_BYTES = 128;
@@ -217,10 +217,7 @@ const loadFat = (file: Uint8Array, header: CompoundHeader): number[] => {
 
 const checkStreamSize = (bytes: number, limit?: number) => {
   if (limit !== undefined && bytes > limit)
-    throw new DocxEncryptionError({
-      code: DOCX_ENCRYPTION_ERROR_CODES.RESOURCE_LIMIT,
-      message: "Descriptor exceeds the opening limit.",
-    });
+    throw openingError(codes.RESOURCE_LIMIT);
 };
 
 const followSectorChain = (

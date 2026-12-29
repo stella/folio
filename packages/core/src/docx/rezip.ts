@@ -1165,6 +1165,7 @@ export const publishCanonicalImageResources = async ({
   compressionLevel,
   rebind,
 }: PublishCanonicalImageResourcesOptions): Promise<readonly string[]> => {
+  assertDocumentWritable(document);
   const rebindingParts: string[] = [];
   await publishCanonicalMediaReplacements({ document, zip, compressionLevel });
   const baseline = getDocumentSourceBaseline(document);
@@ -3265,6 +3266,7 @@ export async function collectHeaderFooterUpdates(
     refilledParagraphs,
   }: CollectHeaderFooterUpdatesOptions,
 ): Promise<Map<string, string>> {
+  assertDocumentWritable(doc);
   const updates = new Map<string, string>();
   const rels = doc.package.relationships;
   if (!rels) {
@@ -3468,6 +3470,7 @@ export const patchNotePartXml = ({
   originalXml,
   changedParaIds,
 }: PatchNotePartXmlOptions): NotePartPatch => {
+  assertDocumentWritable(doc);
   const { fromOriginal } = notePartSerializations(doc, elementName);
   const { currentXml, baselineXml, replacementXml } = fromOriginal(originalXml);
   return buildPatchedNotePartXml({
@@ -4577,6 +4580,7 @@ export const withNotePartsFromSource = async ({
   changedNoteParaIds,
   compressionLevel = 6,
 }: WithNotePartsFromSourceOptions): Promise<ArrayBuffer> => {
+  assertDocumentWritable(document);
   const [sourceZip, savedZip] = await Promise.all([
     readPackageForSave(source),
     readPackageForSave(saved),

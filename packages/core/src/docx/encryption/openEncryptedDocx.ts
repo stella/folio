@@ -22,6 +22,7 @@ import {
   DOCX_ENCRYPTION_ERROR_CODES,
   DocxEncryptionError,
   LEGACY_CONTAINER_MESSAGE,
+  openingError,
 } from "./errors";
 
 export type DecryptDocxOptions = {
@@ -88,10 +89,7 @@ export const decryptPackage = async (
     contents === COMPOUND_FILE_CONTENTS.unreadable &&
     options.checkBudget !== undefined
   )
-    throw new DocxEncryptionError({
-      code: DOCX_ENCRYPTION_ERROR_CODES.DECRYPTION_FAILED,
-      message: "Unreadable compound file.",
-    });
+    throw openingError(DOCX_ENCRYPTION_ERROR_CODES.DECRYPTION_FAILED);
   if (contents === COMPOUND_FILE_CONTENTS.otherFormat) {
     throw new DocxEncryptionError({
       code: DOCX_ENCRYPTION_ERROR_CODES.LEGACY_FORMAT,
@@ -125,10 +123,7 @@ export const decryptPackage = async (
   if (options.checkBudget !== undefined) {
     const { encryptedPackage } = streams;
     if (options.password.length > MAX_PASSWORD_UNITS)
-      throw new DocxEncryptionError({
-        code: DOCX_ENCRYPTION_ERROR_CODES.RESOURCE_LIMIT,
-        message: "Protected document exceeds opening limits.",
-      });
+      throw openingError(DOCX_ENCRYPTION_ERROR_CODES.RESOURCE_LIMIT);
     if (
       encryptedPackage.length < LENGTH_BYTES ||
       new DataView(
@@ -137,10 +132,7 @@ export const decryptPackage = async (
         LENGTH_BYTES,
       ).getBigUint64(0, true) > BigInt(encryptedPackage.length - LENGTH_BYTES)
     )
-      throw new DocxEncryptionError({
-        code: DOCX_ENCRYPTION_ERROR_CODES.DECRYPTION_FAILED,
-        message: "Invalid encrypted package size.",
-      });
+      throw openingError(DOCX_ENCRYPTION_ERROR_CODES.DECRYPTION_FAILED);
   }
   const descriptor = parseAgileEncryptionInfo(
     streams.encryptionInfo,

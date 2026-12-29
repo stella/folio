@@ -3962,7 +3962,8 @@ const applyDocumentOpForPurpose = ({
   input,
   purpose,
 }: ApplyDocumentOpOptions): Result<AppliedDocumentOp, DocumentOpRefusal> => {
-  if (isProtectedDocument(document))
+  const viewing = purpose === "resolved" || purpose === "markup-view";
+  if (!viewing && isProtectedDocument(document))
     return Result.err(
       refusal(
         input,

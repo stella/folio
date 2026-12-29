@@ -370,6 +370,7 @@ const decryptEncryptedPackage = async (
     length += part.length;
   }
 
+  checkBudget?.();
   if (plaintextSize > length) {
     throw new DocxEncryptionError({
       code: DOCX_ENCRYPTION_ERROR_CODES.DECRYPTION_FAILED,

@@ -5,7 +5,7 @@ import { EditorState } from "prosemirror-state";
 import { serializeDocumentToDocx } from "@stll/docx-core";
 import { ProtectedDocumentError } from "@stll/docx-core/model";
 import * as ops from "@stll/docx-core/ops";
-import { DOCX_MAX_INPUT_BYTES } from "@stll/docx-core/zip";
+import { DOCX_MAX_INPUT_BYTES, ZipArchive } from "@stll/docx-core/zip";
 
 import {
   editorAccess,
@@ -38,10 +38,14 @@ import {
   PROTECTED_READ_ONLY,
 } from "../docx/protectedDocument";
 import {
+  collectHeaderFooterUpdates,
   createDocx,
   createEmptyDocx,
+  patchNotePartXml,
+  publishCanonicalImageResources,
   repackDocx,
   repackDocxFromRaw,
+  withNotePartsFromSource,
 } from "../docx/rezip";
 import { attemptSelectiveSave } from "../docx/selectiveSave";
 import {
@@ -179,15 +183,34 @@ test("opening budgets are distinct from a wrong password", async () => {
   );
   if (opened.isOk()) expect.unreachable("Expected a size refusal");
   expect(opened.error).toMatchObject({ code: codes.RESOURCE_LIMIT });
+});
+test("long foreground batches consume the opening budget", () => {
   let now = 0;
-  const check = openingBudget(() => now);
+  const { checkBudget: check } = openingBudget(() => now);
+  for (let i = 0; i < 19; i++) {
+    now += 1500;
+    check();
+  }
+  now += 1500;
+  expect(check).toThrow(expect.objectContaining({ code: codes.TIME_LIMIT }));
+});
+test("a hidden interval between checks does not consume active time", () => {
+  let now = 0;
+  const page = Object.assign(new EventTarget(), { hidden: false });
+  const { checkBudget: check, dispose } = openingBudget(() => now, page);
+  now += 250;
+  page.hidden = true;
+  page.dispatchEvent(new Event("visibilitychange"));
   now += 60000;
+  page.hidden = false;
+  page.dispatchEvent(new Event("visibilitychange"));
   check();
   for (let i = 0; i < 59; i++) {
     now += 500;
     check();
   }
-  now += 500;
+  now += 250;
+  dispose();
   expect(check).toThrow(expect.objectContaining({ code: codes.TIME_LIMIT }));
 });
 
@@ -277,6 +300,41 @@ test("the budget is consulted before and after the integrity operation", async (
   }
 }, 120_000);
 
+test("the last decrypted segment still consumes the budget", async () => {
+  const decrypt = spyOn(crypto.subtle, "decrypt");
+  try {
+    let checked = 0;
+    await decryptPackage(fixture(), {
+      password: options.password,
+      checkBudget: () => {
+        checked = decrypt.mock.calls.length;
+      },
+    });
+    expect(checked).toBeGreaterThan(0);
+    expect(checked).toBe(decrypt.mock.calls.length);
+  } finally {
+    decrypt.mockRestore();
+  }
+}, 120_000);
+
+test("time spent parsing counts before a protected model is published", async () => {
+  let time = 0;
+  const clock = spyOn(performance, "now").mockImplementation(() => time);
+  try {
+    let elapsed = 0;
+    const result = await openEditorDocx(fixture(), options, {
+      now: () => (elapsed += 20),
+      yield: async () => {
+        time += 30_000;
+      },
+    });
+    expect(time).toBeGreaterThanOrEqual(30_000);
+    expect(failure(result)).toMatchObject({ code: codes.TIME_LIMIT });
+  } finally {
+    clock.mockRestore();
+  }
+}, 120_000);
+
 test("copies, combinations and direct writers retain the protected document policy", async () => {
   const plain = (await openOwnedCanonicalDocx(await createEmptyDocx())).unwrap()
     .document;
@@ -354,7 +412,38 @@ test("classified standalone edits and output paths refuse protected models", asy
     expect(output).rejects.toBeInstanceOf(ProtectedDocumentError);
   const sync = (write: () => unknown) =>
     expect(write).toThrow(ProtectedDocumentError);
+  const notes = {
+    source: bytes,
+    saved: bytes,
+    changedNoteParaIds: new Set<string>(),
+  };
+  const saved = await withNotePartsFromSource({ document: plain, ...notes });
+  expect((await openOwnedCanonicalDocx(saved)).isOk()).toBe(true);
+  const sourceZip = new ZipArchive();
   await exercise(standaloneAccess, {
+    collectHeaderFooterUpdates: () =>
+      writer(collectHeaderFooterUpdates(doc, { sourceZip })),
+    publishCanonicalImageResources: () =>
+      writer(
+        publishCanonicalImageResources({
+          document: doc,
+          zip: new ZipArchive(),
+          sourceZip,
+          rebind: true,
+          compressionLevel: 6,
+        }),
+      ),
+    patchNotePartXml: () =>
+      sync(() =>
+        patchNotePartXml({
+          doc,
+          elementName: "footnote",
+          originalXml: "<w:footnotes/>",
+          changedParaIds: new Set(),
+        }),
+      ),
+    withNotePartsFromSource: () =>
+      writer(withNotePartsFromSource({ document: doc, ...notes })),
     applyBatch: () => blocked(ops.applyBatch(doc, [op])),
     applyClientBatch: () => blocked(ops.applyClientBatch(doc, batch)),
     applyClientBatches: () => blocked(ops.applyClientBatches(doc, [batch])),

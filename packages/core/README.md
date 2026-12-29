@@ -82,6 +82,15 @@ in text measurement can move a line across a page break. Match the reader's
 fonts and field clock. Cache the result with the document version, font set,
 clock and engine version (`docxBlockPagesVersion`).
 
+## Password-protected documents
+
+The interactive editor opens Agile-encrypted DOCX files for reading, copying,
+searching and printing. Editing and DOCX export are unavailable. Hosts can
+check `isProtectedDocument(document)` from `@stll/docx-core/model`.
+This editor policy leaves the displayed text readable, so a host can rebuild
+a file from it. The policy does not cover hosts that import individual source
+files directly.
+
 ## Review display configuration
 
 `ReviewDisplayMode` is `all-markup | final | original`.

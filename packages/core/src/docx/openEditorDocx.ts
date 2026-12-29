@@ -15,39 +15,37 @@ import {
 import {
   DOCX_ENCRYPTION_ERROR_CODES as codes,
   DocxEncryptionError,
-  type DocxEncryptionErrorCode,
-  LEGACY_CONTAINER_MESSAGE,
+  openingError as failed,
 } from "./encryption/errors";
 import type { ParseOptions } from "./parser";
 import { protectDocument } from "./protectedDocument";
 
 const OPEN_BUDGET_MS = 30_000;
 
-const messages = {
-  [codes.PASSWORD_REQUIRED]: "A password is required to open this document.",
-  [codes.PASSWORD_INVALID]: "The password is incorrect.",
-  [codes.ENCRYPTION_UNSUPPORTED]: "This encryption format is unsupported.",
-  [codes.LEGACY_FORMAT]: LEGACY_CONTAINER_MESSAGE,
-  [codes.TIME_LIMIT]: "Opening timed out. Please try again.",
-  [codes.RESOURCE_LIMIT]: "The document exceeds the editor's opening limits.",
-  [codes.DECRYPTION_FAILED]: "Cannot read this protected document.",
-} satisfies Record<DocxEncryptionErrorCode, string>;
-
-const failed = (code: DocxEncryptionErrorCode) =>
-  new DocxEncryptionError({ code, message: messages[code] });
-
-// Don't charge background tabs or suspension gaps against active work.
-// Fixed byte and iteration limits apply even while the clock is paused.
-export const openingBudget = (now = () => performance.now()) => {
+// Account for visibility transitions even when a whole background interval
+// falls between checks. Slow foreground work counts in full.
+export const openingBudget = (
+  now = () => performance.now(),
+  page:
+    | (EventTarget & { readonly hidden: boolean })
+    | undefined = typeof document === "undefined" ? undefined : document,
+) => {
   let last = now(),
+    hidden = page?.hidden,
     remaining = OPEN_BUDGET_MS;
-  return () => {
+  const tick = () => {
     const current = now();
-    const elapsed = current - last;
+    if (!hidden) remaining -= current - last;
     last = current;
-    const hidden = typeof document !== "undefined" && document.hidden;
-    if (!hidden && elapsed < 1000) remaining -= elapsed;
-    if (remaining <= 0) throw failed(codes.TIME_LIMIT);
+    hidden = page?.hidden;
+  };
+  page?.addEventListener("visibilitychange", tick);
+  return {
+    checkBudget: () => {
+      tick();
+      if (remaining <= 0) throw failed(codes.TIME_LIMIT);
+    },
+    dispose: () => page?.removeEventListener("visibilitychange", tick),
   };
 };
 
@@ -74,6 +72,7 @@ export const openEditorDocx = async (
   const size = input instanceof Blob ? input.size : input.byteLength;
   if (size > DOCX_MAX_INPUT_BYTES)
     return Result.err(failed(codes.RESOURCE_LIMIT));
+  const { checkBudget, dispose } = openingBudget();
   return Result.tryPromise({
     try: async () => {
       const bytes =
@@ -83,10 +82,16 @@ export const openEditorDocx = async (
       const { decryptPackage } = await import("./encryption/openEncryptedDocx");
       const { data, wasEncrypted } = await decryptPackage(bytes, {
         password,
-        checkBudget: openingBudget(),
+        checkBudget,
       });
       if (!wasEncrypted) throw failed(codes.DECRYPTION_FAILED);
-      const opened = await openOwnedCanonicalDocx(data, options, scheduler);
+      const opened = await openOwnedCanonicalDocx(
+        data,
+        options,
+        scheduler,
+        checkBudget,
+      );
+      checkBudget();
       if (opened.isErr()) throw failed(codes.DECRYPTION_FAILED);
       protectDocument(opened.value.document);
       return opened.value;
@@ -98,5 +103,5 @@ export const openEditorDocx = async (
           ? error.code
           : codes.DECRYPTION_FAILED,
       ),
-  });
+  }).finally(dispose);
 };

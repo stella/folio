@@ -181,6 +181,18 @@ for (const decision of ["accept", "reject"] as const)
       },
     };
     const view = resolvedDocumentView(repeated, decision);
+    const protectedSource: Document = {
+      ...repeated,
+      editorProtection: "password",
+    };
+    const before = structuredClone(protectedSource);
+    for (const project of [resolvedDocumentView, resolvedMarkupDocumentView]) {
+      const result = project(protectedSource, decision);
+      expect(result.unresolved).toEqual([]);
+      expect(result.document.editorProtection).toBe("password");
+      expect(result.document.package).toEqual(view.document.package);
+      expect(protectedSource).toEqual(before);
+    }
     expect(view.unresolved).toEqual([]);
     const read = (blocks: readonly unknown[]) =>
       blocks.map((block) => {

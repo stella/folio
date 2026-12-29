@@ -194,7 +194,7 @@ export const standaloneAccess = {
   blockCommentRetirement: "read",
   captureStoryParts: "read",
   changeListFormat: "edit",
-  collectHeaderFooterUpdates: "read",
+  collectHeaderFooterUpdates: "save",
   combineEditEffects: "copy",
   combineEdits: "copy",
   commentDocumentIssue: "read",
@@ -246,7 +246,7 @@ export const standaloneAccess = {
   noteUsesCustomMark: "read",
   orphanRootCommentIds: "read",
   paragraphsThroughTextBoxes: "read",
-  patchNotePartXml: "read",
+  patchNotePartXml: "save",
   pendingSuggestionIdsIn: "read",
   physicalPositionAtEditorOffset: "read",
   planCounterRevisions: "read",
@@ -255,7 +255,7 @@ export const standaloneAccess = {
   planTrackedReplace: "read",
   planWholeParagraphReplacement: "read",
   projectCanonicalStory: "read",
-  publishCanonicalImageResources: "read",
+  publishCanonicalImageResources: "save",
   readBilingualDocument: "read",
   reconcileDocumentPartRelationships: "copy",
   referencedStyleIdsOf: "read",
@@ -298,7 +298,7 @@ export const standaloneAccess = {
   tryTrackedInsertionGroup: "read",
   validateDocumentModel: "read",
   validateOpsDocument: "read",
-  withNotePartsFromSource: "read",
+  withNotePartsFromSource: "save",
   withParagraphCopies: "copy",
   withParagraphRenderings: "copy",
   withTextBoxesClosed: "copy",
@@ -307,3 +307,11 @@ export const standaloneAccess = {
   PublicDocumentFunction,
   "save" | "edit" | "copy" | "read" | "part"
 >;
+
+// A new package writer must be classified before this package can build.
+type WithNewWriter = typeof import("../src/docx/rezip") & {
+  writePackage: (document: ReadonlyDocument) => Promise<ArrayBuffer>;
+};
+type RequireClassified<K extends keyof typeof standaloneAccess> = K;
+// @ts-expect-error -- writePackage has no entry in standaloneAccess.
+export type MissingWriter = RequireClassified<DocumentFunctions<WithNewWriter>>;
