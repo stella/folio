@@ -302,33 +302,30 @@ export const serveCanonicalYjsRoom = ({
             batch.error.message,
             batch.error,
           );
+        // An interrupted drain can leave answered requests in the inbox.
+        // The journal remembers accepted submissions but omits refusals.
+        const key = submitKey(batch.value.actor, batch.value.opId);
+        if (answers.has(key)) return undefined;
         const { answer, records: added } = sequencer.submit(batch.value);
         append(added);
-        answers.set(
-          submitKey(batch.value.actor, batch.value.opId),
-          toWireJson(encodeRoomSubmission(answer)),
-        );
+        answers.set(key, toWireJson(encodeRoomSubmission(answer)));
         return answer.type === "reject" && answer.reason.cause !== undefined
           ? yjsRoomError("submissionFailed", answer.reason.message)
           : undefined;
       }
       case "lease": {
         const { actor, request, kind } = entry;
+        const key = leaseKey(actor, request);
+        if (answers.has(key)) return undefined;
         if (kind === undefined) {
           const granted = sequencer.grantIdLease(actor);
           append(granted.records);
-          answers.set(
-            leaseKey(actor, request),
-            toWireJson(encodeLeaseGrant(granted.answer)),
-          );
+          answers.set(key, toWireJson(encodeLeaseGrant(granted.answer)));
           return undefined;
         }
         const renewed = sequencer.renewIdLease({ actor, kind, request });
         append(renewed.records);
-        answers.set(
-          leaseKey(actor, request),
-          toWireJson(encodeLeaseRenewal(renewed.answer)),
-        );
+        answers.set(key, toWireJson(encodeLeaseRenewal(renewed.answer)));
         return undefined;
       }
       default: {
