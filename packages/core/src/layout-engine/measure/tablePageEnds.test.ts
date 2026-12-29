@@ -489,3 +489,54 @@ test(
   },
   propertyTestTimeout(20_000),
 );
+
+const tallAnchor = (
+  floating: NonNullable<TableBlock["floating"]>,
+): TableBlock => ({
+  ...table("tall", 100),
+  floating,
+  rows: Array.from({ length: 11 }, (_, i) => table(String(i), 100).rows).flat(),
+});
+
+test("a high anchor cannot cover text already placed", () => {
+  inFakeText(() => {
+    const { layout, lines } = layOut([
+      text("lead", 22),
+      tallAnchor({ vertAnchor: "page", tblpY: 50 }),
+    ]);
+    expect(
+      layout.pages[0]?.fragments.find((f) => f.kind === "table")?.y,
+    ).toBeGreaterThanOrEqual((lines.at(-1)?.y ?? 0) + LINE);
+  });
+});
+
+test("a bottom margin anchor leaves no empty opening sheet", () => {
+  inFakeText(() => {
+    const anchored = table("bottom", 100);
+    anchored.floating = { vertAnchor: "page", tblpY: 970 };
+    const { layout } = layOut([anchored]);
+    expect(layout.pages[0]?.fragments[0]?.blockId).toBe("bottom");
+  });
+});
+
+for (const horzAnchor of ["page", "margin"] as const) {
+  test(`a ${horzAnchor} table opens a new sheet across columns`, () => {
+    inFakeText(() => {
+      const { layout } = layOut(
+        [tallAnchor({ vertAnchor: "page", tblpY: 50, horzAnchor, tblpX: 120 })],
+        TWO_COLUMNS,
+      );
+      expect(layout.pages.map((page) => page.fragments.length)).toEqual([1, 1]);
+    });
+  });
+}
+
+test("a raised paginated table leaves preceding line widths intact", () => {
+  inFakeText(() => {
+    const result = layOut([
+      text("lead", 22),
+      tallAnchor({ vertAnchor: "text", tblpY: -40, topFromText: 40 }),
+    ]);
+    expectOwnPageWraps(result);
+  });
+});

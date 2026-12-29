@@ -148,6 +148,7 @@ describe("floating table wrap zones", () => {
           {
             kind: "table",
             blockId: tableBlock.id,
+            isFloating: true,
             x: 152,
             y: 72,
             width: 100,
@@ -220,7 +221,7 @@ describe("floating table wrap zones", () => {
     });
   });
 
-  test("a paragraph re-measured around a float keeps its page's field text", () => {
+  test.each([true, false])("field beside table, floating %s", (floating) => {
     withFakeTextMeasure(() => {
       const tableBlock: TableBlock = {
         kind: "table",
@@ -292,6 +293,7 @@ describe("floating table wrap zones", () => {
           {
             kind: "table",
             blockId: tableBlock.id,
+            ...(floating ? { isFloating: true } : {}),
             x: 472,
             y: 72,
             width: 100,
@@ -338,8 +340,8 @@ describe("floating table wrap zones", () => {
         "layout-line",
       );
 
-      // The float narrowed the line, so the painter re-measured it.
-      expect(line?.style["marginRight"]).toBe("112px");
+      // Only a whole float calls for remeasurement.
+      expect(line?.style["marginRight"]).toBe(floating ? "112px" : undefined);
       expect(line?.textContent).toBe("Page 2");
     });
   });

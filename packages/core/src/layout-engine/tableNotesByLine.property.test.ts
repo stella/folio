@@ -220,10 +220,15 @@ const buildTable = ({ rows, header }: Case) => {
   return { block, measure, lines, heights };
 };
 
-const layoutCase = (input: Case, anchor?: number) => {
+const layoutCase = (
+  input: Case,
+  anchor?: number,
+  horzAnchor: "page" | "margin" | "text" = "margin",
+  vertAnchor: "page" | "margin" = "page",
+) => {
   const table = buildTable(input);
   if (anchor !== undefined) {
-    table.block.floating = { vertAnchor: "page", tblpY: anchor };
+    table.block.floating = { vertAnchor, tblpY: anchor, horzAnchor };
   }
   const above = paragraph(
     "above",
@@ -323,10 +328,22 @@ describe("footnotes of a table row that breaks", () => {
         fc.property(
           fc.boolean(),
           fc.boolean(),
-          fc.integer({ min: MARGIN, max: MARGIN + BODY - LINE }),
+          fc.integer({ min: 0, max: BODY + 2 * MARGIN }),
+          fc.integer({ min: 0, max: 8 }),
+          fc.constantFrom("page" as const, "margin" as const, "text" as const),
+          fc.constantFrom("page" as const, "margin" as const),
           fc.integer({ min: 18, max: 42 }),
           fc.constantFrom(1 as const, 2 as const),
-          (nested, header, anchor, count, columns) => {
+          (
+            nested,
+            header,
+            anchor,
+            above,
+            horzAnchor,
+            vertAnchor,
+            count,
+            columns,
+          ) => {
             const plain: Cell = {
               paragraphs: [{ lines: 1, after: 0 }],
               notes: [],
@@ -343,14 +360,23 @@ describe("footnotes of a table row that breaks", () => {
               {
                 columns,
                 header,
-                above: 0,
+                above,
                 rows: [...(header ? [[plain, plain]] : []), [tall, plain]],
               },
               anchor,
+              horzAnchor,
+              vertAnchor,
             );
+            expect(layout.pages[0]?.fragments.length).toBeGreaterThan(0);
             expect(layout.pages.length).toBeLessThanOrEqual(count + 1);
             for (const page of layout.pages) {
+              let bottom =
+                page === layout.pages[0] ? MARGIN + above * LINE : MARGIN;
               for (const fragment of tablesOn(page)) {
+                if (horzAnchor !== "text" || fragment.x === MARGIN) {
+                  expect(fragment.y).toBeGreaterThanOrEqual(bottom);
+                  bottom = fragment.y + fragment.height;
+                }
                 const reserve = page.footnoteIds?.length ? 24 + SEPARATOR : 0;
                 expect(
                   fragment.y + fragment.height + reserve,

@@ -307,6 +307,25 @@ export function layoutTable({
       ? breakInfo
       : openingBandBreakInfo(block, measure, opening);
   const opening = paginator.getCurrentState();
+  // Page and margin anchors (including the implicit margin) have the
+  // same x in every column. Only a text anchor follows the column.
+  const pageWide = block.floating && block.floating.horzAnchor !== "text";
+  const advanceRegion = () => {
+    const state = paginator.getCurrentState();
+    // If even the first line missed an empty sheet, release the anchor
+    // offset once before advancing. Never rewind an occupied sheet.
+    if (
+      block.floating &&
+      state.page.fragments.length === 0 &&
+      state.columnIndex === 0 &&
+      state.cursorY > state.topMargin
+    ) {
+      state.cursorY = state.topMargin;
+      return;
+    }
+    if (pageWide) paginator.advanceToNextPage();
+    else paginator.forceColumnBreak();
+  };
   // Space above what the table places next: past a page-pinned band before its
   // first row, on the page it was measured to clear.
   const bandSkipAbove = (rowIndex: number, state: PageState): number =>
@@ -343,7 +362,7 @@ export function layoutTable({
     if (group && group.height + reserveGrowth > available) {
       // Advance once. A group taller than a full region then breaks between
       // its rows using the ordinary row flow.
-      paginator.forceColumnBreak();
+      advanceRegion();
     }
   }
 
@@ -775,7 +794,7 @@ export function layoutTable({
         if (hold === "page") {
           paginator.advanceToNextPage();
         } else {
-          paginator.forceColumnBreak();
+          advanceRegion();
         }
         continue;
       }
@@ -1020,7 +1039,7 @@ export function layoutTable({
             // Not even one line fits in the space left; continue in the next
             // column, or on a fresh page when this is the last column.
             const previousPageNumber = sliceState.page.number;
-            paginator.forceColumnBreak();
+            advanceRegion();
             advanceAfterNaturalFlowBreak(previousPageNumber);
             continue;
           }
@@ -1263,7 +1282,7 @@ export function layoutTable({
             paginator.forcePageBreak();
           } else {
             const previousPageNumber = paginator.getCurrentState().page.number;
-            paginator.forceColumnBreak();
+            advanceRegion();
             advanceAfterNaturalFlowBreak(previousPageNumber);
           }
         }
@@ -1394,7 +1413,7 @@ export function layoutTable({
           break;
         }
         fragmentFootnoteIds.splice(fragmentFootnoteCountBeforeRow);
-        paginator.forceColumnBreak();
+        advanceRegion();
         retryOnNextFlowRegion = true;
         break;
       } else {
@@ -1491,7 +1510,11 @@ export function layoutTable({
         (shouldRepeatHeaderRows(currentRowIndex, 0, nextState)
           ? headerRowsHeight
           : 0);
-      paginator.ensureFits(nextRowHeight);
+      if (pageWide) {
+        if (nextRowHeight > paginator.getAvailableHeight()) advanceRegion();
+      } else {
+        paginator.ensureFits(nextRowHeight);
+      }
     }
   }
 }
@@ -1572,7 +1595,8 @@ export function layoutFloatingTable(options: LayoutTableOptions): void {
     y + tableHeight > state.page.size.h + BREAK_OFFSET_EPSILON ||
     (y < 0 && tableHeight > paginator.getContentHeight())
   ) {
-    state.cursorY = Math.max(state.topMargin, y);
+    // Already placed text is a lower bound, even for a raised anchor.
+    state.cursorY = Math.max(state.cursorY, state.topMargin, y);
     state.trailingSpacing = 0;
     layoutTable(options);
     return;
