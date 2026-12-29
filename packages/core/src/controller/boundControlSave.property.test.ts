@@ -1287,6 +1287,8 @@ type TwinModel = {
   /** Each text a piece holds or held since it was cut, by {@link pieceKey}. */
   pieces: Set<string>;
 };
+/** `text` with the other person's typing in it, after its first character. */
+const withTyping = (text: string) => `${text.slice(0, 1)}R${text.slice(1)}`;
 const pieceKey = ({ node, shown }: Pick<Twin, "node" | "shown">) =>
   `${String(node)} ${shown}`;
 
@@ -1668,23 +1670,17 @@ const checkTwins = async (
         }
       return;
     }
-    const [now] = paragraphs().flatMap(({ paraId: host, content }) => {
-      const index = model.places.get(host)?.indexOf(twin) ?? -1;
-      const held = content.filter(isBoundTwin)[index];
-      return held === undefined
-        ? []
-        : {
-            text: textIn(held.content, "stated"),
-            shown: textIn(held.content, "shown"),
-          };
-    });
     for (const held of [model, ...past, ...undone]) {
       if (where === "beside")
         held.places.get(paraId)?.unshift({ ...added, pasted: "copy" });
-      if (where !== "control" || now === undefined) continue;
+      if (where !== "control") continue;
       for (const each of [...held.places.values(), held.deleted].flat()) {
         if (each.name !== twin.name) continue;
-        Object.assign(each, { ...now, at: edits, isAccepted: false });
+        // The edit stands in each step's own text, not in the text of today.
+        each.text = withTyping(each.text);
+        each.shown = withTyping(each.shown);
+        each.at = edits;
+        each.isAccepted = false;
         if (each.pasted === "piece") held.pieces.add(pieceKey(each));
       }
     }
@@ -1994,6 +1990,10 @@ test.each([
   [
     "a copy a fork typed in and deleted leaves its value to the others",
     [make.visit(0), make.type(1, "N"), make.undo],
+  ],
+  [
+    "a deletion redone after another typed in the control stays redone",
+    [make.half(1), make.undo, make.remote(1), make.redo],
   ],
   [
     "the last control left, a copy, keeps what it shows",
