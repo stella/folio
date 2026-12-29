@@ -3005,6 +3005,14 @@ class CanonicalSession {
       ].map((blockId) => blockId.toUpperCase()),
     );
     const document = cloneDocumentWithParagraphPropertySources(restored);
+    // Rejecting the insertion of the last reference can remove the model's
+    // note collection. An absent collection tells both writers to copy a
+    // part the reader never parsed. An empty one retires its normal notes
+    // and leaves the source separators in place.
+    for (const kind of ["footnotes", "endnotes"] as const) {
+      if (this.openedDocument.package[kind] !== undefined)
+        document.package[kind] ??= [];
+    }
     const noteParagraphs = this.noteParagraphChanges();
     const boundControls = this.boundControls.capture();
     this.capturedIds = { version: this.currentVersion, blockIds };
