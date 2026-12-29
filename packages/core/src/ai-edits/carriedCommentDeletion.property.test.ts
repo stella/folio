@@ -5,7 +5,11 @@ import {
   assertProperty,
   propertyTestTimeout,
 } from "../../../../test/property-testing";
-import { paragraphsDocx, textRun } from "../__tests__/operationBatchDocuments";
+import {
+  paragraphsDocx,
+  reviewComment,
+  textRun,
+} from "../__tests__/operationBatchDocuments";
 import {
   FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
   type FolioDocumentOperation,
@@ -155,3 +159,108 @@ for (const mode of ["direct", "suggested"] as const)
             added,
           });
         });
+
+// Comments run first. A standalone deleteComments call cannot be part of a
+// public batch. Exercise edits that can themselves retire a comment or carry
+// its reference to the next paragraph before that paragraph is edited.
+const adjacentEdits = (
+  blockId: string,
+  text: string,
+): FolioDocumentOperation[] => {
+  const target = { id: blockId, blockId };
+  return [
+    { ...target, type: "deleteBlock" },
+    { ...target, type: "replaceBlock", text: "X" },
+    { ...target, type: "replaceInBlock", find: text, replace: "Y" },
+    { ...target, type: "splitBlock", offset: 1 },
+  ];
+};
+
+test(
+  "direct edits of neighbouring paragraphs across a comment agree with separate calls",
+  async () => {
+    const bytes = await paragraphsDocx(
+      [
+        [{ type: "commentRangeStart", id: 1 }, textRun("A")],
+        [
+          { type: "commentRangeStart", id: 2 },
+          textRun("BC"),
+          { type: "commentRangeEnd", id: 1 },
+          { type: "commentReference", id: 1 },
+        ],
+        [
+          { type: "commentRangeEnd", id: 2 },
+          { type: "commentReference", id: 2 },
+          textRun("DE"),
+        ],
+      ],
+      [reviewComment(1), reviewComment(2)],
+    );
+    const run = async (batches: FolioDocumentOperation[][]) => {
+      const reviewer = await FolioDocxReviewer.fromBuffer(bytes.slice(0), {
+        session: "canonical",
+      });
+      for (const operations of batches) {
+        const result = reviewer.applyDocumentOperations(
+          {
+            version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+            mode: "direct",
+            atomic: true,
+            operations,
+          },
+          { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
+        );
+        if (result.skipped.length > 0) {
+          expect(result.applied).toEqual([]);
+          return null;
+        }
+      }
+      const saved = await FolioDocxReviewer.fromBuffer(
+        await reviewer.toBuffer(),
+        { session: "canonical" },
+      );
+      return {
+        blocks: saved.getContent().map(({ text, kind }) => ({ text, kind })),
+        comments: saved
+          .getComments()
+          .map(({ text, anchoredText }) => ({ text, anchoredText })),
+      };
+    };
+    await assertProperty(
+      fc.property(
+        fc.constantFrom(...adjacentEdits("10000001", "BC")),
+        fc.constantFrom(...adjacentEdits("10000002", "DE")),
+        fc.boolean(),
+        fc.boolean(),
+        async (left, right, reverse, annotate) => {
+          const comments: FolioDocumentOperation[] = annotate
+            ? [
+                {
+                  type: "commentOnBlock",
+                  id: "new",
+                  blockId: "10000000",
+                  comment: { text: "New" },
+                },
+              ]
+            : [];
+          const batch = await run([
+            [...comments, ...(reverse ? [right, left] : [left, right])],
+          ]);
+          if (batch === null) return;
+          // Edit the left paragraph while its original ID still stands: deleting
+          // the final one first can transfer its mark to that paragraph.
+          expect(batch).toEqual(
+            await run(
+              [...comments, left, right].map((operation) => [operation]),
+            ),
+          );
+        },
+      ),
+      {
+        id: "direct edits of neighbouring paragraphs across a comment agree with separate calls",
+        numRuns: 64,
+      },
+    );
+  },
+  propertyTestTimeout(30_000),
+);
