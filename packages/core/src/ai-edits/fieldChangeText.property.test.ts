@@ -135,9 +135,12 @@ const expectRead = async (content: readonly Piece[]) => {
   const { xml, accepted, changes } = written(content);
   const { reviewer, node } = await open(xml);
   expect(reviewer.getContent().at(0)?.text).toBe(accepted);
-  const runs = reviewer.snapshot().blocks.at(0)?.runs;
-  if (runs !== undefined)
-    expect(runs.map(({ text }) => text).join("")).toBe(accepted);
+  const block = reviewer.snapshot().blocks.at(0);
+  if (block === undefined || block.kind === "diagnostic")
+    throw new TypeError("No paragraph.");
+  const { previewRuns } = block;
+  if (previewRuns !== undefined)
+    expect(previewRuns.map(({ text }) => text).join("")).toBe(accepted);
   // With nothing suggested, the saved story reads the same.
   const saved = buildCleanBlockText(node, 0, {
     fieldResults: "text",
