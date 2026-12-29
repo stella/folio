@@ -25,8 +25,6 @@ import {
 } from "./errors";
 
 export type DecryptDocxOptions = {
-  /** Optional editor deadline on the performance clock. */
-  deadline?: number;
   /** Password for Agile-encrypted .docx files (Office 2010+). */
   password?: string | undefined;
 };
@@ -56,9 +54,19 @@ const assertZipPayload = (bytes: Uint8Array): void => {
  *
  * Save produces a standard unencrypted OOXML ZIP; folio does not re-encrypt on export.
  */
-export const decryptDocxIfNeeded = async (
+export const decryptDocxIfNeeded = (
   data: ArrayBuffer | Uint8Array,
   options: DecryptDocxOptions = {},
+): Promise<DecryptDocxResult> => decryptPackage(data, options);
+
+const MAX_DESCRIPTOR_BYTES = 1024 * 1024;
+const MAX_PASSWORD_UNITS = 32768;
+const LENGTH_BYTES = 8;
+
+/** The editor can bound work without changing the general reader's API. */
+export const decryptPackage = async (
+  data: ArrayBuffer | Uint8Array,
+  options: DecryptDocxOptions & { deadline?: number },
 ): Promise<DecryptDocxResult> => {
   const bytes = data instanceof Uint8Array ? data : new Uint8Array(data);
   const container = detectDocxContainerType(bytes);
@@ -75,7 +83,16 @@ export const decryptDocxIfNeeded = async (
     });
   }
 
-  if (compoundFileContents(bytes) === COMPOUND_FILE_CONTENTS.otherFormat) {
+  const contents = compoundFileContents(bytes);
+  if (
+    contents === COMPOUND_FILE_CONTENTS.unreadable &&
+    options.deadline !== undefined
+  )
+    throw new DocxEncryptionError({
+      code: DOCX_ENCRYPTION_ERROR_CODES.DECRYPTION_FAILED,
+      message: "Unreadable compound file.",
+    });
+  if (contents === COMPOUND_FILE_CONTENTS.otherFormat) {
     throw new DocxEncryptionError({
       code: DOCX_ENCRYPTION_ERROR_CODES.LEGACY_FORMAT,
       message: LEGACY_CONTAINER_MESSAGE,
@@ -103,18 +120,21 @@ export const decryptDocxIfNeeded = async (
 
   if (options.deadline !== undefined) {
     const { encryptedPackage, encryptionInfo } = streams;
-    if (encryptionInfo.length > 1024 * 1024 || options.password.length > 32768)
+    if (
+      encryptionInfo.length > MAX_DESCRIPTOR_BYTES ||
+      options.password.length > MAX_PASSWORD_UNITS
+    )
       throw new DocxEncryptionError({
         code: DOCX_ENCRYPTION_ERROR_CODES.RESOURCE_LIMIT,
         message: "Protected document exceeds opening limits.",
       });
     if (
-      encryptedPackage.length < 8 ||
+      encryptedPackage.length < LENGTH_BYTES ||
       new DataView(
         encryptedPackage.buffer,
         encryptedPackage.byteOffset,
-        8,
-      ).getBigUint64(0, true) > BigInt(encryptedPackage.length - 8)
+        LENGTH_BYTES,
+      ).getBigUint64(0, true) > BigInt(encryptedPackage.length - LENGTH_BYTES)
     )
       throw new DocxEncryptionError({
         code: DOCX_ENCRYPTION_ERROR_CODES.DECRYPTION_FAILED,

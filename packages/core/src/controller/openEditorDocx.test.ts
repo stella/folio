@@ -19,7 +19,7 @@ import {
 } from "../docx/canonicalSessionInput";
 import { compoundFileWithoutPackage } from "../docx/encryption/__tests__/compoundFiles";
 import { DOCX_ENCRYPTION_ERROR_CODES as codes } from "../docx/encryption/errors";
-import { decryptDocxIfNeeded } from "../docx/encryption/openEncryptedDocx";
+import { decryptPackage } from "../docx/encryption/openEncryptedDocx";
 import { openEditorDocx } from "../docx/openEditorDocx";
 import {
   isProtectedDocument,
@@ -113,7 +113,7 @@ test("protected load errors are typed and omit secrets and nested errors", async
     [fixture(), undefined, codes.PASSWORD_REQUIRED],
     [fixture(), "unrelated input", codes.PASSWORD_INVALID],
     [compoundFileWithoutPackage(), options.password, codes.LEGACY_FORMAT],
-    [fixture().subarray(0, 16), options.password, codes.DECRYPTION_FAILED],
+    [fixture().subarray(0, 16), undefined, codes.DECRYPTION_FAILED],
   ] as const) {
     const result = await openEditorDocx(input, { password });
     if (result.isOk()) expect.unreachable("Expected an opening refusal");
@@ -136,6 +136,6 @@ test("opening budgets are distinct from a wrong password", async () => {
   if (opened.isOk()) expect.unreachable("Expected a size refusal");
   expect(opened.error).toMatchObject({ code: codes.RESOURCE_LIMIT });
   await expect(
-    decryptDocxIfNeeded(fixture(), { password: options.password, deadline: 0 }),
+    decryptPackage(fixture(), { password: options.password, deadline: 0 }),
   ).rejects.toMatchObject({ code: codes.RESOURCE_LIMIT });
 });

@@ -21,13 +21,14 @@ import {
 import type { ParseOptions } from "./parser";
 import { protectDocument } from "./protectedDocument";
 
+const OPEN_BUDGET_MS = 30_000;
+
 const messages = {
   [codes.PASSWORD_REQUIRED]: "A password is required to open this document.",
   [codes.PASSWORD_INVALID]: "The password is incorrect.",
   [codes.ENCRYPTION_UNSUPPORTED]: "This encryption format is unsupported.",
   [codes.LEGACY_FORMAT]: LEGACY_CONTAINER_MESSAGE,
-  [codes.RESOURCE_LIMIT]:
-    "The protected document exceeds the editor's opening limits.",
+  [codes.RESOURCE_LIMIT]: "The document exceeds the editor's opening limits.",
   [codes.DECRYPTION_FAILED]: "Cannot read this protected document.",
 } satisfies Record<DocxEncryptionErrorCode, string>;
 
@@ -53,11 +54,10 @@ export const openEditorDocx = async (
     return openOwnedCanonicalDocx(bytes.value, options);
   return Result.tryPromise({
     try: async () => {
-      const { decryptDocxIfNeeded } =
-        await import("./encryption/openEncryptedDocx");
-      const { data } = await decryptDocxIfNeeded(bytes.value, {
+      const { decryptPackage } = await import("./encryption/openEncryptedDocx");
+      const { data } = await decryptPackage(bytes.value, {
         password,
-        deadline: performance.now() + 30_000,
+        deadline: performance.now() + OPEN_BUDGET_MS,
       });
       const opened = await openOwnedCanonicalDocx(data, options);
       if (opened.isErr()) throw failed(codes.DECRYPTION_FAILED);
