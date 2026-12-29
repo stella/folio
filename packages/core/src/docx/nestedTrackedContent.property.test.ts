@@ -154,7 +154,14 @@ const open = async (file: ArrayBuffer | Uint8Array) =>
     author: "Reviewer",
   });
 
-const expectReviewable = async (levels: readonly Level[]) => {
+/** With marks at odds the deletion may be refused, which leaves the file as it was. */
+const isMarked = ({ split, joins: held }: Level) =>
+  split !== undefined || held !== undefined;
+
+const expectReviewable = async (
+  levels: readonly Level[],
+  mayBeRefused = levels.some(isMarked),
+) => {
   const file = await fileWith(nested(levels));
   const whole = await wordsOf(file);
   const accepted = await wordsOf(file, REMOVED_BY.accept);
@@ -198,11 +205,7 @@ const expectReviewable = async (levels: readonly Level[]) => {
     },
     { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
   );
-  // With marks at odds the edit may be refused, which leaves the file as it was.
-  const isMarked = levels.some(
-    ({ split, joins: held }) => split !== undefined || held !== undefined,
-  );
-  expect(isMarked ? [] : skipped).toEqual([]);
+  expect(mayBeRefused ? [] : skipped).toEqual([]);
   const reopened = await open(await reviewer.toBuffer());
   reopened.rejectAll();
   expect(await wordsOf(await reopened.toBuffer())).toBe(rejected);
@@ -300,6 +303,24 @@ for (const revision of REVISIONS) {
     await expectReviewable(plain("fldSimple", "dir", revision, "fldSimple"));
   });
 }
+
+test("a change in a link in a wrapper in a control outlives a tracked deletion around it", async () => {
+  const whole = '{"version":2,"value":{"before":0,"after":0,"remove":0}}';
+  const single = '{"version":2,"value":{"piece":0,"pieces":1}}';
+  await expectReviewable(
+    [
+      { kind: "sdt", split: undefined, joins: whole },
+      { kind: "dir", split: single, joins: whole },
+      { kind: "hyperlink", split: undefined, joins: whole },
+      { kind: "ins", split: single, joins: whole },
+    ],
+    false,
+  );
+  for (const wrapper of ["dir", "bdo", "smartTag", "customXml"] as const) {
+    await expectReviewable(plain("sdt", wrapper, "hyperlink", "ins"));
+    await expectReviewable(plain("sdt", wrapper, "ins", "hyperlink"));
+  }
+});
 
 test("a change in a control in a link, or around a field in a field, shows its text", async () => {
   const link = await open(
