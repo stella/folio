@@ -85,10 +85,12 @@ export const checkedSdkErrors = async (
   const strict = "http://purl.oclc.org/ooxml/wordprocessingml/main";
   return errors.filter((error) => {
     const width = sdkWidth.exec(error);
-    const path = (width ?? sdkSmartTag.exec(error))?.[1];
-    if (!path) return true;
+    const elementPath = (width ?? sdkSmartTag.exec(error))?.[1];
+    if (!elementPath) return true;
     let node: XmlNode = root;
-    for (const [, name, index] of path.matchAll(/\/w:(\w+)\[(\d+)\]/gu)) {
+    for (const [, name, index] of elementPath.matchAll(
+      /\/w:(\w+)\[(\d+)\]/gu,
+    )) {
       if (!name) return true;
       const next: XmlNode | undefined = node.kids.filter((child) =>
         isW(child, name),
@@ -103,7 +105,7 @@ export const checkedSdkErrors = async (
   });
 };
 
-const sdkErrors = async (bytes: Uint8Array): Promise<string[]> => {
+const sdkErrors = (bytes: Uint8Array): Promise<string[]> => {
   const directory = mkdtempSync(path.join(tmpdir(), "folio-edit-fuzz-"));
   try {
     const file = path.join(directory, "document.docx");

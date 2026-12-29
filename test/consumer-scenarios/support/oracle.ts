@@ -6078,12 +6078,9 @@ const liveTextBoxAnchors = (
   doc.descendants((node) => {
     if (node.type.name !== "textBox") return true;
     const anchorId = anchoredTextBoxId(node);
-    const anchor =
-      node.attrs["_docxPlacement"] === "standalone"
-        ? { holder: null, holderText: "", offset: 0 }
-        : anchorId === undefined
-          ? undefined
-          : byAnchorId.get(anchorId);
+    let anchor = anchorId === undefined ? undefined : byAnchorId.get(anchorId);
+    if (node.attrs["_docxPlacement"] === "standalone")
+      anchor = { holder: null, holderText: "", offset: 0 };
     if (anchor === undefined) return false;
     node.descendants((boxed) => {
       if (boxed.type.name !== "paragraph") return true;

@@ -6,7 +6,7 @@ import {
   wAttr,
   wKid,
   type XmlNode,
-} from "./structure-signature";
+} from "./structure-signature.js";
 
 type Parts = ReadonlyMap<string, Uint8Array>;
 const decode = (parts: Parts, path: string) =>
