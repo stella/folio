@@ -1,5 +1,19 @@
 # @stll/docx-core
 
+## 0.66.1
+
+### Patch Changes
+
+- [#5140](https://github.com/stella/folio/pull/5140) [`6b50135`](https://github.com/stella/folio/commit/6b501350b72578327fc460a1c506dac3d872f8c2) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep the local caret and selection with typed text when crossing room edits cause it to be submitted again.
+
+- [#5130](https://github.com/stella/folio/pull/5130) [`e26acf4`](https://github.com/stella/folio/commit/e26acf437cec1929771c7286884dcc828500c483) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Open, show, save and decide tracked changes that stand in a content control inside a hyperlink, and fields inside a tracked change inside a field. Review history marks that describe no possible nesting are dropped when a document opens.
+
+- [#5131](https://github.com/stella/folio/pull/5131) [`944dad6`](https://github.com/stella/folio/commit/944dad69f14b3e96aa15f0946a91eb9f3dd0fd40) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Refuse an edit whose result could not be saved, and leave the document as it was. Accept and reject tracked changes in a field inside another field.
+
+- [#5145](https://github.com/stella/folio/pull/5145) [`691e896`](https://github.com/stella/folio/commit/691e896a9603fb452aee654d8357ba22fd23ba68) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep concurrent additions to a suggestion pending when a reviewer decides an earlier version of it.
+
+- [#5144](https://github.com/stella/folio/pull/5144) [`5be2fbf`](https://github.com/stella/folio/commit/5be2fbf6a5b02450ade6c144573472e84d78d964) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Preserve the revision ids of separate replacements when accepting a nested deletion.
+
 ## 0.66.0
 
 ### Minor Changes

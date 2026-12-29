@@ -1,5 +1,46 @@
 # @stll/folio-core
 
+## 0.110.1
+
+### Patch Changes
+
+- [#5154](https://github.com/stella/folio/pull/5154) [`33511d0`](https://github.com/stella/folio/commit/33511d084d74fa2196a5dc61f28a73cd3a68f150) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Documents with anchored tables longer than the page can have more pages.
+
+- [#5140](https://github.com/stella/folio/pull/5140) [`6b50135`](https://github.com/stella/folio/commit/6b501350b72578327fc460a1c506dac3d872f8c2) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep the local caret and selection with typed text when crossing room edits cause it to be submitted again.
+
+- [#5141](https://github.com/stella/folio/pull/5141) [`18fdb51`](https://github.com/stella/folio/commit/18fdb515d4804bfde467c58d94b47eefc66f68ab) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep a comment anchored to the surviving text when a direct batch deletes the end of its range and the final paragraph.
+
+- [#5134](https://github.com/stella/folio/pull/5134) [`d079a2e`](https://github.com/stella/folio/commit/d079a2eb0fbac442bc3fc6d648cfa62506d83f1b) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Measure text at its exact size in browsers that cut a font size to hundredths of a pixel, so lines break in the editor where they break in the exported and headless layout.
+  Page breaks can move in documents with 8, 10, 11 or 14 pt text, towards where Word places them.
+
+- [#5149](https://github.com/stella/folio/pull/5149) [`4b42c79`](https://github.com/stella/folio/commit/4b42c79a5b9916d6bdf9f9617a758733d6338ebf) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Publish a tracked merge’s paragraph formatting and its review link together so other editors can follow the merge and subsequent edits.
+
+- [#5154](https://github.com/stella/folio/pull/5154) [`33511d0`](https://github.com/stella/folio/commit/33511d084d74fa2196a5dc61f28a73cd3a68f150) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep the spelling of deleted text through content controls, tags and fields.
+
+  Use the same folio version across a shared document. Version 0.110.0 can show
+  an empty change when a deletion contains an insertion or move with deleted
+  text. It keeps the text on save, but rejecting the deletion there can leave
+  the text hidden. This depends on the markup, regardless of which application
+  wrote the file.
+
+- [#5130](https://github.com/stella/folio/pull/5130) [`e26acf4`](https://github.com/stella/folio/commit/e26acf437cec1929771c7286884dcc828500c483) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Open, show, save and decide tracked changes that stand in a content control inside a hyperlink, and fields inside a tracked change inside a field. Review history marks that describe no possible nesting are dropped when a document opens.
+
+- [#5147](https://github.com/stella/folio/pull/5147) [`a4b3dc5`](https://github.com/stella/folio/commit/a4b3dc52d70fb20e13d6569ad1bfaf0fedc527f2) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Continue anchored tables across pages when they extend beyond the paper.
+
+- [#5138](https://github.com/stella/folio/pull/5138) [`a2e38ef`](https://github.com/stella/folio/commit/a2e38efddd05194b8c60dc42f0b3857137585f29) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Leave deleted text in a simple field, and insertions in a passage that moved away, out of a paragraph's text, and list an inserted field with its words.
+
+- [#5131](https://github.com/stella/folio/pull/5131) [`944dad6`](https://github.com/stella/folio/commit/944dad69f14b3e96aa15f0946a91eb9f3dd0fd40) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Refuse an edit whose result could not be saved, and leave the document as it was. Accept and reject tracked changes in a field inside another field.
+
+- [#5136](https://github.com/stella/folio/pull/5136) [`131bf54`](https://github.com/stella/folio/commit/131bf542a4dffa6b2f0892fdae7f0826d9da9dd5) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep a tracked change in a link inside a wrapper in a content control reviewable after the text around it is deleted and saved.
+
+- [#5139](https://github.com/stella/folio/pull/5139) [`4e6f6a1`](https://github.com/stella/folio/commit/4e6f6a15518a0abd68976defbdb3385ef679c60d) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep table lines and their footnotes together when adjacent cells break at different heights.
+
+- [#5144](https://github.com/stella/folio/pull/5144) [`5be2fbf`](https://github.com/stella/folio/commit/5be2fbf6a5b02450ade6c144573472e84d78d964) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Preserve the revision ids of separate replacements when accepting a nested deletion.
+
+- [#5142](https://github.com/stella/folio/pull/5142) [`7eb6e25`](https://github.com/stella/folio/commit/7eb6e25b6e0e658c40361b83b56421b2d379d0d3) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep clicks in a split table cell on the lines shown on that page.
+- Updated dependencies [[`6b50135`](https://github.com/stella/folio/commit/6b501350b72578327fc460a1c506dac3d872f8c2), [`e26acf4`](https://github.com/stella/folio/commit/e26acf437cec1929771c7286884dcc828500c483), [`944dad6`](https://github.com/stella/folio/commit/944dad69f14b3e96aa15f0946a91eb9f3dd0fd40), [`691e896`](https://github.com/stella/folio/commit/691e896a9603fb452aee654d8357ba22fd23ba68), [`5be2fbf`](https://github.com/stella/folio/commit/5be2fbf6a5b02450ade6c144573472e84d78d964)]:
+  - @stll/docx-core@0.66.1
+
 ## 0.110.0
 
 ### Minor Changes

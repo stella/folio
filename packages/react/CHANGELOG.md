@@ -1,5 +1,13 @@
 # @stll/folio-react
 
+## 0.55.2
+
+### Patch Changes
+
+- [#5154](https://github.com/stella/folio/pull/5154) [`33511d0`](https://github.com/stella/folio/commit/33511d084d74fa2196a5dc61f28a73cd3a68f150) Thanks [@jan-kubica](https://github.com/jan-kubica)! - The editor's change list covers the document body and its text boxes.
+- Updated dependencies [[`33511d0`](https://github.com/stella/folio/commit/33511d084d74fa2196a5dc61f28a73cd3a68f150), [`6b50135`](https://github.com/stella/folio/commit/6b501350b72578327fc460a1c506dac3d872f8c2), [`18fdb51`](https://github.com/stella/folio/commit/18fdb515d4804bfde467c58d94b47eefc66f68ab), [`d079a2e`](https://github.com/stella/folio/commit/d079a2eb0fbac442bc3fc6d648cfa62506d83f1b), [`4b42c79`](https://github.com/stella/folio/commit/4b42c79a5b9916d6bdf9f9617a758733d6338ebf), [`33511d0`](https://github.com/stella/folio/commit/33511d084d74fa2196a5dc61f28a73cd3a68f150), [`e26acf4`](https://github.com/stella/folio/commit/e26acf437cec1929771c7286884dcc828500c483), [`a4b3dc5`](https://github.com/stella/folio/commit/a4b3dc52d70fb20e13d6569ad1bfaf0fedc527f2), [`a2e38ef`](https://github.com/stella/folio/commit/a2e38efddd05194b8c60dc42f0b3857137585f29), [`944dad6`](https://github.com/stella/folio/commit/944dad69f14b3e96aa15f0946a91eb9f3dd0fd40), [`131bf54`](https://github.com/stella/folio/commit/131bf542a4dffa6b2f0892fdae7f0826d9da9dd5), [`4e6f6a1`](https://github.com/stella/folio/commit/4e6f6a15518a0abd68976defbdb3385ef679c60d), [`5be2fbf`](https://github.com/stella/folio/commit/5be2fbf6a5b02450ade6c144573472e84d78d964), [`7eb6e25`](https://github.com/stella/folio/commit/7eb6e25b6e0e658c40361b83b56421b2d379d0d3)]:
+  - @stll/folio-core@0.110.1
+
 ## 0.55.1
 
 ### Patch Changes
