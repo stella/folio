@@ -72,7 +72,7 @@ type PendingEntry = {
   status: (typeof PENDING_STATUSES)[keyof typeof PENDING_STATUSES];
   /** How often its text was typed again; absent unless its author typed it. */
   returns?: number;
-  unseen?: Set<string>;
+  crossings?: Set<string>;
 };
 
 /** How often one text is typed again before its refusal stands. */
@@ -123,6 +123,7 @@ export const clientOver = (
   }
   let confirmed = document;
   let current = document;
+  const deferredParts = new Set<string>();
   let headRev = 0;
   let entries: PendingEntry[] = [];
   let inFlight: string | undefined;
@@ -349,11 +350,11 @@ export const clientOver = (
       ops: settled.value.ops,
     };
     const redone = settled.value.applied;
-    if (entry.status === PENDING_STATUSES.QUEUED && entry.unseen) {
+    if (entry.status === PENDING_STATUSES.QUEUED && entry.crossings) {
       const conflict = removalConflict(
         dependentChanges(fresh, redone.document, moved.ops, redone.retired)
           .removed,
-        [...entry.unseen],
+        [...entry.crossings],
       );
       if (conflict) return Result.err(conflict);
     }
@@ -648,6 +649,11 @@ export const clientOver = (
       });
     }
     entries = surviving;
+    if (deferredParts.size) {
+      const pending = new Set(dependentChanges(confirmed, current).changed);
+      for (const key of deferredParts)
+        if (!pending.has(key)) deferredParts.delete(key);
+    }
   };
 
   const heldOver = (
@@ -872,14 +878,8 @@ export const clientOver = (
       );
     }
     const normalized = { ...validated.value, ops: normalizedOps };
-    // An earlier optimistic removal can still hide a confirmed edit.
-    const earlier = entries.at(-1)?.unseen;
-    const unseen = new Set<string>();
-    if (earlier?.size)
-      for (const key of dependentChanges(confirmed, current).removed)
-        if (earlier.has(key)) unseen.add(key);
     entries.push({
-      ...(unseen.size ? { unseen } : {}),
+      ...(deferredParts.size ? { crossings: new Set(deferredParts) } : {}),
       batch: normalized,
       inverse: applied.value.inverse,
       effects: applied.value.effects,
@@ -1076,8 +1076,8 @@ export const clientOver = (
       for (const entry of entries) {
         if (entry.batch.actor === next.actor) continue;
         changed ??= dependentChanges(confirmed, applied.value.document).changed;
-        entry.unseen ??= new Set();
-        for (const key of changed) entry.unseen.add(key);
+        entry.crossings ??= new Set();
+        for (const key of changed) entry.crossings.add(key);
       }
       const previous = current;
       const previousEntries = entries.slice();
@@ -1122,6 +1122,11 @@ export const clientOver = (
       received.delete(headRev);
       history.set(headRev, next);
       replay();
+      // Undo can restore the old part without ever showing the new version.
+      if (changed?.length && entries.length) {
+        const shown = new Set(dependentChanges(previous, current).changed);
+        for (const key of changed) if (!shown.has(key)) deferredParts.add(key);
+      }
       const changesBefore = changes.length;
       const source = {
         opId: next.opId,

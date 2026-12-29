@@ -168,7 +168,7 @@ const partsIn = ({ package: a }: Document, { package: b }: Document) => {
   return parts;
 };
 
-/** Compare a complete batch. A reference can move without losing its story. */
+/** Compare a complete batch. A reference can move and keep its story. */
 export const dependentChanges = (
   before: Document,
   after: Document,
@@ -201,9 +201,9 @@ export const dependentChanges = (
     if (op.type !== "joinBlocks") continue;
     const first = op.survivor === "first";
     const kept = first ? op.blockId : op.nextBlockId;
-    const lost = `p:${idKey(first ? op.nextBlockId : op.blockId)}`;
-    if (!retired?.has(lost) && next.has(`p:${idKey(kept)}`))
-      removed.delete(lost);
+    const former = `p:${idKey(first ? op.nextBlockId : op.blockId)}`;
+    if (!retired?.has(former) && next.has(`p:${idKey(kept)}`))
+      removed.delete(former);
   }
   return { changed, removed };
 };

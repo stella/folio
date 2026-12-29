@@ -486,8 +486,8 @@ test("a colleague undoing their note edit still calls for a fresh decision", () 
   expect(room.submit(remove).type).toBe("reject");
 });
 
-test.each(["before", "after"] as const)(
-  "a row decision made %s a hidden change stays guarded on rollback",
+test.each(["before", "after", "undo"] as const)(
+  "row review and rollback with a concurrent note edit (%s)",
   (when) => {
     const decision = when === "before" ? "reject" : "accept";
     const { document, remove } = fixture("footnote", decision);
@@ -511,7 +511,7 @@ test.each(["before", "after"] as const)(
     const decideRow = () =>
       reviewer
         .enqueue({
-          ...batch("A", "row", {
+          ...batch("A", reviewer.notices.length ? "fresh" : "row", {
             type: "resolveRevision",
             story: "main",
             decision,
@@ -533,7 +533,20 @@ test.each(["before", "after"] as const)(
     ).toBe("ack");
     reviewer.receiveBroadcast(itemAt(room.broadcasts, 0)).unwrap();
     expect(reviewer.document.package.footnotes ?? []).toHaveLength(0);
-    if (when === "after") decideRow();
+    if (when === "undo") {
+      reviewer
+        .enqueue({
+          ...remove,
+          opId: "undo",
+          baseRev: reviewer.headRev,
+          ops: applyBatch(document, remove.ops).unwrap().inverse,
+        })
+        .unwrap();
+      expect(reviewer.document.package.footnotes).toEqual(
+        document.package.footnotes,
+      );
+    }
+    if (when !== "before") decideRow();
     const answer = room.submit(remove);
     if (answer.type !== "reject") throw new Error("Expected first refusal");
     reviewer.receiveReject(answer);
@@ -541,8 +554,121 @@ test.each(["before", "after"] as const)(
     expect(reviewer.notices.map((n) => n.opId).toSorted()).toEqual([
       "remove",
       "row",
+      ...(when === "undo" ? ["undo"] : []),
     ]);
     expect(reviewer.document).toEqual(room.document);
+    if (when === "undo") {
+      decideRow();
+      const fresh = reviewer.nextSubmission();
+      if (!fresh) throw new Error("Missing fresh decision");
+      expect(room.submit(fresh).type).toBe("ack");
+    }
+  },
+);
+
+// Two paragraphs, one joining editor and one writer. This checks a single
+// transfer into the second paragraph, not a chain of transfers or a restart.
+for (const action of ["accept", "reject", "table", "column"] as const) {
+  const checkTransfer = (source: string) => {
+    const { document, remove } = fixture(
+      "row",
+      action === "reject" ? "reject" : "accept",
+    );
+    const table = itemAt(document.package.document.content, 1);
+    if (table.type !== "table") throw new Error("Missing table");
+    const row = itemAt(table.rows, 0);
+    if (action === "table" || action === "column") delete row.structuralChange;
+    itemAt(row.cells, 0).content.push(paragraph("00000002", "due"));
+    if (action === "column") {
+      table.columnWidths?.push(2400);
+      table.rows.forEach((r, index) =>
+        r.cells.push({
+          type: "tableCell",
+          content: [paragraph(formatParaId(20 + index), "side")],
+        }),
+      );
+    }
+    const a = createClient(document),
+      room = createSequencer(document);
+    const join = batch("A", "join", {
+      type: "joinBlocks",
+      story: "main",
+      blockId: "00000004",
+      nextBlockId: "00000002",
+      survivor: "second",
+    });
+    a.enqueue(join).unwrap();
+    expect(a.nextSubmission()).toEqual(join);
+    const target = { story: "main", blockId: "00000005" } as const;
+    a.enqueue(
+      action === "table"
+        ? batch("A", "remove", { type: "deleteTable", ...target })
+        : action === "column"
+          ? batch("A", "remove", { type: "deleteColumn", column: 0, ...target })
+          : remove,
+    ).unwrap();
+    const typing = batch("B", "typing", {
+      type: "insertText",
+      at: at(source, 2),
+      text: " 30",
+      runProps: "inherit",
+    });
+    expect(room.submit(typing).type).toBe("ack");
+    a.receiveBroadcast(itemAt(room.broadcasts, 0)).unwrap();
+    const reply = room.submit(join);
+    if (reply.type !== "ack") throw new Error(reply.reason.message);
+    a.receiveBroadcast(itemAt(room.broadcasts, 1)).unwrap();
+    a.receiveAck(reply);
+    const later = a.nextSubmission();
+    if (later) expect(room.submit(later).type).toBe("ack");
+    return {
+      notice: a.notices.some((n) => n.opId === "remove"),
+      retained: JSON.stringify(room.document).includes(" 30"),
+    };
+  };
+  const expected = { notice: true, retained: true };
+  test(`review after joining into the edited paragraph (${action})`, () =>
+    expect(checkTransfer("00000002")).toEqual(expected));
+  test.failing(
+    `review after joining the edited paragraph into its neighbor (${action})`,
+    () => expect(checkTransfer("00000004")).toEqual(expected),
+  );
+}
+
+test.each(["row", "footnote"] as const)(
+  "visible %s typing beside our own survives an unrelated broadcast without blocking a fresh decision",
+  (kind) => {
+    const { document, remove } = fixture(kind, "accept");
+    const story: OpStory =
+      kind === "row" ? "main" : { kind: "footnote", id: 1 };
+    const insert = (actor: string, offset: number, text: string) =>
+      batch(actor, text, {
+        type: "insertText",
+        at: at("00000004", offset, story),
+        text,
+        runProps: "inherit",
+      });
+    const room = createSequencer(document);
+    const a = createClient(document);
+    a.enqueue(insert("A", 0, "x")).unwrap();
+    const first = a.nextSubmission();
+    if (!first) throw new Error("Missing submission");
+    const send = (b: DocumentBatch) => {
+      const answer = room.submit(b);
+      if (answer.type !== "ack") throw new Error(answer.reason.message);
+      a.receiveBroadcast(itemAt(room.broadcasts, room.headRev - 1)).unwrap();
+      return answer;
+    };
+    send(insert("B", 3, " 30"));
+    expect(JSON.stringify(a.document)).toContain(" 30");
+    a.enqueue({ ...remove, baseRev: a.headRev }).unwrap();
+    send({ ...prior, actor: "B", baseRev: a.headRev });
+    a.receiveAck(send(first));
+    const fresh = a.nextSubmission();
+    if (!fresh) throw new Error("Missing fresh decision");
+    a.receiveAck(send(fresh));
+    expect(a.notices).toHaveLength(0);
+    expect(a.document).toEqual(room.document);
   },
 );
 
