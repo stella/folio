@@ -9,6 +9,7 @@ import type { EditorState } from "prosemirror-state";
 
 import type { TextPosition } from "@stll/docx-core/ops";
 
+import { isProtectedDocument } from "../docx/protectedDocument";
 import { findPageNumberAtEditorPosition } from "../layout-engine/pmPageIndex";
 import type { Layout } from "../layout-engine/types";
 import type { FolioAutocompleteApi } from "../types/autocomplete";
@@ -132,7 +133,13 @@ export const createFolioEditor = (deps: FolioEditorDeps): FolioEditor => {
     panic("FolioEditor document I/O requires a getDocumentIO dependency");
 
   const raw: FolioEditor = {
-    getDocx: (options) => getDocumentIO().getDocx(options),
+    getDocx: (options) => {
+      const api = deps.getEditorApi();
+      const document = api?.isCanonicalComposing() ? null : api?.getDocument();
+      if (document && isProtectedDocument(document))
+        return Promise.resolve(null);
+      return getDocumentIO().getDocx(options);
+    },
 
     loadDocument: (document) => getDocumentIO().loadDocument(document),
 

@@ -165,6 +165,7 @@ import {
   withoutPartRelationship,
   withPartRelationship,
 } from "./partRelationships";
+import { isProtectedDocument, PROTECTED_READ_ONLY } from "./protectedDocument";
 import { sourceWithDocumentPrefixes } from "./readForeignNamespaces";
 import {
   parseRelationships,
@@ -2201,6 +2202,8 @@ async function repackDocxWithSectionEndpointRemoval({
   sectionEndpointRemoval,
   sectionReferenceRemovals,
 }: RepackDocxInternalOptions): Promise<ArrayBuffer> {
+  if (isProtectedDocument(doc))
+    throw new DocxPackageFidelityError(PROTECTED_READ_ONLY);
   // Validate we have an original buffer to base on
   if (!doc.originalBuffer) {
     panic(
@@ -2281,6 +2284,8 @@ export async function repackDocxFromRaw(
   rawContent: RawDocxContent,
   options: RepackOptions = {},
 ): Promise<ArrayBuffer> {
+  if (isProtectedDocument(doc))
+    throw new DocxPackageFidelityError(PROTECTED_READ_ONLY);
   const {
     compressionLevel = 6,
     updateModifiedDate = true,
@@ -4873,6 +4878,8 @@ export async function createDocx(
   doc: Document,
   properties: DocumentPropertiesOptions = {},
 ): Promise<ArrayBuffer> {
+  if (isProtectedDocument(doc))
+    throw new DocxPackageFidelityError(PROTECTED_READ_ONLY);
   if (doc.originalBuffer) {
     const source = await loadParsedZipSource(doc, doc.originalBuffer);
     return finishRepack({

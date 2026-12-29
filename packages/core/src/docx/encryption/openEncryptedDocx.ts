@@ -25,6 +25,8 @@ import {
 } from "./errors";
 
 export type DecryptDocxOptions = {
+  /** Optional editor deadline on the performance clock. */
+  deadline?: number;
   /** Password for Agile-encrypted .docx files (Office 2010+). */
   password?: string | undefined;
 };
@@ -99,11 +101,32 @@ export const decryptDocxIfNeeded = async (
     });
   }
 
+  if (options.deadline !== undefined) {
+    const { encryptedPackage, encryptionInfo } = streams;
+    if (encryptionInfo.length > 1024 * 1024 || options.password.length > 32768)
+      throw new DocxEncryptionError({
+        code: DOCX_ENCRYPTION_ERROR_CODES.RESOURCE_LIMIT,
+        message: "Protected document exceeds opening limits.",
+      });
+    if (
+      encryptedPackage.length < 8 ||
+      new DataView(
+        encryptedPackage.buffer,
+        encryptedPackage.byteOffset,
+        8,
+      ).getBigUint64(0, true) > BigInt(encryptedPackage.length - 8)
+    )
+      throw new DocxEncryptionError({
+        code: DOCX_ENCRYPTION_ERROR_CODES.DECRYPTION_FAILED,
+        message: "Invalid encrypted package size.",
+      });
+  }
   const descriptor = parseAgileEncryptionInfo(streams.encryptionInfo);
   const decryptedZip = await decryptAgileEncryptedPackage(
     options.password,
     descriptor.material,
     streams.encryptedPackage,
+    options.deadline,
   );
   assertZipPayload(decryptedZip);
 

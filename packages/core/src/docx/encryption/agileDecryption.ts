@@ -134,6 +134,14 @@ const decryptAesCbc = async (
   return new Uint8Array(decrypted).subarray(0, ciphertext.length);
 };
 
+const checkDeadline = (deadline: number | undefined): void => {
+  if (deadline !== undefined && performance.now() >= deadline)
+    throw new DocxEncryptionError({
+      code: DOCX_ENCRYPTION_ERROR_CODES.RESOURCE_LIMIT,
+      message: "Protected document opening timed out.",
+    });
+};
+
 /**
  * [MS-OFFCRYPTO] 2.3.4.9 — iterated hash of password + salt.
  *
@@ -148,6 +156,7 @@ const hashPassword = async (
   salt: Uint8Array,
   iterations: number,
   hashName: string,
+  deadline: number | undefined,
 ): Promise<Uint8Array> => {
   const algorithm = webHashName(hashName);
   const boundedIterations = Math.min(Math.max(iterations, 0), MAX_SPIN_COUNT);
@@ -156,6 +165,7 @@ const hashPassword = async (
     joinBytes([salt, passwordToUtf16Le(password)]),
   );
   for (let i = 0; i < boundedIterations; i++) {
+    if (i % 256 === 0) checkDeadline(deadline);
     state = await digest(algorithm, joinBytes([writeUint32Le(i), state]));
   }
   return state;
@@ -202,13 +212,16 @@ const integrityIv = async (
 const unlockIntermediateKey = async (
   password: string,
   material: AgileKeyMaterial,
+  deadline: number | undefined,
 ): Promise<Uint8Array> => {
   const passwordHash = await hashPassword(
     password,
     material.passwordSalt,
     material.passwordIterations,
     material.passwordHash,
+    deadline,
   );
+  checkDeadline(deadline);
 
   const verifierKey = await finalizeDerivedKey(
     passwordHash,
@@ -320,6 +333,7 @@ const decryptEncryptedPackage = async (
   intermediateKey: Uint8Array,
   material: AgileKeyMaterial,
   encryptedPackage: Uint8Array,
+  deadline: number | undefined,
 ): Promise<Uint8Array> => {
   if (encryptedPackage.length < PACKAGE_PLAINTEXT_SIZE_BYTES) {
     throw new DocxEncryptionError({
@@ -348,6 +362,7 @@ const decryptEncryptedPackage = async (
   const segments: Uint8Array[] = [];
 
   for (let index = 0; index < segmentCount; index++) {
+    checkDeadline(deadline);
     const start = index * PACKAGE_SEGMENT_BYTES;
     const end = Math.min(start + PACKAGE_SEGMENT_BYTES, ciphertext.length);
     const chunk = ciphertext.subarray(start, end);
@@ -375,14 +390,20 @@ export const decryptAgileEncryptedPackage = async (
   password: string,
   material: AgileKeyMaterial,
   encryptedPackage: Uint8Array,
+  deadline?: number,
 ): Promise<Uint8Array> => {
   try {
-    const intermediateKey = await unlockIntermediateKey(password, material);
+    const intermediateKey = await unlockIntermediateKey(
+      password,
+      material,
+      deadline,
+    );
     await assertPackageIntegrity(intermediateKey, material, encryptedPackage);
     return await decryptEncryptedPackage(
       intermediateKey,
       material,
       encryptedPackage,
+      deadline,
     );
   } catch (error) {
     if (error instanceof DocxEncryptionError) {

@@ -28,6 +28,7 @@ import { createSuggestionModePlugin } from "../__tests__/reference-editor/sugges
 import { createFolioAIEditSnapshot } from "../ai-edits/snapshot";
 import type { FolioDocumentOperationStory } from "../document-operations";
 import { parseDocx } from "../docx/parser";
+import { protectDocument } from "../docx/protectedDocument";
 import { createDocx } from "../docx/rezip";
 import { isViewStatePlugin } from "../internal/viewStatePlugins";
 import {
@@ -379,6 +380,46 @@ describe("createHiddenEditorClipboardHandlers", () => {
     expect(spies["onReadOnlyEditAttempt"].calls).toBe(2);
     expect(prevented).toBe(2);
   });
+});
+
+test("a protected document keeps the mounted editor read-only even when editing is requested", () => {
+  const releaseDom = acquireHarnessDom();
+  const host = document.createElement("div");
+  document.body.append(host);
+  const source = createEmptyDocument({ initialText: "Read" });
+  const paragraph = source.package.document.content.at(0);
+  if (paragraph?.type !== "paragraph") panic("Expected paragraph fixture");
+  paragraph.paraId = "12345678";
+  protectDocument(source);
+  const { deps } = makeDeps({
+    getHost: () => host,
+    getDocument: () => source,
+    getDocumentContext: () => source,
+    getReadOnly: () => false,
+  });
+  const manager = createHiddenEditorManager(deps);
+  try {
+    manager.ensureView();
+    const view = manager.getView() ?? panic("Expected body editor");
+    expect(view.editable).toBe(false);
+    manager.api.setCanonicalMode({ type: "editing" });
+    manager.api.setSelection(1, 5);
+    expect(view.state.selection.empty).toBe(false);
+    expect(
+      manager.api.executeCommand((state, dispatch) => {
+        dispatch?.(state.tr.insertText("changed"));
+        return true;
+      }),
+    ).toBe(false);
+    expect(view.state.doc.textContent).toBe("Read");
+    expect(manager.api.captureCanonicalSave()).toBeNull();
+    expect(manager.api.isCanonicalSaveCurrent(0)).toBe(false);
+    expect(manager.api.hasCanonicalPendingChanges()).toBe(false);
+  } finally {
+    manager.destroyView();
+    host.remove();
+    releaseDom();
+  }
 });
 
 for (const session of ["canonical"] as const) {

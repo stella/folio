@@ -99,6 +99,11 @@ import {
 } from "../docx/paragraphPropertySource";
 import { visitInlineContentSlots } from "../docx/paragraphTraversal";
 import {
+  isProtectedDocument,
+  protectDocument,
+  PROTECTED_READ_ONLY,
+} from "../docx/protectedDocument";
+import {
   createRelationshipRehomer,
   type RelationshipStory,
 } from "../docx/storyRelationshipRehoming";
@@ -2532,6 +2537,10 @@ const storyParagraphsOf = (document: Document): Map<string, Paragraph> => {
 /** Immutable model authority with a journal staged independently of the PM view. */
 class CanonicalSession {
   private currentDocument: Document;
+  readonly #protected: boolean;
+  get isProtected(): boolean {
+    return this.#protected;
+  }
   private currentProjection: CanonicalProjection;
   private readonly sourceBlockIds: ReadonlySet<string>;
   private currentVersion = 0;
@@ -2650,6 +2659,7 @@ class CanonicalSession {
     mutationOps = null,
     lockAdmission = CANONICAL_ADMISSION.edit,
   }: CanonicalSessionSeedOptions) {
+    this.#protected = isProtectedDocument(document);
     this.lockAdmission = lockAdmission;
     this.newOpId = newOpId;
     this.mutationOps = mutationOps;
@@ -2687,6 +2697,7 @@ class CanonicalSession {
 
   /** Copy the live package and its save basis, with independent edit history. */
   fork(): Result<CanonicalSession, CanonicalSessionError> {
+    if (this.isProtected) return refuse(PROTECTED_READ_ONLY, INVALID_REQUEST);
     const document = cloneDocumentWithParagraphPropertySources(this.document);
     return seedCanonicalSession(
       document,
@@ -2965,6 +2976,12 @@ class CanonicalSession {
   }
 
   captureSaveSnapshot(): CanonicalSaveSnapshot {
+    if (this.isProtected)
+      throw new CanonicalSessionError({
+        ground: INVALID_REQUEST,
+        reason: "refused",
+        message: PROTECTED_READ_ONLY,
+      });
     if (this.isComposing)
       throw new CanonicalSessionError({
         ground: { condition: CANONICAL_CONDITION.composing },
@@ -3122,7 +3139,8 @@ class CanonicalSession {
    * Refused unless `version` is the current one.
    */
   beginSaveBaseline(version: number): boolean {
-    if (this.isComposing || version !== this.currentVersion) return false;
+    if (this.isProtected || this.isComposing || version !== this.currentVersion)
+      return false;
     this.pendingSaveBaseline = {
       version,
       blockIds:
@@ -3254,6 +3272,7 @@ class CanonicalSession {
    * without a lease takes one.
    */
   adoptIdLease(lease: IdLease): Result<void, CanonicalSessionError> {
+    if (this.isProtected) return refuse(PROTECTED_READ_ONLY, INVALID_REQUEST);
     if (this.leased !== undefined)
       return refuse("The session already holds an id lease.", INVALID_REQUEST);
     if (this.currentVersion !== 0)
@@ -3293,6 +3312,7 @@ class CanonicalSession {
   }
 
   beginComposition(): Result<void, CanonicalSessionError> {
+    if (this.isProtected) return refuse(PROTECTED_READ_ONLY, INVALID_REQUEST);
     if (this.isComposing)
       return refuse("A canonical composition is already pending.", COMPOSING);
     this.lifecycle = { type: "composing" };
@@ -3309,6 +3329,7 @@ class CanonicalSession {
     state: EditorState,
     projection = this.projection,
   ): Result<void, CanonicalSessionError> {
+    if (this.isProtected) return refuse(PROTECTED_READ_ONLY, INVALID_REQUEST);
     if (this.isComposing)
       return refuse(
         "Composition must finish before committing another edit.",
@@ -5494,6 +5515,8 @@ const seedCanonicalSession = (
   { idLease, newOpId, mutationOps, lockAdmission }: CanonicalSessionOptions,
   saveSource?: CanonicalSession,
 ): Result<CanonicalSession, CanonicalSessionError> => {
+  if (idLease && isProtectedDocument(owned))
+    return refuse(PROTECTED_READ_ONLY, INVALID_REQUEST);
   const source = normalizeCanonicalSource(owned);
   const unsupported = unsupportedSeedReason(source.document);
   // A document the reader wrote never holds one: it keeps loose field markup
@@ -5518,6 +5541,7 @@ const seedCanonicalSession = (
     deferInline: true,
   });
   if (projected.isErr()) return projected;
+  if (isProtectedDocument(owned)) protectDocument(normalized);
   return Result.ok(
     new CanonicalSession({
       document: normalized,

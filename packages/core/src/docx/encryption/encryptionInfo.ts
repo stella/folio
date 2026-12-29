@@ -162,7 +162,10 @@ const requireSpinCount = (
   const spinCount = requireInt(attrs, "spinCount", element);
   if (spinCount < 0 || spinCount > MAX_SPIN_COUNT) {
     throw new DocxEncryptionError({
-      code: DOCX_ENCRYPTION_ERROR_CODES.DECRYPTION_FAILED,
+      code:
+        spinCount > MAX_SPIN_COUNT
+          ? DOCX_ENCRYPTION_ERROR_CODES.RESOURCE_LIMIT
+          : DOCX_ENCRYPTION_ERROR_CODES.DECRYPTION_FAILED,
       message: `EncryptionInfo <${element}> attribute "spinCount" out of range: ${spinCount}`,
     });
   }
