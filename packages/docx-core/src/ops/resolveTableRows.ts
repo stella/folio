@@ -16,10 +16,8 @@ import {
   type TableGeometryNativeMove,
 } from "../model/formatting";
 import { activeNestedTableRevisionHandoffs } from "../model/nestedTableRevisionHandoffs";
-import {
-  TABLE_CELL_VERTICAL_MERGES,
-  tableCellVerticalMerge,
-} from "../model/tableCellVerticalMerge";
+import { tableCellHasMeaningfulContent } from "../model/tableCellContent";
+import { TABLE_CELL_VERTICAL_MERGES } from "../model/tableCellVerticalMerge";
 import {
   declaredUnmeasuredColumnCount,
   statedTableColumnWidths,
@@ -1174,39 +1172,93 @@ const withRecordedMergesShown = (
     }
     return out;
   };
-  const merged = (
-    entry: { end: number; cell: TableCell } | undefined,
-    end: number,
-    merges: readonly string[],
-  ) =>
-    entry !== undefined &&
-    entry.end === end &&
-    merges.includes(tableCellVerticalMerge(entry.cell.formatting?.vMerge));
+  // Once a continuation holds content the reader shows it and the
+  // continuations below it as separate cells. Only a new start can open
+  // another span. Keep authored marks, changing only this decision's records.
+  let active = new Map<number, number>();
   let changed = false;
   const rows = table.rows.map((row, rowIndex) => {
-    const above = spans(table.rows[rowIndex - 1]);
     const below = spans(table.rows[rowIndex + 1]);
+    const next = new Map<number, number>();
     let at = row.formatting?.gridBefore ?? 0;
     const cells = row.cells.map((cell) => {
       const start = at;
       at += gridSpanInColumns(cell.formatting?.gridSpan);
-      const before = recorded.get(cell);
-      if (before === undefined) return cell;
+      const merge = cell.formatting?.vMerge;
+      if (merge === undefined) return cell;
+      const under = below.get(start);
       const shown =
-        tableCellVerticalMerge(cell.formatting?.vMerge) ===
-        TABLE_CELL_VERTICAL_MERGES.RESTART
-          ? merged(below.get(start), at, [TABLE_CELL_VERTICAL_MERGES.CONTINUE])
-          : merged(above.get(start), at, [
-              TABLE_CELL_VERTICAL_MERGES.RESTART,
-              TABLE_CELL_VERTICAL_MERGES.CONTINUE,
-            ]);
-      if (shown) return cell;
+        merge === TABLE_CELL_VERTICAL_MERGES.RESTART
+          ? under?.end === at &&
+            under.cell.formatting?.vMerge ===
+              TABLE_CELL_VERTICAL_MERGES.CONTINUE &&
+            !tableCellHasMeaningfulContent(under.cell)
+          : active.get(start) === at && !tableCellHasMeaningfulContent(cell);
+      if (shown) next.set(start, at);
+      const before = recorded.get(cell);
+      if (shown || before === undefined) return cell;
       changed = true;
       return before;
     });
+    active = next;
     return { ...row, cells };
   });
   return changed ? { ...table, rows } : table;
+};
+
+// A pending merge can state the same span twice, on its records and in
+// the displayed grid. Removing just one grid mark would strand the others.
+// Keep every undecided record, dropping only copies from the same suggestion.
+const coveredCopies = (table: Table, ids: ReadonlySet<number>) => {
+  const remove = new Set<TableCell>();
+  if (
+    !table.rows.some((row) =>
+      row.cells.some(
+        (cell) =>
+          cell.structuralChange?.type === "tableCellMerge" &&
+          ids.has(cell.structuralChange.info.id) &&
+          cell.formatting?.vMerge !== undefined,
+      ),
+    )
+  )
+    return remove;
+  const grid = tableGrid(table, DOCUMENT_OP_TYPES.SET_TABLE);
+  if (grid.isErr()) return remove;
+  const chains = new Map<TableCell, TableCell[]>();
+  for (const row of grid.value.rows)
+    for (const slot of row) {
+      if (slot.cell.formatting?.vMerge !== "continue") continue;
+      const owner = table.rows[slot.ownerRow]?.cells[slot.ownerIndex];
+      if (!owner) continue;
+      const chain = chains.get(owner) ?? [owner];
+      chain.push(slot.cell);
+      chains.set(owner, chain);
+    }
+  for (const chain of chains.values()) {
+    const at = chain.findIndex(
+      (cell, i) => i > 0 && tableCellHasMeaningfulContent(cell),
+    );
+    if (at < 0) continue;
+    const affected = chain.slice(at === 1 ? 0 : at);
+    const selected = affected.find(
+      (cell) =>
+        cell.structuralChange?.type === "tableCellMerge" &&
+        ids.has(cell.structuralChange.info.id),
+    )?.structuralChange;
+    if (!selected) continue;
+    for (const cell of affected) {
+      const record = cell.structuralChange;
+      if (
+        record?.type === "tableCellMerge" &&
+        record.verticalMergeOriginal === undefined &&
+        record.verticalMerge === (cell === chain[0] ? "rest" : "continue") &&
+        record.info.author === selected.info.author &&
+        record.info.date === selected.info.date
+      )
+        remove.add(cell);
+    }
+  }
+  return remove;
 };
 
 type ResolveCellChangesOptions = {
@@ -1242,36 +1294,42 @@ const resolveCellChanges = ({
   // Cells an accepted record merges, each with the cell as it was before.
   const recordedMerges = new Map<TableCell, TableCell>();
   // A row whose every cell goes, goes with them.
-  const resolveRows = (source: Table): Table => ({
-    ...source,
-    rows: source.rows.flatMap((row) => {
-      if (mergeClosesRow(row, mergeRows)) return [];
-      const cells = row.cells.flatMap((cell) => {
-        const change = cell.structuralChange;
-        if (change === undefined || !ids.has(change.info.id)) return [cell];
-        if (change.type === "tableCellMerge") {
-          const { structuralChange: _decided, ...copy } = cell;
-          const settled = withMergeDecided({ cell, change, reject });
-          if (!reject && settled.formatting !== copy.formatting)
-            recordedMerges.set(settled, withMergeStatedInSnapshots(copy));
-          return [settled];
-        }
-        if ((change.type === "tableCellInsertion") === reject) return [];
-        const copy = { ...cell };
-        if (copy.structuralChange === change) delete copy.structuralChange;
-        return [copy];
-      });
-      // Accepting a deletion that leaves a row nothing it starts removes
-      // the row; rejecting gives back the rows the source had.
-      return (row.cells.length > 0 && cells.length === 0) ||
-        (!reject &&
-          (compoundGrid
-            ? editRemovesRow({ before: row.cells, after: cells })
-            : cellReviewRemovesRow({ row, cells, moveRows })))
-        ? []
-        : [{ ...row, cells }];
-    }),
-  });
+  const resolveRows = (source: Table): Table => {
+    const copies = coveredCopies(source, ids);
+    return {
+      ...source,
+      rows: source.rows.flatMap((row) => {
+        if (mergeClosesRow(row, mergeRows)) return [];
+        const cells = row.cells.flatMap((original) => {
+          const cell = copies.has(original)
+            ? withVerticalMerge(original, undefined)
+            : original;
+          const change = cell.structuralChange;
+          if (change === undefined || !ids.has(change.info.id)) return [cell];
+          if (change.type === "tableCellMerge") {
+            const { structuralChange: _decided, ...copy } = cell;
+            const settled = withMergeDecided({ cell, change, reject });
+            if (!reject && settled.formatting !== copy.formatting)
+              recordedMerges.set(settled, withMergeStatedInSnapshots(copy));
+            return [settled];
+          }
+          if ((change.type === "tableCellInsertion") === reject) return [];
+          const copy = { ...cell };
+          if (copy.structuralChange === change) delete copy.structuralChange;
+          return [copy];
+        });
+        // Accepting a deletion that leaves a row nothing it starts removes
+        // the row; rejecting gives back the rows the source had.
+        return (row.cells.length > 0 && cells.length === 0) ||
+          (!reject &&
+            (compoundGrid
+              ? editRemovesRow({ before: row.cells, after: cells })
+              : cellReviewRemovesRow({ row, cells, moveRows })))
+          ? []
+          : [{ ...row, cells }];
+      }),
+    };
+  };
   const resolveStructure = (source: Table): Table =>
     withRecordedMergesShown(resolveRows(source), recordedMerges);
 
