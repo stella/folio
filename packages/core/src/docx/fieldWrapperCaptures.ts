@@ -42,16 +42,23 @@ const writtenMarkup = (item: ParagraphContent): string => {
   return written.slice(open.length, -close.length);
 };
 
+/** The text of an item kept as markup: a field shows its result, not its code. */
+const shownText = (item: ParagraphContent, xml: string): string => {
+  switch (item.type) {
+    case "simpleField":
+    case "inlineSdt":
+      return inlineMarkupText(xml);
+    case "complexField":
+      return inlineMarkupText(item.fieldResult.map(writtenMarkup).join(""));
+    default:
+      return "";
+  }
+};
+
 /** The capture of one item's markup; a field or control shows its text in it. */
 const shownCapture = (item: ParagraphContent): PreservedInline => {
   const xml = writtenMarkup(item);
-  const text =
-    item.type === "simpleField" ||
-    item.type === "complexField" ||
-    item.type === "inlineSdt"
-      ? inlineMarkupText(xml)
-      : "";
-  return { type: "preservedInline", xml, text };
+  return { type: "preservedInline", xml, text: shownText(item, xml) };
 };
 
 /**

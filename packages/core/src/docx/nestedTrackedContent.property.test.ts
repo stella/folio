@@ -422,6 +422,21 @@ test("a nested field elsewhere in the paragraph leaves valid split marks alone",
   ).toEqual(read(written).content);
 });
 
+test("a field kept as markup shows its result, not its code", async () => {
+  const mark = (type: string) =>
+    `<w:r><w:fldChar w:fldCharType="${type}"/></w:r>`;
+  const run = (text: string) => `<w:r><w:t>${text}</w:t></w:r>`;
+  const held = `${mark("begin")}<w:r><w:instrText> TITLE </w:instrText></w:r>${run("code")}${mark("separate")}${run("result")}${mark("end")}`;
+  const file = await fileWith(
+    openingAndClosing("fldSimple", 1, "").join(
+      openingAndClosing("ins", 2, "").join(held),
+    ),
+  );
+  const reviewer = await open(file);
+  expect(reviewer.getContent().at(1)?.text).toBe("result");
+  expect(await wordsOf(await reviewer.toBuffer())).toBe(await wordsOf(file));
+});
+
 test("a field kept as markup shows a ruby's base text, not its annotation", async () => {
   const ruby =
     "<w:r><w:ruby><w:rubyPr/><w:rt><w:r><w:t>ann</w:t></w:r></w:rt><w:rubyBase><w:r><w:t>base</w:t></w:r></w:rubyBase></w:ruby></w:r>";
