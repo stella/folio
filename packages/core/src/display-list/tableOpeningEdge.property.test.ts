@@ -2888,6 +2888,44 @@ describe("table opening edge", () => {
     propertyTestTimeout(30_000),
   );
 
+  test("a fractional overlap leaves a merged cell line clickable on just one page", () => {
+    const row = { hidden: false, cantSplit: false };
+    const spec: TableSpec = {
+      columns: 2,
+      header: false,
+      rows: [
+        { ...row, exact: 90, cells: [plain(1), plain(1)] },
+        {
+          ...row,
+          cells: [
+            plain(10, { rowSpan: 2, top: "none", align: "bottom" }),
+            plain(10, {
+              top: "none",
+              bottom: 3,
+              float: { line: 0, height: 35, offset: 19 },
+            }),
+          ],
+        },
+        { ...row, cells: [plain(1), plain(0, { top: 3 })] },
+      ],
+      reserves: [0, 52],
+    };
+    const hits: number[] = [];
+    paintedPages(spec, (page) => {
+      const ids = lineIdsOf(page.placedTable);
+      for (const { id, rect, start } of visibleLines(page, ids)) {
+        if (id !== "c1x0-8") continue;
+        hits.push(page.pageIndex);
+        const position = page.click({
+          x: rect.xPx + 1,
+          y: rect.yPx + rect.heightPx / 2,
+        });
+        expect(position).toBe(start);
+      }
+    });
+    expect(hits).toEqual([1]);
+  });
+
   test("a centred cell that showed all it holds keeps its line in place as a later slice grows it", () => {
     const bare = { top: "none", bottom: "none" } as const;
     checkLinesOnce({
