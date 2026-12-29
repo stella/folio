@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { Awareness } from "y-protocols/awareness";
 import * as Y from "yjs";
 
 import { NO_READER_CAPTURES } from "@stll/docx-core/model";
@@ -243,3 +244,65 @@ test.each(["submit", "lease"])(
     tab.close();
   },
 );
+
+test.each(["lease", "submit"])(
+  "a provisional %s refusal permits the rest of the replay",
+  async (kind) => {
+    const doc = new Y.Doc();
+    const reasons: string[] = [],
+      notices: unknown[] = [],
+      revisions: number[] = [];
+    const tab = openCanonicalYjsRoom({
+      doc,
+      snapshot,
+      onError: (error) => reasons.push(error.reason),
+      onNotice: (event) => notices.push(event),
+      connection: { connected: true, onChange: () => () => {} },
+    });
+    tab.subscribe(0, (batch) => revisions.push(batch.revision));
+    Y.applyUpdate(doc, original);
+    if (kind === "lease")
+      expect((await tab.grantIdLease("editor")).isErr()).toBe(true);
+    else
+      expect((await tab.submit(typing(blockId, "wait"))).type).toBe(
+        "disconnected",
+      );
+    expect(reasons).toEqual(["legacyProseMirrorRoom"]);
+    expect(Y.encodeStateAsUpdate(doc)).toEqual(original);
+    Y.applyUpdate(doc, await seededJournal());
+    doc.emit("sync", [true, doc]);
+    expect(tab.connected).toBe(true);
+    expect(tab.error).toBeUndefined();
+    expect(revisions).toEqual([1]);
+    expect(notices).toEqual([{ type: "olderTextPresent" }]);
+    const server = serveCanonicalYjsRoom({ doc, snapshot, document }).unwrap();
+    expect((await tab.grantIdLease("editor")).isOk()).toBe(true);
+    expect(
+      (await tab.submit({ ...typing(blockId, "again"), baseRev: 1 })).type,
+    ).toBe("ack");
+    server.stop();
+    tab.close();
+  },
+);
+
+test("a failed room does not publish presence", () => {
+  const doc = copy(original);
+  const awareness = new Awareness(doc);
+  const tab = openCanonicalYjsRoom({ doc, snapshot, awareness });
+  try {
+    expect(tab.error?.reason).toBe("legacyProseMirrorRoom");
+    const before = awareness.getLocalState();
+    tab.presence?.publish({
+      actor: "visitor",
+      instance: "test",
+      clock: 1,
+      user: { name: "visitor", color: "#123456" },
+      rev: 0,
+      selection: null,
+    });
+    expect(awareness.getLocalState()).toEqual(before);
+  } finally {
+    tab.close();
+    awareness.destroy();
+  }
+});

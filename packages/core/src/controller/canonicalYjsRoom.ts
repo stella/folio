@@ -187,10 +187,7 @@ const hasOlderText = (doc: Y.Doc) =>
 
 const legacyRoomError = (doc: Y.Doc, seeded: unknown, entries: number) => {
   if (seeded !== undefined || entries || !hasOlderText(doc)) return undefined;
-  return yjsRoomError(
-    "legacyProseMirrorRoom",
-    "Open this document with a ProseMirror room reader.",
-  );
+  return yjsRoomError("legacyProseMirrorRoom", "Use a ProseMirror reader.");
 };
 
 export type ServeCanonicalYjsRoomOptions = {
@@ -479,16 +476,13 @@ export type OpenCanonicalYjsRoomOptions = {
 };
 
 export type CanonicalYjsRoom = CanonicalRoomTransport & {
-  /** Why the room stopped following the journal, if it did. */
+  /** A terminal failure or a provisional legacy refusal until replay continues. */
   readonly error: CanonicalYjsRoomError | undefined;
   /** Stop reading and writing the document. */
   close(): void;
 };
 
-/**
- * A client's transport to a room carried by `doc`.
- * A late fragment alone leaves the tab open and empty until sync or a write attempt. Other yXmlFragment names are not detected.
- */
+/** A late fragment alone leaves the tab open and empty until sync or a write attempt. Custom yXmlFragment names are not detected. */
 export const openCanonicalYjsRoom = ({
   doc,
   snapshot,
@@ -545,6 +539,7 @@ export const openCanonicalYjsRoom = ({
     ]);
   };
 
+  let provisional: CanonicalYjsRoomError | undefined;
   let notified = false;
   const checkSnapshot = (complete = true): void => {
     if (closed || failure) return;
@@ -559,6 +554,7 @@ export const openCanonicalYjsRoom = ({
     const legacy = legacyRoomError(doc, seeded, journal.length);
     // A provider can deliver the fragment before the canonical update.
     if (legacy && complete) return fail(legacy);
+    if (!legacy) provisional = undefined;
     if (!legacy && !failure && !notified && hasOlderText(doc)) {
       notified = true;
       reportRoomError(() => onNotice?.({ type: "olderTextPresent" }));
@@ -682,6 +678,16 @@ export const openCanonicalYjsRoom = ({
   };
   const watchRoom = () => checkSnapshot(false);
 
+  const mayWrite = () => {
+    if (closed || failure) return false;
+    const legacy = legacyRoomError(doc, room.get(SNAPSHOT_KEY), journal.length);
+    if (legacy && !provisional) {
+      provisional = legacy;
+      reportRoomError(() => onError(legacy));
+    }
+    return !legacy;
+  };
+
   const requestLease = <T>(
     actor: string,
     kind: IdLeaseKind | undefined,
@@ -694,8 +700,7 @@ export const openCanonicalYjsRoom = ({
         resolve(decoded);
         return true;
       };
-      checkSnapshot();
-      if (closed || failure !== undefined) {
+      if (!mayWrite()) {
         answerLease(UNAVAILABLE_LEASE_ANSWER);
         return;
       }
@@ -735,7 +740,7 @@ export const openCanonicalYjsRoom = ({
       ? undefined
       : {
           publish: (state) => {
-            if (!closed)
+            if (mayWrite())
               awareness.setLocalStateField(
                 CANONICAL_YJS_AWARENESS_FIELD,
                 state,
@@ -784,12 +789,11 @@ export const openCanonicalYjsRoom = ({
       return connected();
     },
     get error() {
-      return failure;
+      return failure ?? provisional;
     },
     ...(presence === undefined ? {} : { presence }),
     submit: (batch) => {
-      checkSnapshot();
-      if (!connected())
+      if (!connected() || !mayWrite())
         return Promise.resolve({ type: "disconnected", opId: batch.opId });
       // What the authority would answer first, without the trip.
       const valid = validateDocumentBatch(batch);
