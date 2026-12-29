@@ -279,7 +279,8 @@ const isFieldHeldChange = (node: InlineNode): node is TrackedRunChange =>
   FIELD_HELD_CHANGE_TYPES.has(node.type);
 
 /**
- * The ids of the tracked changes a field's result holds at any depth:
+ * The ids of the tracked changes a field's result holds at any depth, in the
+ * fields it holds too:
  * `CT_SimpleField` is `EG_PContent`, so `w:fldSimple` may hold `w:ins`,
  * `w:del`, `w:moveFrom` and `w:moveTo` around the runs that show it. The
  * field holds whatever such a change holds, so resolving one keeps or drops
@@ -293,7 +294,7 @@ export const fieldHeldChangeIds = (node: InlineNode): number[] => {
   const visit = (nodes: readonly InlineNode[]): void => {
     for (const child of nodes) {
       if (isFieldHeldChange(child)) out.push(child.info.id);
-      visit(childNodes(child) ?? []);
+      visit(nestedRecords(child) ?? []);
     }
   };
   visit(fieldResultOf(node) ?? []);

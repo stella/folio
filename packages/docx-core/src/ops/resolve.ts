@@ -139,6 +139,7 @@ import {
   leafSpans,
   mergeAlike,
   mergeLists,
+  nestedRecords,
   ownRunPropertyChanges,
   rebuildNode,
   sameOwnFields,
@@ -705,7 +706,7 @@ const heldRangeBoundaries = (nodes: readonly InlineNode[]): InlineNode[] =>
   nodes.flatMap((node) =>
     isParagraphContent(node) && isRangeBoundary(node)
       ? [node]
-      : heldRangeBoundaries(childNodes(node) ?? []),
+      : heldRangeBoundaries(nestedRecords(node) ?? []),
   );
 
 /**
@@ -745,6 +746,8 @@ const resolveFieldResult = (
     let next: InlineNode = node;
     const children = node.type === "run" ? undefined : childNodes(node);
     if (node.type === "run") next = resolveRun(node, resolution);
+    else if (node.type === "simpleField" || node.type === "complexField")
+      next = resolveFieldRuns(node, resolution);
     else if (children !== undefined) {
       const inner = resolveFieldResult(children, resolution, held);
       if (inner !== children) {
@@ -10531,7 +10534,7 @@ const reachableIds = (paragraph: Paragraph): Set<number> => {
         for (const run of node.fieldCode)
           for (const change of run.propertyChanges ?? [])
             out.add(change.info.id);
-      visit(childNodes(node) ?? []);
+      visit(nestedRecords(node) ?? []);
     }
   };
   visit(paragraph.content);
