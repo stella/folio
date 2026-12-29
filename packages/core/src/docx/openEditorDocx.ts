@@ -12,18 +12,15 @@ import {
   detectDocxContainerType,
   DOCX_CONTAINER_TYPES,
 } from "./encryption/containerFormat";
-import {
-  DOCX_ENCRYPTION_ERROR_CODES as codes,
-  DocxEncryptionError,
-  openingError as failed,
-} from "./encryption/errors";
+import { DocxEncryptionError } from "./encryption/errors";
+import { codes, openingError as failed } from "./encryption/openingError";
 import type { ParseOptions } from "./parser";
 import { protectDocument } from "./protectedDocument";
 
 const OPEN_BUDGET_MS = 30_000;
 
-// Account for visibility transitions even when a whole background interval
-// falls between checks. Slow foreground work counts in full.
+// Exclude hidden intervals between checks. Visible time counts in full,
+// including sleep if the clock advances, so waking may require a retry.
 export const openingBudget = (
   now = () => performance.now(),
   page:

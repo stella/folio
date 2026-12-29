@@ -22,8 +22,8 @@ import {
   DOCX_ENCRYPTION_ERROR_CODES,
   DocxEncryptionError,
   LEGACY_CONTAINER_MESSAGE,
-  openingError,
 } from "./errors";
+import { openingError } from "./openingError";
 
 export type DecryptDocxOptions = {
   /** Password for Agile-encrypted .docx files (Office 2010+). */

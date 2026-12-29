@@ -10,7 +10,7 @@ import { Result } from "better-result";
 
 import { decodeText } from "../../utils/textEncoding";
 import { joinBytes } from "./cryptoBytes";
-import { DOCX_ENCRYPTION_ERROR_CODES as codes, openingError } from "./errors";
+import { codes, openingError } from "./openingError";
 
 const HEADER_BYTES = 512;
 const DIRECTORY_RECORD_BYTES = 128;
