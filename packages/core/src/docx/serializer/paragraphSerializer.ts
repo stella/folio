@@ -1140,8 +1140,8 @@ const trackedChangeSegments = (
   outer: RunTextSpelling = "text",
 ): TrackedInlineSegment[] => {
   const tag = TRACKED_CHANGE_ELEMENT[change.type];
-  // Only a deletion starts deleted spelling. Insertions and both ends of a
-  // move inherit the surrounding region, including through a wrapper.
+  // ISO/IEC 29500-1 §17.3.3.7 reserves w:delText for a deleted region,
+  // while §17.13.5.22 keeps w:t for a move source outside that region.
   const spelling = tag === "del" ? "deletedText" : outer;
   const segments = walkTrackedInlineContent(change.content, spelling);
   const info = serializeTrackedChangeAttributes(change.info);

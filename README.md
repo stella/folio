@@ -143,6 +143,11 @@ For deterministic changes to one document, use `FolioDocxReviewer`. See the
 
 ## Integration notes
 
+- Use the same folio version for everyone editing a shared document. Version
+  0.110.0 can show an empty insertion when deleted text is nested inside an
+  insertion or move. It preserves the text on save, but rejecting the deletion
+  there can leave the text hidden. This depends on the markup in the file,
+  regardless of which application wrote it.
 - Use `standalone.css` by itself. Applications that already use Tailwind can
   instead follow the [`editor.css` setup](./packages/react/README.md#exports).
 - The editor requires the DOM. In an SSR application, load it from a client-only

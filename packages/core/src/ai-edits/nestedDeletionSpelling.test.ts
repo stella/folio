@@ -28,18 +28,18 @@ const marked = run("inserted ");
 const both = kept + revision("ins", marked);
 const wrappers = {
   plain: both,
-  "insertion around link": kept + revision("ins", link(marked)),
-  link: link(both),
-  control: control(both),
-  tag: tag(both),
-  field: field(both),
-  "control(link)": control(link(both)),
-  "link(control)": link(control(both)),
-  "control(tag)": control(tag(both)),
-  "tag(link)": tag(link(both)),
-  "link(tag)": link(tag(both)),
-  "control(tag(link))": control(tag(link(both))),
-  "field code": control(kept + revision("ins", wholeField(marked))),
+  "insertion around hyperlink": kept + revision("ins", link(marked)),
+  hyperlink: link(both),
+  "content control": control(both),
+  "smart tag": tag(both),
+  "simple field": field(both),
+  "content control(hyperlink)": control(link(both)),
+  "hyperlink(content control)": link(control(both)),
+  "content control(smart tag)": control(tag(both)),
+  "smart tag(hyperlink)": tag(link(both)),
+  "hyperlink(smart tag)": link(tag(both)),
+  "content control(smart tag(hyperlink))": control(tag(link(both))),
+  "complex field code": control(kept + revision("ins", wholeField(marked))),
 };
 type Place = "body" | "cell" | "note";
 const fixture = async (place: Place, content: string) => {
@@ -133,9 +133,12 @@ for (const place of ["body", "cell", "note"] as const) {
             : reviewer.applyDocumentOperations(batch, {
                 undefinedReferences: "refuse",
               });
-        if (how === "words" && (name === "field" || name === "link(tag)")) {
+        if (
+          how === "words" &&
+          (name === "simple field" || name === "hyperlink(smart tag)")
+        ) {
           expect(result.skipped.map((s) => s.reason)).toEqual([
-            name === "field" ? "unsupportedBlock" : "missingFind",
+            name === "simple field" ? "unsupportedBlock" : "missingFind",
           ]);
           expect(
             reviewer.getChanges().some((c) => c.author === "Reviewer"),
@@ -146,7 +149,10 @@ for (const place of ["body", "cell", "note"] as const) {
         const bytes = await reviewer.toBuffer();
         const xml = await read(bytes);
         expect(misspelledText(xml)).toEqual([]);
-        if (how === "block" && (name === "field code" || name === "field"))
+        if (
+          how === "block" &&
+          (name === "complex field code" || name === "simple field")
+        )
           expect(xml).toContain("<w:delInstrText");
         const reopen = () => FolioDocxReviewer.fromBuffer(bytes);
         const again = await reopen();
@@ -180,7 +186,10 @@ for (const place of ["body", "cell", "note"] as const) {
         expect(undo.getChanges().map((c) => [c.type, c.text])).toEqual([
           ["insertion", "inserted "],
         ]);
-        if (how === "block" && (name === "field code" || name === "field"))
+        if (
+          how === "block" &&
+          (name === "complex field code" || name === "simple field")
+        )
           expect(undone).toContain("<w:instrText");
         const remove = await reopen();
         for (const deletion of deletions) remove.acceptChange(deletion);
