@@ -37,6 +37,7 @@ const copy = (update: Uint8Array) => {
 
 test("a standalone ProseMirror fragment is identified before any write", async () => {
   const doc = copy(original);
+  doc.emit("sync", [true, doc]);
   const before = Y.encodeStateAsUpdate(doc);
   const refusal = { error: { reason: "legacyProseMirrorRoom" } };
   expect(readCanonicalYjsJournal({ doc, snapshot })).toMatchObject(refusal);
@@ -287,6 +288,7 @@ test.each(["lease", "submit"])(
 
 test("a failed room does not publish presence", () => {
   const doc = copy(original);
+  doc.emit("sync", [true, doc]);
   const awareness = new Awareness(doc);
   const tab = openCanonicalYjsRoom({ doc, snapshot, awareness });
   try {
@@ -305,4 +307,26 @@ test("a failed room does not publish presence", () => {
     tab.close();
     awareness.destroy();
   }
+});
+
+test("a cached fragment reports immediately and follows the later journal", async () => {
+  const doc = copy(original);
+  expect(doc.isSynced).toBe(false);
+  const reasons: string[] = [],
+    revisions: number[] = [];
+  const tab = openCanonicalYjsRoom({
+    doc,
+    snapshot,
+    onError: (error) => reasons.push(error.reason),
+  });
+  expect(reasons).toEqual(["legacyProseMirrorRoom"]);
+  expect(tab.error?.reason).toBe("legacyProseMirrorRoom");
+  tab.subscribe(0, (batch) => revisions.push(batch.revision));
+  expect((await tab.grantIdLease("editor")).isErr()).toBe(true);
+  expect(Y.encodeStateAsUpdate(doc)).toEqual(original);
+  Y.applyUpdate(doc, await seededJournal());
+  expect(revisions).toEqual([1]);
+  expect(tab.error).toBeUndefined();
+  expect(tab.connected).toBe(true);
+  tab.close();
 });

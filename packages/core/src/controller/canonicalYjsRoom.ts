@@ -719,7 +719,8 @@ export const openCanonicalYjsRoom = ({
       }, origin);
     });
 
-  checkSnapshot();
+  checkSnapshot(doc.isSynced);
+  if (!doc.isSynced) mayWrite();
   readEntries(itemsOf(journal));
   journal.observe(watchJournal);
   answers.observe(watchAnswers);
