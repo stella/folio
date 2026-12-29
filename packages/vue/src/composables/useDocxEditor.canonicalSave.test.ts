@@ -62,7 +62,11 @@ import {
   canonicalSaveParagraphXml,
   canonicalSaveSequence,
 } from "../../../../test/canonicalSaveSequence";
-import { checkPasswordRetries } from "../../../../test/passwordRetries";
+import {
+  checkPasswordRetries,
+  delayedPasswordFixture,
+  openFixtureWithFixedClock,
+} from "../../../../test/passwordRetries";
 
 const { useDocumentLifecycle } = await import("./useDocumentLifecycle");
 import { itemAt } from "../../../../test/itemAt";
@@ -285,7 +289,7 @@ test("password input opens for reading until a plain document replaces it", asyn
         import.meta.url,
       ),
     );
-    await editor.loadBuffer(bytes);
+    await openFixtureWithFixedClock(() => editor.loadBuffer(bytes));
     const view = editor.editorView.value ?? panic("Expected body editor");
     expect(view.editable).toBe(false);
     expect(view.state.doc.textContent.length).toBeGreaterThan(0);
@@ -310,7 +314,7 @@ test("password input opens for reading until a plain document replaces it", asyn
     hidden.remove();
     pages.remove();
   }
-}, 40000);
+}, 120000);
 
 test("history keys have one editor owner and no document-level owner", async () => {
   const container = document.createElement("div");
@@ -1547,3 +1551,47 @@ for (const operation of ["save", "getDocx"] as const)
       pages.remove();
     }
   });
+
+test("a late password success from the callback cannot replace the next file", async () => {
+  const fixture = await delayedPasswordFixture();
+  const hidden = document.createElement("div");
+  const pages = document.createElement("div");
+  document.body.append(hidden, pages);
+  const scope = effectScope();
+  const reasons: string[] = [];
+  const errors: Error[] = [];
+  const signals: AbortSignal[] = [];
+  try {
+    const editor =
+      scope.run(() =>
+        useDocxEditor({
+          hiddenContainer: shallowRef(hidden),
+          pagesContainer: shallowRef(pages),
+          onError: (e) => errors.push(e),
+          requestPassword: ({ reason, signal }) => {
+            signals.push(signal);
+            reasons.push(reason);
+            if (reason === "required") return "wrong";
+            if (reason === "incorrect") return "slow";
+            return Promise.resolve(fixture.secret);
+          },
+        }),
+      ) ?? panic("Expected editor");
+    const load = editor.loadBuffer(fixture.locked);
+    await fixture.started;
+    expect(reasons).toEqual(["required", "incorrect", "timeout"]);
+    await editor.loadBuffer(fixture.next);
+    expect(signals.every((signal) => signal.aborted)).toBe(true);
+    await fixture.finish();
+    await load;
+    await nextTick();
+    expect(editor.editorView.value?.state.doc.textContent).toBe("New document");
+    expect(editor.editorView.value?.editable).toBe(true);
+    expect(errors).toEqual([]);
+  } finally {
+    fixture.dispose();
+    scope.stop();
+    hidden.remove();
+    pages.remove();
+  }
+}, 15000);

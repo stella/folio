@@ -1,7 +1,7 @@
 ---
-"@stll/folio-core": patch
-"@stll/folio-react": patch
-"@stll/folio-vue": patch
+"@stll/folio-core": minor
+"@stll/folio-react": minor
+"@stll/folio-vue": minor
 ---
 
-Open password-protected Agile DOCX files read-only in React and Vue, and retry on password changes only after a password prompt, preserving unsaved React edits.
+Open password-protected DOCX files read-only with a built-in React prompt or a custom `requestPassword` callback in React and Vue. Changing the password prop alone now preserves edits to open React documents.

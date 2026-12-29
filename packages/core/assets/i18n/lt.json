@@ -509,6 +509,18 @@
     "numberedList": "Numeruotas sąrašas",
     "parseError": "Nepavyko apdoroti dokumento. Jis gali būti sugadintas arba nepalaikomo formato.",
     "parseErrorTitle": "Nepavyko išanalizuoti dokumento",
+    "passwordDialog": {
+      "DOCX_DECRYPTION_FAILED": "Nepavyko perskaityti apsaugoto failo. Paprašykite siuntėjo kitos kopijos.",
+      "DOCX_ENCRYPTION_RESOURCE_LIMIT": "Failas viršija apsaugotų dokumentų atvėrimo ribas. Atverkite failą programoje „Word“.",
+      "DOCX_ENCRYPTION_TIME_LIMIT": "Atvėrimas užtruko per ilgai. Įveskite slaptažodį ir bandykite dar kartą.",
+      "DOCX_ENCRYPTION_UNSUPPORTED": "Šio tipo apsauga slaptažodžiu nepalaikoma. Atverkite failą programoje „Word“.",
+      "DOCX_LEGACY_FORMAT": "Tai senesnis failo formatas. Atverkite failą programoje „Word“.",
+      "DOCX_PASSWORD_INVALID": "Neteisingas slaptažodis. Bandykite dar kartą.",
+      "DOCX_PASSWORD_REQUIRED": "Galite kopijuoti, ieškoti ir spausdinti, bet negalite redaguoti ar įrašyti šio dokumento.",
+      "cancelled": "Dokumentas neatvertas.",
+      "password": "Slaptažodis",
+      "title": "Atverti skaityti"
+    },
     "paste": "Įklijuoti",
     "pasteUnformatted": "Įklijuoti be formatavimo",
     "previousChange": "Ankstesnis keitimas",

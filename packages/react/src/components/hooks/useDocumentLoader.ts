@@ -44,6 +44,9 @@ type UseDocumentLoaderParams = {
   initialDocument: Document | null | undefined;
   /** Password for Agile-encrypted .docx files (Office 2010+). */
   password?: string | undefined;
+  requestPassword?:
+    import("@stll/folio-core/docx/passwordLoad").RequestPassword | undefined;
+  clearPrompt: () => void;
   /** History instance — used to reset/push document state. */
   history: UseHistoryReturn<ReadonlyDocument | null>;
   /** Called when an unrecoverable parse error occurs. */
@@ -89,6 +92,7 @@ type UseDocumentLoaderReturn = {
    * loaded document round-tripping back through state.
    */
   loadedDocumentIdentity: string;
+  manager: DocumentLoaderManager;
 };
 
 // ---------------------------------------------------------------------------
@@ -99,6 +103,8 @@ export const useDocumentLoader = ({
   documentBuffer,
   initialDocument,
   password,
+  requestPassword,
+  clearPrompt,
   history,
   onError,
   onCompatibilityChange,
@@ -139,6 +145,7 @@ export const useDocumentLoader = ({
   // Re-bind host callbacks so the manager always sees the latest closures.
   useLayoutEffect(() => {
     manager.setCallbacks({
+      requestPassword,
       history,
       onError,
       onCompatibilityChange,
@@ -149,6 +156,7 @@ export const useDocumentLoader = ({
     });
   }, [
     manager,
+    requestPassword,
     history,
     onError,
     onCompatibilityChange,
@@ -157,14 +165,17 @@ export const useDocumentLoader = ({
     setDocumentLoadState,
   ]);
 
-  useLayoutEffect(
-    () => manager.passwordChanged(password, documentBuffer),
-    [manager, password, documentBuffer],
-  );
+  useLayoutEffect(() => {
+    const { update, waiting } = manager.passwords;
+    if (update) update(password);
+    else if (waiting && waiting === documentBuffer)
+      void manager.loadBuffer(waiting, { password });
+  }, [manager, password, documentBuffer]);
 
   const loadCommittedSource = useEffectEvent(
     (source: ReturnType<typeof getDocumentLoadSource>) => {
       manager.setCallbacks({
+        requestPassword,
         history,
         onError,
         onCompatibilityChange,
@@ -173,7 +184,9 @@ export const useDocumentLoader = ({
         setDocumentLoadState,
         setLoadedDocumentIdentity,
       });
+      clearPrompt();
       if (source.type === "none") {
+        manager.passwords.cancel();
         return;
       }
 
@@ -200,12 +213,16 @@ export const useDocumentLoader = ({
       committed.documentBuffer === documentBuffer &&
       committed.initialDocument === initialDocument
     )
-      return;
+      return undefined;
     committedSourceRef.current = { documentBuffer, initialDocument };
     loadCommittedSource(
       getDocumentLoadSource({ documentBuffer, initialDocument }),
     );
-  }, [documentBuffer, initialDocument]);
+    return () => {
+      manager.passwords.cancel();
+      if (!manager.openedSource()) committedSourceRef.current = null;
+    };
+  }, [documentBuffer, initialDocument, manager]);
 
   // A saved baseline belongs to this load; internal edits must not replace it.
   useEffect(() => {
@@ -221,6 +238,7 @@ export const useDocumentLoader = ({
 
   return {
     loadBuffer: api.loadBuffer,
+    manager,
     loadParsedDocument: api.loadParsedDocument,
     openedSource: api.openedSource,
     heldUnreferencedNotes: api.heldUnreferencedNotes,

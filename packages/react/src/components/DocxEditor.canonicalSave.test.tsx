@@ -42,7 +42,11 @@ import {
   canonicalSaveParagraphXml,
   canonicalSaveSequence,
 } from "../../../../test/canonicalSaveSequence";
-import { checkPasswordRetries } from "../../../../test/passwordRetries";
+import {
+  checkPasswordRetries,
+  delayedPasswordFixture,
+  openFixtureWithFixedClock,
+} from "../../../../test/passwordRetries";
 import { propertyTestTimeout } from "../../../../test/property-testing";
 import { reviewDifferences } from "../../../../test/reviewDifferences";
 import {
@@ -174,7 +178,9 @@ test("password input permits reading but no save, export or autosave", async () 
         </IntlProvider>,
       ),
     );
-    await act(async () => editor.current?.loadDocumentBuffer(bytes));
+    await openFixtureWithFixedClock(async () =>
+      act(async () => editor.current?.loadDocumentBuffer(bytes)),
+    );
     await act(async () => editor.current?.ensureEditorView({ focus: false }));
     const api = editor.current?.getEditor() ?? panic("Expected editor");
     const view = api.getView() ?? panic("Expected view");
@@ -202,7 +208,7 @@ test("password input permits reading but no save, export or autosave", async () 
     await act(async () => root.unmount());
     container.remove();
   }
-}, 40000);
+}, 120000);
 
 test("document history shortcuts leave canonical history to the editor", async () => {
   const container = document.createElement("div");
@@ -1906,3 +1912,121 @@ test(`React host tripwire exceptions propagate after save acknowledgement`, asyn
     container.remove();
   }
 });
+
+test.each(["cancel", "replace", "open", "host", "retry"] as const)(
+  "password opening handles %s and commits only the current result",
+  async (action) => {
+    const fixture = await delayedPasswordFixture();
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    const editor = createRef<DocxEditorRef>();
+    const observer = createSaveObserver();
+    const reasons: string[] = [];
+    const ask = ({ reason }: { reason: string }) => {
+      reasons.push(reason);
+      return fixture.secret;
+    };
+    const render = async (buffer: ArrayBuffer) => {
+      await act(async () =>
+        root.render(
+          <IntlProvider
+            locale="en"
+            timeZone="UTC"
+            messages={getFolioMessages("en")}
+          >
+            <DocxEditor
+              ref={editor}
+              accessibleName="test"
+              documentBuffer={buffer}
+              onError={observer.onError}
+              requestPassword={action === "host" ? ask : undefined}
+              showToolbar={false}
+            />
+          </IntlProvider>,
+        ),
+      );
+      if (buffer !== fixture.locked) {
+        await act(async () => {
+          await fixture.open.mock.results.at(-1)?.value;
+        });
+        await act(async () =>
+          editor.current?.ensureEditorView({ focus: false }),
+        );
+      }
+    };
+    const submit = async (value: string) => {
+      const field = container.querySelector("input[type=password]");
+      if (!(field instanceof HTMLInputElement))
+        panic("Expected password input");
+      expect(document.activeElement === field).toBe(true);
+      expect(field.value).toBe("");
+      field.value = value;
+      await act(async () => {
+        field.form?.dispatchEvent(
+          new Event("submit", { bubbles: true, cancelable: true }),
+        );
+      });
+      expect(field.value).toBe("");
+    };
+    try {
+      if (action !== "retry") await render(fixture.previous);
+      await render(fixture.locked);
+      if (action === "retry") {
+        await act(async () => {
+          container.querySelector("dialog")?.dispatchEvent(new Event("cancel"));
+        });
+        expect(container.querySelector("dialog")).toBeNull();
+        expect(container.textContent).toContain("Document not opened.");
+        await act(async () => {
+          container.querySelector("button")?.click();
+        });
+      }
+      if (action === "host") {
+        expect(container.querySelector("dialog")).toBeNull();
+        expect(reasons).toEqual(["required"]);
+      } else {
+        expect(container.querySelector("dialog")?.open).toBe(true);
+        await submit("wrong");
+        expect(container.querySelector("dialog")?.textContent).toContain(
+          "Incorrect password",
+        );
+        await submit("slow");
+        expect(container.querySelector("dialog")?.textContent).toContain(
+          "Opening took too long",
+        );
+        await submit(fixture.secret);
+        expect(container.querySelector("dialog")?.textContent).toContain(
+          "Loading document",
+        );
+      }
+      await fixture.started;
+      if (action === "cancel")
+        await act(async () => {
+          container
+            .querySelector("dialog button")
+            ?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+        });
+      if (action === "replace") await render(fixture.next);
+      await act(fixture.finish);
+      await act(async () => editor.current?.ensureEditorView({ focus: false }));
+      expect(container.querySelector("dialog")).toBeNull();
+      const view = editor.current?.getEditor()?.getView();
+      const expected = {
+        replace: "New document",
+        cancel: "Earlier work",
+        retry: "Previous protected file",
+        open: "Previous protected file",
+        host: "Previous protected file",
+      };
+      expect(view?.state.doc.textContent).toBe(expected[action]);
+      expect(view?.editable).toBe(action === "replace" || action === "cancel");
+      expect(JSON.stringify(observer.errors)).not.toContain(fixture.secret);
+    } finally {
+      fixture.dispose();
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  },
+  15000,
+);

@@ -159,6 +159,7 @@ import { RendererElement } from 'vue';
 import { RendererNode } from 'vue';
 import { ReplaceAllSummary } from '@stll/folio-core/utils/findReplace';
 import { ReplaceEligibility } from '@stll/folio-core/utils/findReplace';
+import { RequestPassword } from '@stll/folio-core/docx/passwordLoad';
 import { resetTemplateSlashQuery } from '@stll/folio-core/prosemirror/plugins/templateSlashMenu';
 import { ResolvedAnchor } from '@stll/folio-core/ai-suggestions/conflict';
 import { resolveSuggestionAnchor } from '@stll/folio-core/ai-suggestions/conflict';
@@ -347,6 +348,7 @@ export type DocxEditorHandle = EditorHandle & {
 export type DocxEditorProps = {
     documentBuffer?: DocxInput | null;
     password?: string | undefined;
+    requestPassword?: RequestPassword | undefined;
     document?: Document_2 | null;
     onSave?: (buffer: ArrayBuffer) => void;
     author?: string;

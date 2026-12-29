@@ -136,3 +136,64 @@ export const checkPasswordRetries = async ({
     open.mockRestore();
   }
 };
+
+export const delayedPasswordFixture = async () => {
+  const locked = await createDocx(
+    createEmptyDocument({ initialText: "Previous protected file" }),
+  );
+  const next = await createDocx(
+    createEmptyDocument({ initialText: "New document" }),
+  );
+  const previous = await createDocx(
+    createEmptyDocument({ initialText: "Earlier work" }),
+  );
+  const gate = Promise.withResolvers<void>();
+  const started = Promise.withResolvers<void>();
+  const finished = Promise.withResolvers<void>();
+  const secret = "  long secret phrase  ";
+  const open = spyOn(loading, "openEditorDocx").mockImplementation(
+    async (input, opts) => {
+      const password = opts?.password;
+      if (input !== locked) return openOwnedCanonicalDocx(input);
+      if (password !== secret) {
+        let code: DocxEncryptionError["code"] = password
+          ? codes.PASSWORD_INVALID
+          : codes.PASSWORD_REQUIRED;
+        if (password === "slow") code = codes.TIME_LIMIT;
+        return Result.err(new DocxEncryptionError({ code, message: "Prompt" }));
+      }
+      const result = await openOwnedCanonicalDocx(input);
+      protectDocument(result.unwrap().document);
+      started.resolve();
+      await gate.promise;
+      finished.resolve();
+      return result;
+    },
+  );
+  return {
+    locked,
+    next,
+    previous,
+    started: started.promise,
+    secret,
+    open,
+    finish: async () => {
+      gate.resolve();
+      await finished.promise;
+    },
+    dispose: () => {
+      gate.resolve();
+      open.mockRestore();
+    },
+  };
+};
+
+// Scheduling contention is covered by the separate active-budget tests.
+export async function openFixtureWithFixedClock(work: () => Promise<unknown>) {
+  const clock = spyOn(performance, "now").mockReturnValue(0);
+  try {
+    await work();
+  } finally {
+    clock.mockRestore();
+  }
+}

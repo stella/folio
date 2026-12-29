@@ -509,6 +509,18 @@
     "numberedList": "Lista numerada",
     "parseError": "No se pudo analizar el documento. Puede que esté dañado o en un formato no compatible.",
     "parseErrorTitle": "No se puede analizar el documento",
+    "passwordDialog": {
+      "DOCX_DECRYPTION_FAILED": "No se pudo leer este archivo protegido. Pide otra copia al remitente.",
+      "DOCX_ENCRYPTION_RESOURCE_LIMIT": "Este archivo supera los límites para abrir documentos protegidos. Abre el archivo en Word.",
+      "DOCX_ENCRYPTION_TIME_LIMIT": "La apertura tardó demasiado. Introduce la contraseña para volver a intentarlo.",
+      "DOCX_ENCRYPTION_UNSUPPORTED": "Este tipo de protección con contraseña no es compatible. Abre el archivo en Word.",
+      "DOCX_LEGACY_FORMAT": "Este archivo tiene un formato antiguo. Abre el archivo en Word.",
+      "DOCX_PASSWORD_INVALID": "Contraseña incorrecta. Inténtalo de nuevo.",
+      "DOCX_PASSWORD_REQUIRED": "Puedes copiar, buscar e imprimir, pero no puedes editar ni guardar el documento.",
+      "cancelled": "No se abrió el documento.",
+      "password": "Contraseña",
+      "title": "Abrir para leer"
+    },
     "paste": "Pegar",
     "pasteUnformatted": "Pegar sin formato",
     "previousChange": "Cambio anterior",

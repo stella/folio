@@ -31,8 +31,3 @@ export class DocxEncryptionError extends DocxEncryptionErrorBase<{
 export const isDocxEncryptionError = (
   error: unknown,
 ): error is DocxEncryptionError => error instanceof DocxEncryptionError;
-
-export const needsPassword = (error: unknown): boolean =>
-  isDocxEncryptionError(error) &&
-  (error.code === DOCX_ENCRYPTION_ERROR_CODES.PASSWORD_REQUIRED ||
-    error.code === DOCX_ENCRYPTION_ERROR_CODES.PASSWORD_INVALID);

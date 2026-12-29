@@ -1044,6 +1044,9 @@ const {
   editorMode,
   author: () => props.author,
   password: () => props.password,
+  get requestPassword() {
+    return props.requestPassword;
+  },
   pageRenderer: () => props.pageRenderer,
   openingPreview: () => props.onOpeningPreview,
   markupView: displayMode,

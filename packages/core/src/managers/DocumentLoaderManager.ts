@@ -5,7 +5,8 @@ import {
 } from "../docx/canonicalSessionInput";
 import { inspectDocxCompatibility } from "../docx/compatibility";
 import type { DocxCompatibility } from "../docx/compatibility";
-import { DocxEncryptionError, needsPassword } from "../docx/encryption/errors";
+import { DocxEncryptionError } from "../docx/encryption/errors";
+import { PasswordLoad, type RequestPassword } from "../docx/passwordLoad";
 /**
  * DocumentLoaderManager
  *
@@ -17,7 +18,6 @@ import { DocxEncryptionError, needsPassword } from "../docx/encryption/errors";
  * The adapter keeps only React concerns: the prop-change effects, the original
  * buffer ref, and the host callbacks (which it re-binds via `setCallbacks`).
  */
-import { openEditorDocx } from "../docx/openEditorDocx";
 import { isProtectedDocument } from "../docx/protectedDocument";
 import { recordDocumentLoadPhase } from "../layout-engine/layoutInstrumentation";
 import { heldUnreferencedNotes } from "../prosemirror/noteReferenceReview";
@@ -51,6 +51,7 @@ type DocumentLoad = { generation: number; source: DocumentSource };
 export type DocumentLoaderCallbacks = {
   /** Editor history to reset/seed with the loaded document. */
   history: DocumentLoaderHistory;
+  requestPassword?: RequestPassword | undefined;
   /**
    * Receives the identity of the document that just landed in history. Every
    * load allocates a fresh identity, so the adapter can tell an external load
@@ -76,19 +77,7 @@ export type DocumentLoaderCallbacks = {
 
 export class DocumentLoaderManager {
   private loadGeneration = 0;
-  private waitingForPassword: DocxInput | undefined;
-
-  private updateAttempt: ((password: string | undefined) => void) | undefined;
-
-  passwordChanged(
-    password: string | undefined,
-    source: DocxInput | null | undefined,
-  ): void {
-    if (this.updateAttempt) this.updateAttempt(password);
-    else if (source && this.waitingForPassword === source)
-      void this.loadBuffer(source, { password });
-  }
-
+  readonly passwords = new PasswordLoad();
   private source: DocumentSource | null = null;
   private callbacks: DocumentLoaderCallbacks;
   private heldNotes: ReadonlySet<string> = new Set();
@@ -124,8 +113,7 @@ export class DocumentLoaderManager {
   loadParsedDocument(doc: Document): void {
     // Throws on a malformed model, before it could supersede a running load.
     const isReady = holdsUniqueSeedIds(doc);
-    this.updateAttempt = undefined;
-    this.waitingForPassword = undefined;
+    this.passwords.cancel();
     const generation = ++this.loadGeneration;
     if (isReady) {
       this.commitParsedDocument(doc, { generation, source: doc });
@@ -197,12 +185,7 @@ export class DocumentLoaderManager {
     options: { password?: string | undefined } = {},
   ): Promise<void> {
     const { history, onError, setDocumentLoadState } = this.callbacks;
-    this.waitingForPassword = undefined;
     const generation = ++this.loadGeneration;
-    let latest = options.password;
-    this.updateAttempt = (value) => {
-      latest = value;
-    };
     const hasLoadedDocument = history.state !== null;
     if (!hasLoadedDocument) {
       setDocumentLoadState({ status: "loading" });
@@ -217,13 +200,18 @@ export class DocumentLoaderManager {
         const parseOptions = {
           ...CANONICAL_DOCX_PARSE_OPTIONS,
           password: options.password,
+          requestPassword: this.callbacks.requestPassword,
         };
         // The loader keeps the document to itself until the editor seeds it.
-        const opened = await openEditorDocx(buffer, parseOptions);
+        const opened = await this.passwords.open(buffer, parseOptions);
+        if (!opened) {
+          if (generation === this.loadGeneration && !history.state)
+            setDocumentLoadState({ status: "ready" });
+          return;
+        }
         if (opened.isErr()) throw opened.error;
         doc = opened.value.document;
       } finally {
-        if (this.loadGeneration === generation) this.updateAttempt = undefined;
         recordDocumentLoadPhase(
           "docx-parse",
           performance.now() - parseStartedAt,
@@ -236,11 +224,6 @@ export class DocumentLoaderManager {
     } catch (error) {
       if (this.loadGeneration !== generation) {
         return;
-      }
-      if (needsPassword(error)) {
-        if (latest !== options.password)
-          return this.loadBuffer(buffer, { password: latest });
-        this.waitingForPassword = buffer;
       }
       const message =
         error instanceof Error ? error.message : "Failed to parse document";

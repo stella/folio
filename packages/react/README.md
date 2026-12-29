@@ -62,7 +62,14 @@ refused with a notice instead of being applied partly.
 
 ## Password-protected documents
 
-Supply the `password` prop to open an Agile-encrypted DOCX for reading.
+React asks for a password when opening an Agile-encrypted DOCX. Supply
+`requestPassword` to replace the built-in prompt.
+
+`requestPassword({ reason, signal })` receives `"required"`, `"incorrect"` or
+`"timeout"`. Return the password or `null` to cancel, directly or in a promise.
+Use the abort signal to dismiss your prompt when the source changes or the
+editor unmounts. A late answer cannot replace the next document.
+
 The editor allows **copy, search and print**. It disables editing, autosave
 and collaboration even in editing mode. Both `save()` and `getDocx()` return
 `null` because exporting a new DOCX would remove the original protection.
@@ -71,11 +78,12 @@ Markdown and ProseMirror projections remain readable, just like copied text.
 The editor lock leaves displayed text unencrypted, so a host can rebuild a file from it.
 A plain DOCX keeps its usual editing and saving behavior.
 
-Handle `onError` and check `isDocxEncryptionError(error)` from
-`@stll/folio-core/docx`. Prompt for `DOCX_PASSWORD_REQUIRED` or
-`DOCX_PASSWORD_INVALID` and update the prop to retry. Unsupported formats,
-legacy documents, resource limits and damaged input have separate error
-codes. A `DOCX_ENCRYPTION_TIME_LIMIT` error can be retried.
+You can also supply the initial `password` prop. Clear it after opening.
+Changing it alone retries a missing or incorrect password and leaves an
+already open document and its edits intact. In `onError`, use
+`isDocxEncryptionError(error)` from `@stll/folio-core/docx` to distinguish
+`DOCX_PASSWORD_REQUIRED`, `DOCX_PASSWORD_INVALID` and retryable
+`DOCX_ENCRYPTION_TIME_LIMIT` from unsupported formats or resource limits.
 Keep the password in memory only. Do not store it in a URL or log.
 
 ## Read-only review views

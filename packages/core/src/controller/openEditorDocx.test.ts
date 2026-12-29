@@ -184,14 +184,16 @@ test("opening budgets are distinct from a wrong password", async () => {
   if (opened.isOk()) expect.unreachable("Expected a size refusal");
   expect(opened.error).toMatchObject({ code: codes.RESOURCE_LIMIT });
 });
-test("long foreground batches consume the opening budget", () => {
+test("long foreground batches exhaust the opening budget at exactly 30 seconds", () => {
   let now = 0;
   const { checkBudget: check } = openingBudget(() => now);
   for (let i = 0; i < 19; i++) {
     now += 1500;
     check();
   }
-  now += 1500;
+  now = 29_999;
+  check();
+  now = 30_000;
   expect(check).toThrow(expect.objectContaining({ code: codes.TIME_LIMIT }));
 });
 test("a hidden interval between checks does not consume active time", () => {

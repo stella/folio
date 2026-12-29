@@ -97,6 +97,10 @@ import {
 } from "@stll/folio-core/controller/refViewPolicy";
 import { commentThreads } from "@stll/folio-core/docx/commentThreads";
 import { cloneDocumentWithParagraphPropertySources } from "@stll/folio-core/docx/document-clone";
+import {
+  type DocxEncryptionError,
+  isDocxEncryptionError,
+} from "@stll/folio-core/docx/encryption/errors";
 import { getCachedNumberingMap } from "@stll/folio-core/docx/numberingParser";
 import { isProtectedDocument } from "@stll/folio-core/docx/protectedDocument";
 import {
@@ -333,6 +337,7 @@ type BuiltDocumentChange = {
   settles?: "later";
 };
 
+const PasswordDialog = lazy(() => import("./dialogs/PasswordDialog"));
 const HorizontalRuler = lazy(() =>
   import("./ui/HorizontalRuler").then(({ HorizontalRuler: Ruler }) => ({
     default: Ruler,
@@ -594,6 +599,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
       accessibleName,
       documentBuffer,
       password,
+      requestPassword,
       document: initialDocument,
       onSave,
       author = "User",
@@ -1725,12 +1731,18 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
     );
 
     // Document loading (parse buffer, reset UI, keep original buffer for save)
+    const [openingError, setOpeningError] = useState<DocxEncryptionError>();
     const documentLoader = useDocumentLoader({
       documentBuffer: documentBuffer ?? null,
       initialDocument: initialDocument ?? null,
       password,
+      requestPassword,
+      clearPrompt: () => setOpeningError(undefined),
       history,
-      onError,
+      onError: (error) => {
+        setOpeningError(isDocxEncryptionError(error) ? error : undefined);
+        onError?.(error);
+      },
       onCompatibilityChange,
       onLeaveDocument: useCallback(
         (source: DocumentSource) => {
@@ -1741,6 +1753,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
         [tellUnreported],
       ),
       onReset: useCallback(() => {
+        setOpeningError(undefined);
         const initialScroll = initialScrollRef.current;
         if (initialScroll.status === "scheduled") initialScroll.cancel();
         assignRef(initialScrollRef, { status: "waiting" });
@@ -1803,8 +1816,10 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
       loadedDocumentIdentity,
     } = documentLoader;
     const loadBuffer = useCallback(
-      (input: Parameters<typeof loadWithOptions>[0]) =>
-        loadWithOptions(input, { password }),
+      (input: Parameters<typeof loadWithOptions>[0]) => {
+        setOpeningError(undefined);
+        return loadWithOptions(input, { password });
+      },
       [loadWithOptions, password],
     );
     const handleUnreportedChange = useCallback(
@@ -5229,6 +5244,16 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
     // it, so its placeholder gives way to both at once.
     if (showToolbar && !readOnlyProp) preloadDefaultPrimitives(components);
 
+    const prompt = openingError && (
+      <Suspense fallback={null}>
+        <PasswordDialog
+          error={openingError}
+          manager={documentLoader.manager}
+          prior={!!history.state}
+        />
+      </Suspense>
+    );
+    if (prompt && !history.state) return prompt;
     // Render loading state
     if (
       state.documentLoad.status === "loading" &&
@@ -5290,6 +5315,10 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
                 formatPainterMode !== "off" ? "armed" : undefined
               }
             >
+              {prompt}
+              {protectedView && (
+                <div role="status">{t("readOnlyReason.hostReadOnly")}</div>
+              )}
               {/* Main content area */}
               <div
                 inert={isInitialFitPending}

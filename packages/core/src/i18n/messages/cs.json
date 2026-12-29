@@ -509,6 +509,18 @@
     "numberedList": "Číslovaný seznam",
     "parseError": "Dokument se nepodařilo zpracovat. Může být poškozen nebo v nepodporovaném formátu.",
     "parseErrorTitle": "Dokument nelze zpracovat",
+    "passwordDialog": {
+      "DOCX_DECRYPTION_FAILED": "Chráněný soubor se nepodařilo přečíst. Požádejte odesílatele o novou kopii.",
+      "DOCX_ENCRYPTION_RESOURCE_LIMIT": "Soubor překračuje limity pro otevírání chráněných dokumentů. Otevřete ho ve Wordu.",
+      "DOCX_ENCRYPTION_TIME_LIMIT": "Otevírání trvalo příliš dlouho. Zadejte heslo a zkuste to znovu.",
+      "DOCX_ENCRYPTION_UNSUPPORTED": "Tento typ ochrany heslem není podporován. Otevřete soubor ve Wordu.",
+      "DOCX_LEGACY_FORMAT": "Soubor je ve starším formátu. Otevřete ho ve Wordu.",
+      "DOCX_PASSWORD_INVALID": "Nesprávné heslo. Zkuste to znovu.",
+      "DOCX_PASSWORD_REQUIRED": "V dokumentu můžete vyhledávat, kopírovat text a tisknout. Dokument nelze upravovat ani uložit.",
+      "cancelled": "Dokument se neotevřel.",
+      "password": "Heslo",
+      "title": "Otevřít ke čtení"
+    },
     "paste": "Vložit",
     "pasteUnformatted": "Vložit bez formátování",
     "previousChange": "Předchozí změna",

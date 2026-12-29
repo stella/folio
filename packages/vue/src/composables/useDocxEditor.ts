@@ -112,11 +112,11 @@ import {
   prepareCanonicalDocumentInput,
 } from "@stll/folio-core/docx/canonicalSessionInput";
 import { cloneDocumentWithParagraphPropertySources } from "@stll/folio-core/docx/document-clone";
+import { DocxEncryptionError } from "@stll/folio-core/docx/encryption/errors";
 import {
-  DocxEncryptionError,
-  needsPassword,
-} from "@stll/folio-core/docx/encryption/errors";
-import { openEditorDocx } from "@stll/folio-core/docx/openEditorDocx";
+  PasswordLoad,
+  type RequestPassword,
+} from "@stll/folio-core/docx/passwordLoad";
 import { isProtectedDocument } from "@stll/folio-core/docx/protectedDocument";
 import type { FolioSelectiveSaveFlags } from "@stll/folio-core/docx/selectiveSaveFlags";
 import type { TripwireResult } from "@stll/folio-core/docx/selectiveSaveTripwire";
@@ -403,6 +403,7 @@ export type UseDocxEditorOptions = {
   marginGuideColor?: MaybeRefOrGetter<string | undefined>;
   /** Password for Agile-encrypted .docx files (Office 2010+). Reactive. */
   password?: MaybeRefOrGetter<string | undefined>;
+  requestPassword?: RequestPassword | undefined;
   /**
    * Editor mode. `'suggesting'` sets the canonical session's mode so typed
    * text becomes tracked changes. Reactive — flip at runtime.
@@ -1475,12 +1476,13 @@ export function useDocxEditor(
 
   // A load started later supersedes one still preparing its document.
   let loadGeneration = 0;
-  let waitingForPassword: DocxInput | undefined;
+  const prompt = new PasswordLoad();
   // A simultaneous source change starts its own load before this retry.
   watch(
     () => toValue(password),
     () => {
-      if (waitingForPassword) void loadBuffer(waitingForPassword);
+      if (prompt.update) prompt.update(toValue(password));
+      else if (prompt.waiting) void loadBuffer(prompt.waiting);
     },
     { flush: "post" },
   );
@@ -1488,15 +1490,19 @@ export function useDocxEditor(
 
   async function loadBuffer(buffer: DocxInput): Promise<void> {
     if (destroyed) return;
-    waitingForPassword = undefined;
     const generation = (loadGeneration += 1);
     parseError.value = null;
     isReady.value = false;
-    const attempted = toValue(password);
     try {
-      // The editor keeps the document to itself until it seeds a session.
-      const opened = await openEditorDocx(buffer, { password: attempted });
+      const opened = await prompt.open(buffer, {
+        password: toValue(password),
+        requestPassword: options.requestPassword,
+      });
       if (generation !== loadGeneration) return;
+      if (!opened) {
+        isReady.value = manager.readCurrentState() !== null;
+        return;
+      }
       if (opened.isErr()) throw opened.error;
       commitLoadedDocument(opened.value.document, {
         generation,
@@ -1504,10 +1510,6 @@ export function useDocxEditor(
       });
     } catch (err) {
       if (generation !== loadGeneration) return;
-      if (needsPassword(err)) {
-        if (attempted !== toValue(password)) return loadBuffer(buffer);
-        waitingForPassword = buffer;
-      }
       const error = err instanceof Error ? err : new Error(String(err));
       if (
         docModel.value &&
@@ -1529,7 +1531,7 @@ export function useDocxEditor(
     const raw = rawDocument(doc);
     // Throws on a malformed model, before it could supersede a running load.
     const hasIds = holdsUniqueParagraphIds(raw);
-    waitingForPassword = undefined;
+    prompt.cancel();
     const generation = (loadGeneration += 1);
     parseError.value = null;
     if (hasIds) {
@@ -1731,6 +1733,7 @@ export function useDocxEditor(
 
   function destroy(): void {
     destroyed = true;
+    prompt.cancel();
     loadGeneration += 1;
     reportUnreportedChange();
     if (pagesContainer.value) {

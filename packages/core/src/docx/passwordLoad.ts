@@ -1,0 +1,73 @@
+import type { DocxInput } from "../utils/docxInput";
+import * as errors from "./encryption/errors";
+import { openEditorDocx } from "./openEditorDocx";
+import type { ParseOptions } from "./parser";
+
+export type RequestPassword = (request: {
+  reason: "required" | "incorrect" | "timeout";
+  signal: AbortSignal;
+}) => string | null | Promise<string | null>;
+
+function passwordReason(error: unknown) {
+  if (!errors.isDocxEncryptionError(error)) return undefined;
+  const codes = errors.DOCX_ENCRYPTION_ERROR_CODES;
+  if (error.code === codes.PASSWORD_REQUIRED) return "required";
+  if (error.code === codes.PASSWORD_INVALID) return "incorrect";
+  if (error.code === codes.TIME_LIMIT) return "timeout";
+  return undefined;
+}
+
+type Options = ParseOptions & { requestPassword?: RequestPassword | undefined };
+
+export class PasswordLoad {
+  private active?: AbortController;
+  waiting?: DocxInput;
+  update?: (value: string | undefined) => void;
+  cancel() {
+    this.active?.abort();
+    delete this.active;
+    delete this.update;
+    delete this.waiting;
+  }
+
+  async open(buffer: DocxInput, { requestPassword, ...options }: Options) {
+    this.cancel();
+    this.active = new AbortController();
+    const { signal } = this.active;
+    const current = () => this.active?.signal === signal;
+    let latest = options.password;
+    const update = (value: string | undefined) => {
+      latest = value;
+    };
+    try {
+      for (;;) {
+        this.update = update;
+        const opened = await openEditorDocx(buffer, { ...options });
+        if (!current()) return undefined;
+        if (opened.isOk()) return opened;
+        const reason = passwordReason(opened.error);
+        if (!reason) return opened;
+        if (reason !== "timeout" && latest !== options.password) {
+          options.password = latest;
+          continue;
+        }
+        delete this.update;
+        if (!requestPassword) {
+          this.waiting = buffer;
+          return opened;
+        }
+        // A host rejection may contain a password. Treat it as cancellation.
+        const answer = await Promise.resolve()
+          .then(() => requestPassword({ reason, signal }))
+          .catch(() => null);
+        if (!current() || answer === null) return undefined;
+        latest = options.password = answer;
+      }
+    } finally {
+      if (current()) {
+        delete this.update;
+        delete this.active;
+      }
+    }
+  }
+}

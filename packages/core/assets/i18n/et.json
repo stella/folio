@@ -509,6 +509,18 @@
     "numberedList": "Nummerdatud loend",
     "parseError": "Dokumenti ei õnnestunud sõeluda. See võib olla rikutud või toetamata vormingus.",
     "parseErrorTitle": "Dokumenti ei saa sõeluda",
+    "passwordDialog": {
+      "DOCX_DECRYPTION_FAILED": "Kaitstud faili ei saanud lugeda. Palu saatjal saata uus koopia.",
+      "DOCX_ENCRYPTION_RESOURCE_LIMIT": "Fail ületab kaitstud dokumentide avamise piiranguid. Ava fail Wordis.",
+      "DOCX_ENCRYPTION_TIME_LIMIT": "Avamine võttis liiga kaua aega. Uuesti proovimiseks sisesta parool.",
+      "DOCX_ENCRYPTION_UNSUPPORTED": "Seda tüüpi paroolikaitset ei toetata. Ava fail Wordis.",
+      "DOCX_LEGACY_FORMAT": "See on vanemas vormingus fail. Ava fail Wordis.",
+      "DOCX_PASSWORD_INVALID": "Vale parool. Proovi uuesti.",
+      "DOCX_PASSWORD_REQUIRED": "Saad kopeerida, otsida ja printida, kuid dokumenti ei saa muuta ega salvestada.",
+      "cancelled": "Dokumenti ei avatud.",
+      "password": "Parool",
+      "title": "Ava lugemiseks"
+    },
     "paste": "Kleebi",
     "pasteUnformatted": "Kleebi vorminduseta",
     "previousChange": "Eelmine muudatus",

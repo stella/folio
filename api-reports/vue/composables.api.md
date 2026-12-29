@@ -51,6 +51,7 @@ import { Plugin as Plugin_2 } from 'prosemirror-state';
 import { ReadonlyDocument } from '@stll/folio-core/types/documentModel';
 import { Ref } from 'vue';
 import { ReplaceAllSummary } from '@stll/folio-core/utils/findReplace';
+import { RequestPassword } from '@stll/folio-core/docx/passwordLoad';
 import { runsToClipboardContent } from '@stll/folio-core/utils/clipboard';
 import { ShallowRef } from 'vue';
 import { TemplateSlashMenuKeyAction } from '@stll/folio-core/prosemirror/plugins/templateSlashMenu';
@@ -151,6 +152,7 @@ export type UseDocxEditorOptions = {
     showMarginGuides?: MaybeRefOrGetter<boolean | undefined>;
     marginGuideColor?: MaybeRefOrGetter<string | undefined>;
     password?: MaybeRefOrGetter<string | undefined>;
+    requestPassword?: RequestPassword | undefined;
     editorMode?: MaybeRefOrGetter<"editing" | "suggesting" | "viewing">;
     author?: MaybeRefOrGetter<string>;
     externalPlugins?: readonly Plugin_2[];

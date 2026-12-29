@@ -514,6 +514,18 @@ export const CATALOG_SHAPE: CatalogShape = {
     "numberedList": 0,
     "parseError": 0,
     "parseErrorTitle": 0,
+    "passwordDialog": {
+      "DOCX_DECRYPTION_FAILED": 0,
+      "DOCX_ENCRYPTION_RESOURCE_LIMIT": 0,
+      "DOCX_ENCRYPTION_TIME_LIMIT": 0,
+      "DOCX_ENCRYPTION_UNSUPPORTED": 0,
+      "DOCX_LEGACY_FORMAT": 0,
+      "DOCX_PASSWORD_INVALID": 0,
+      "DOCX_PASSWORD_REQUIRED": 0,
+      "cancelled": 0,
+      "password": 0,
+      "title": 0
+    },
     "paste": 0,
     "pasteUnformatted": 0,
     "previousChange": 0,

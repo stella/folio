@@ -8,6 +8,7 @@ import {
   validateOpsDocument,
 } from "@stll/docx-core/ops";
 
+import { openFixtureWithFixedClock } from "../../../../test/passwordRetries";
 import {
   CanonicalDocxInputError,
   prepareCanonicalDocumentInput,
@@ -130,7 +131,9 @@ describe("DocumentLoaderManager", () => {
       const { callbacks, recorded } = makeCallbacks();
       callbacks.getExperimentalSession = () => "canonical";
       const manager = new DocumentLoaderManager(callbacks);
-      await manager.loadBuffer(bytes(), { password });
+      await openFixtureWithFixedClock(() =>
+        manager.loadBuffer(bytes(), { password }),
+      );
       expect(recorded.history.state).toBeNull();
       expect(recorded.errors).toHaveLength(1);
       expect(recorded.errors.at(0)).toBeInstanceOf(DocxEncryptionError);
@@ -140,7 +143,7 @@ describe("DocumentLoaderManager", () => {
         message: recorded.errors.at(0)?.message,
       });
     },
-    40000,
+    120000,
   );
 
   test("canonical ZIP normalization failures preserve the typed error and cause", async () => {

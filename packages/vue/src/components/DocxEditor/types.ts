@@ -44,6 +44,7 @@ import type {
 } from "@stll/folio-core/controller/folioEditor";
 import type { PageRendererName } from "@stll/folio-core/display-list/editor/pageRenderer";
 import type { DocxCompatibility } from "@stll/folio-core/docx/compatibility";
+import type { RequestPassword } from "@stll/folio-core/docx/passwordLoad";
 import type { FolioSelectiveSaveFlags } from "@stll/folio-core/docx/selectiveSaveFlags";
 import type { TripwireResult } from "@stll/folio-core/docx/selectiveSaveTripwire";
 // `EditorMode` is owned by core's `EditorModeManager`.
@@ -145,6 +146,7 @@ export type DocxEditorProps = {
   documentBuffer?: DocxInput | null;
   /** Password for Agile-encrypted .docx files (Office 2010+). */
   password?: string | undefined;
+  requestPassword?: RequestPassword | undefined;
   /** Pre-parsed document (alternative to documentBuffer) */
   document?: Document | null;
   /** Callback when document is saved */
