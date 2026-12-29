@@ -1969,8 +1969,12 @@ const PARAGRAPH_CONTENT_UNDECLARED_NAMESPACES = {
   // `m:oMath` around it. Reading only the wrapper left the revision in
   // the document with its content gone, which is a reviewer accepting an
   // edit that is no longer there.
-  [OMML_NAMESPACE]: (child, { contents }) => {
-    const equation = mathContentOf(child);
+  [OMML_NAMESPACE]: (child, { contents, trackedContext }) => {
+    const equation = mathContentOf(
+      trackedContext === "deletion"
+        ? normalizeDeletionContentElement(child)
+        : child,
+    );
     if (equation !== undefined) {
       contents.push(equation);
     }
