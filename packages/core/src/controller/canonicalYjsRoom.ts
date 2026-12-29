@@ -94,6 +94,7 @@ const CanonicalYjsRoomErrorBase: TaggedErrorClass<"CanonicalYjsRoomError"> =
 export class CanonicalYjsRoomError extends CanonicalYjsRoomErrorBase<{
   message: string;
   reason:
+    | "legacyProseMirrorRoom"
     | "snapshotMismatch"
     | "restoreFailed"
     | "foreignJournalEntry"
@@ -177,7 +178,24 @@ const authorityAnswers = (answers: Y.Map<unknown>, authority: number) => {
   return { read, submission };
 };
 
-export type ServeCanonicalYjsRoomOptions = {
+type RoomNotices = {
+  /** Once per mixed opening. Read the older text from doc.getXmlFragment("prosemirror"). */
+  onNotice?: (notice: { type: "olderTextPresent" }) => void;
+};
+
+// A decoded root can still be untyped. Inspect live items without creating a fragment.
+const hasOlderText = (doc: Y.Doc) =>
+  (doc.share.get("prosemirror")?._length ?? 0) > 0;
+
+const legacyRoomError = (doc: Y.Doc, seeded: unknown, entries: number) => {
+  if (seeded !== undefined || entries || !hasOlderText(doc)) return undefined;
+  return yjsRoomError(
+    "legacyProseMirrorRoom",
+    "Open this document with a ProseMirror room reader.",
+  );
+};
+
+export type ServeCanonicalYjsRoomOptions = RoomNotices & {
   /** The server's copy of the room's Yjs document, with its stored state loaded. */
   doc: Y.Doc;
   /** `canonicalSnapshotId` of the DOCX the room was seeded from. */
@@ -230,6 +248,8 @@ export const readCanonicalYjsJournal = ({
         "The room was seeded from another document.",
       ),
     );
+  const legacy = legacyRoomError(doc, seeded, journal.length);
+  if (legacy) return Result.err(legacy);
   const batches: SequencedBatch[] = [];
   for (const item of itemsOf(journal)) {
     if (item.id.client !== authority) continue;
@@ -262,6 +282,7 @@ export const serveCanonicalYjsRoom = ({
   document,
   idBlockSizes,
   authority = CANONICAL_YJS_AUTHORITY,
+  onNotice,
   onError = () => {},
 }: ServeCanonicalYjsRoomOptions): Result<
   CanonicalYjsAuthority,
@@ -278,6 +299,8 @@ export const serveCanonicalYjsRoom = ({
         "The room was seeded from another document.",
       ),
     );
+  const legacy = legacyRoomError(doc, seeded, journal.length);
+  if (legacy) return Result.err(legacy);
   const records = itemsOf(journal).flatMap((item) =>
     item.id.client === authority ? valuesOf(item) : [],
   );
@@ -417,6 +440,8 @@ export const serveCanonicalYjsRoom = ({
   const failure = takeInbox();
   started = true;
   if (failure !== undefined) return Result.err(failure);
+  if (hasOlderText(doc))
+    reportRoomError(() => onNotice?.({ type: "olderTextPresent" }));
 
   return Result.ok({
     get document() {
@@ -439,7 +464,7 @@ export type CanonicalYjsConnection = {
   onChange(listener: (connected: boolean) => void): () => void;
 };
 
-export type OpenCanonicalYjsRoomOptions = {
+export type OpenCanonicalYjsRoomOptions = RoomNotices & {
   /** This client's copy of the room's Yjs document. */
   doc: Y.Doc;
   /** `canonicalSnapshotId` of the DOCX this client opened. */
@@ -467,6 +492,7 @@ export const openCanonicalYjsRoom = ({
   authority = CANONICAL_YJS_AUTHORITY,
   connection,
   awareness,
+  onNotice,
   onError = () => {},
 }: OpenCanonicalYjsRoomOptions): CanonicalYjsRoom => {
   const { inbox, journal, answers, room } = roomTypes(doc);
@@ -516,6 +542,7 @@ export const openCanonicalYjsRoom = ({
     ]);
   };
 
+  let notified = false;
   const checkSnapshot = (): void => {
     const seeded = room.get(SNAPSHOT_KEY);
     if (seeded !== undefined && seeded !== snapshot)
@@ -525,6 +552,12 @@ export const openCanonicalYjsRoom = ({
           "The room was seeded from another document.",
         ),
       );
+    const legacy = legacyRoomError(doc, seeded, journal.length);
+    if (legacy) return fail(legacy);
+    if (!failure && !notified && hasOlderText(doc)) {
+      notified = true;
+      reportRoomError(() => onNotice?.({ type: "olderTextPresent" }));
+    }
   };
 
   /**
@@ -681,7 +714,7 @@ export const openCanonicalYjsRoom = ({
   readEntries(itemsOf(journal));
   journal.observe(watchJournal);
   answers.observe(watchAnswers);
-  room.observe(watchRoom);
+  doc.on("afterTransaction", watchRoom);
   const offConnection =
     connection?.onChange((next) => {
       if (closed || failure !== undefined) return;
@@ -814,7 +847,7 @@ export const openCanonicalYjsRoom = ({
       closed = true;
       journal.unobserve(watchJournal);
       answers.unobserve(watchAnswers);
-      room.unobserve(watchRoom);
+      doc.off("afterTransaction", watchRoom);
       offConnection();
       abandonLeases();
       if (wasConnected) loseConnection();

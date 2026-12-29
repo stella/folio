@@ -1,0 +1,174 @@
+import { expect, test } from "bun:test";
+import * as Y from "yjs";
+
+import { NO_READER_CAPTURES } from "@stll/docx-core/model";
+
+import type { Document } from "../../types/document";
+import {
+  openCanonicalYjsRoom,
+  readCanonicalYjsJournal,
+  serveCanonicalYjsRoom,
+} from "../canonicalYjsRoom";
+import { typing, withHostReports } from "./submissionFailure";
+
+const blockId = "00000001";
+const document: Document = {
+  package: {
+    readerCaptures: NO_READER_CAPTURES,
+    document: {
+      content: [{ type: "paragraph", paraId: blockId, content: [] }],
+    },
+  },
+};
+const snapshot = "base";
+const fragment = "prosemirror";
+const earlier = new Y.Doc();
+const paragraph = new Y.XmlElement("paragraph");
+paragraph.insert(0, [new Y.XmlText("A red kite")]);
+earlier.getXmlFragment(fragment).insert(0, [paragraph]);
+const original = Y.encodeStateAsUpdate(earlier);
+
+const copy = (update: Uint8Array) => {
+  const doc = new Y.Doc({ gc: false });
+  Y.applyUpdate(doc, update);
+  return doc;
+};
+
+test("a standalone ProseMirror fragment is identified before any write", async () => {
+  const doc = copy(original);
+  const before = Y.encodeStateAsUpdate(doc);
+  const refusal = { error: { reason: "legacyProseMirrorRoom" } };
+  expect(readCanonicalYjsJournal({ doc, snapshot })).toMatchObject(refusal);
+  expect(serveCanonicalYjsRoom({ doc, document, snapshot })).toMatchObject(
+    refusal,
+  );
+  const tab = openCanonicalYjsRoom({ doc, snapshot });
+  expect(tab).toMatchObject(refusal);
+  expect(tab.connected).toBe(false);
+  expect((await tab.grantIdLease("editor")).isErr()).toBe(true);
+  expect((await tab.submit(typing(blockId, "one"))).type).toBe("disconnected");
+  tab.close();
+  expect(Y.encodeStateAsUpdate(doc)).toEqual(before);
+});
+
+test("an empty fragment beside the journal is ordinary", async () => {
+  const doc = new Y.Doc();
+  const notices: unknown[] = [];
+  const options = {
+    doc,
+    snapshot,
+    document,
+    onNotice: (event: unknown) => notices.push(event),
+  };
+  const server = serveCanonicalYjsRoom(options).unwrap();
+  const tab = openCanonicalYjsRoom(options);
+  expect((await tab.submit(typing(blockId, "one"))).type).toBe("ack");
+  tab.close();
+  server.stop();
+  doc.getXmlFragment(fragment);
+  serveCanonicalYjsRoom(options).unwrap().stop();
+  openCanonicalYjsRoom(options).close();
+  expect(readCanonicalYjsJournal(options).unwrap()).toHaveLength(1);
+  expect(notices).toEqual([]);
+});
+
+test("a mixed room reports both texts once per opening and preserves the fragment across snapshots", () =>
+  withHostReports(async (reports) => {
+    let doc = copy(original);
+    doc.getMap("folio.canonical.room").set("snapshot", snapshot);
+    const notices: unknown[] = [];
+    const thrown = new Error("host notice");
+    const onNotice = (notice: unknown) => {
+      notices.push(notice);
+      throw thrown;
+    };
+    for (let start = 0; start < 100; start += 25) {
+      const options = { doc, snapshot, document, onNotice };
+      const server = serveCanonicalYjsRoom(options).unwrap();
+      const tab = openCanonicalYjsRoom(options);
+      expect(tab.error).toBeUndefined();
+      expect(tab.headRev).toBe(start);
+      for (let i = start; i < start + 25; i++) {
+        const batch = { ...typing(blockId, String(i)), baseRev: i };
+        expect((await tab.submit(batch)).type).toBe("ack");
+      }
+      expect(server.headRev).toBe(start + 25);
+      tab.close();
+      server.stop();
+      doc = copy(Y.encodeStateAsUpdate(doc));
+      expect(readCanonicalYjsJournal({ doc, snapshot }).unwrap()).toHaveLength(
+        start + 25,
+      );
+      // Project the current state onto the original writer, including its deletions.
+      const state = Y.snapshot(doc);
+      for (const id of state.sv.keys())
+        if (id !== earlier.clientID) state.sv.delete(id);
+      for (const id of state.ds.clients.keys())
+        if (id !== earlier.clientID) state.ds.clients.delete(id);
+      expect(
+        Y.encodeStateAsUpdate(Y.createDocFromSnapshot(doc, state)),
+      ).toEqual(original);
+      expect(doc.getXmlFragment(fragment).toString()).toBe(
+        earlier.getXmlFragment(fragment).toString(),
+      );
+    }
+    expect(notices).toEqual(
+      Array.from({ length: 8 }, () => ({ type: "olderTextPresent" })),
+    );
+    expect(reports).toEqual(Array.from({ length: 8 }, () => thrown));
+  }));
+
+test("a tab sees the mixed room notice on initial sync", () => {
+  const source = copy(original);
+  source.getMap("folio.canonical.room").set("snapshot", snapshot);
+  const doc = new Y.Doc();
+  const notices: unknown[] = [];
+  const tab = openCanonicalYjsRoom({
+    doc,
+    snapshot,
+    onNotice: (event: unknown) => notices.push(event),
+  });
+  Y.applyUpdate(doc, Y.encodeStateAsUpdate(source));
+  expect(notices).toEqual([{ type: "olderTextPresent" }]);
+  expect(tab.connected).toBe(true);
+  tab.close();
+});
+
+test("the first sync also identifies a standalone fragment", () => {
+  const doc = new Y.Doc();
+  const tab = openCanonicalYjsRoom({ doc, snapshot });
+  Y.applyUpdate(doc, original);
+  expect(tab.error?.reason).toBe("legacyProseMirrorRoom");
+  expect(tab.connected).toBe(false);
+  expect(Y.encodeStateAsUpdate(doc)).toEqual(original);
+  tab.close();
+});
+
+test("a journal with no snapshot still opens beside an older fragment", async () => {
+  const doc = new Y.Doc();
+  const server = serveCanonicalYjsRoom({ doc, snapshot, document }).unwrap();
+  const tab = openCanonicalYjsRoom({ doc, snapshot });
+  expect((await tab.submit(typing(blockId, "one"))).type).toBe("ack");
+  tab.close();
+  server.stop();
+  doc.getMap("folio.canonical.room").delete("snapshot");
+  Y.applyUpdate(doc, original);
+  const notices: unknown[] = [];
+  const options = {
+    doc,
+    snapshot,
+    document,
+    onNotice: (event: unknown) => notices.push(event),
+  };
+  expect(readCanonicalYjsJournal(options).unwrap()).toHaveLength(1);
+  const next = openCanonicalYjsRoom(options);
+  expect(next.headRev).toBe(1);
+  const restored = serveCanonicalYjsRoom(options).unwrap();
+  expect(restored.headRev).toBe(1);
+  expect(notices).toEqual([
+    { type: "olderTextPresent" },
+    { type: "olderTextPresent" },
+  ]);
+  next.close();
+  restored.stop();
+});
