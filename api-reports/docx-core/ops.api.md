@@ -1120,6 +1120,9 @@ export const isKeptCut: (cut: unknown) => cut is KeptCut;
 export const isKeptCutPiece: (value: unknown) => value is KeptCutPiece;
 
 // @public
+export const isOwnAddedParagraphMark: (mark: ParagraphMarkChange | undefined, owner: RevisionOwner) => boolean;
+
+// @public
 export const isPreservedAnnotationMarker: (marker: {
     readonly xml: string;
     readonly text: string;
