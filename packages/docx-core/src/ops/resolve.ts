@@ -3041,6 +3041,13 @@ type DeferredRemovalGroup = NonNullable<
   NonNullable<TrackedWrapper["resolutionJoins"]>["deferredRemove"]
 >[number];
 
+/** Whether a change can hold a deferred seam: see {@link seamHolderIds}. */
+const canHoldSeam = (node: TrackedWrapper): boolean =>
+  node.resolutionJoins !== undefined &&
+  (isAddedRevision(node) ||
+    node.type === "deletion" ||
+    node.type === "moveFrom");
+
 /**
  * The ids of the pending changes in `nodes`, at any depth, that can hold a
  * deferred seam: the only records a deferred seam may name as its blockers.
@@ -3050,18 +3057,13 @@ type DeferredRemovalGroup = NonNullable<
 const seamHolderIds = (nodes: readonly InlineNode[]): Set<number> =>
   new Set(
     trackedWithin(nodes).flatMap((node) =>
-      node.resolutionJoins !== undefined &&
-      (isAddedRevision(node) ||
-        node.type === "deletion" ||
-        node.type === "moveFrom")
-        ? [node.info.id]
-        : [],
+      canHoldSeam(node) ? [node.info.id] : [],
     ),
   );
 
 const holdsUsableJoins = (
   node: InlineNode,
-  isSeamHolder: (id: number) => boolean,
+  isHeld: (id: number) => boolean,
 ): boolean =>
   validRetainedIdentities(node) &&
   (!isTrackedWrapper(node) ||
@@ -3070,7 +3072,7 @@ const holdsUsableJoins = (
         INSERTION_SEAM_POLICIES.MERGE_PLAIN_RUNS) &&
       (node.resolutionJoins?.deferredRemove === undefined ||
         node.resolutionJoins.deferredRemove.every((group) =>
-          group.blockers.every(isSeamHolder),
+          group.blockers.every(isHeld),
         ))));
 
 /**
@@ -3087,21 +3089,37 @@ export const dropUnusableResolutionJoins = (
   const carriers = trackedWithin(
     paragraphs.flatMap(({ content }) => content),
   ).filter(({ resolutionJoins }) => resolutionJoins !== undefined);
-  let dropped = 0;
-  // A change without joins holds no seam, so one drop may leave another
-  // change naming a seam nobody holds.
-  for (;;) {
-    const kept = carriers.filter(
-      ({ resolutionJoins }) => resolutionJoins !== undefined,
-    );
-    const holders = seamHolderIds(kept);
-    const unusable = kept.filter(
-      (node) => !holdsUsableJoins(node, (id) => holders.has(id)),
-    );
-    if (unusable.length === 0) return dropped;
-    for (const node of unusable) delete node.resolutionJoins;
-    dropped += unusable.length;
+  // How many carriers hold a seam under each id, and which name it a blocker.
+  const holders = new Map<number, number>();
+  const dependents = new Map<number, TrackedWrapper[]>();
+  for (const node of carriers) {
+    if (canHoldSeam(node))
+      holders.set(node.info.id, (holders.get(node.info.id) ?? 0) + 1);
+    for (const { blockers } of node.resolutionJoins?.deferredRemove ?? [])
+      for (const id of blockers) {
+        const named = dependents.get(id);
+        if (named === undefined) dependents.set(id, [node]);
+        else named.push(node);
+      }
   }
+  const unusable = carriers.filter(
+    (node) => !holdsUsableJoins(node, (id) => holders.has(id)),
+  );
+  let dropped = 0;
+  for (let node = unusable.pop(); node !== undefined; node = unusable.pop()) {
+    if (node.resolutionJoins === undefined) continue;
+    const held = canHoldSeam(node) ? holders.get(node.info.id) : undefined;
+    delete node.resolutionJoins;
+    dropped += 1;
+    if (held === undefined) continue;
+    // A change without joins holds no seam, so the last one to go under an id
+    // leaves every change that names it naming nobody.
+    holders.set(node.info.id, held - 1);
+    if (held !== 1) continue;
+    for (const named of dependents.get(node.info.id) ?? [])
+      unusable.push(named);
+  }
+  return dropped;
 };
 
 /**

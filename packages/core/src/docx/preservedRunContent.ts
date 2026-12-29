@@ -55,7 +55,12 @@ const collectTextContent = (element: XmlElement, into: string[]): void => {
       into.push(getTextContent(child));
       continue;
     }
-    collectTextContent(child, into);
+    const shown = VISIBLE_TEXT_CHILDREN.get(getLocalName(child.name));
+    if (shown === undefined) collectTextContent(child, into);
+    else
+      for (const name of shown)
+        for (const source of findChildrenByLocalName(child, name))
+          collectTextContent(source, into);
   }
 };
 

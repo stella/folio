@@ -68,6 +68,66 @@ const outcome = async (bytes: Uint8Array) => {
   };
 };
 
+/** An insertion whose joins wait for a change the story does not hold. */
+const NAMING_NOBODY = `<w:p><w:r><w:t>a</w:t></w:r><w:ins w:id="1" w:author="Reviewer" folio:resolutionJoins="${envelope({ version: 2, value: { ...JOINS, deferredRemove: [{ depth: 0, blockers: [77] }] } })}"><w:r><w:t>X</w:t></w:r></w:ins></w:p>`;
+const TEXT_BOX = `<w:p><w:r><w:pict><v:shape xmlns:v="urn:schemas-microsoft-com:vml" style="width:100pt;height:50pt"><v:textbox><w:txbxContent>${NAMING_NOBODY}</w:txbxContent></v:textbox></v:shape></w:pict></w:r></w:p>`;
+
+test("joins naming nobody are reported wherever they stand", async () => {
+  for (const [part, root, body] of [
+    [
+      "word/document.xml",
+      "document",
+      `<w:body>${NAMING_NOBODY}<w:sectPr/></w:body>`,
+    ],
+    [
+      "word/document.xml",
+      "document",
+      `<w:body>${TEXT_BOX}<w:sectPr/></w:body>`,
+    ],
+    ["word/header9.xml", "hdr", NAMING_NOBODY],
+    ["word/footer9.xml", "ftr", NAMING_NOBODY],
+  ] as const) {
+    const zip = await ZipArchive.read(await createEmptyDocx());
+    zip.set(
+      part,
+      `<w:${root} xmlns:w="${W}" xmlns:mc="${MC}" xmlns:folio="${FOLIO_REVIEW_HISTORY_NAMESPACE}" mc:Ignorable="folio">${body}</w:${root}>`,
+    );
+    if (part !== "word/document.xml") {
+      const kind = root === "hdr" ? "header" : "footer";
+      const rels = "word/_rels/document.xml.rels";
+      const types = "[Content_Types].xml";
+      const edited = async (name: string, end: string, added: string) => {
+        const xml = (await zip.entry(name)?.text()) ?? "";
+        zip.set(name, xml.replace(end, `${added}${end}`));
+      };
+      await edited(
+        rels,
+        "</Relationships>",
+        `<Relationship Id="rId99" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/${kind}" Target="${kind}9.xml"/>`,
+      );
+      await edited(
+        types,
+        "</Types>",
+        `<Override PartName="/${part}" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.${kind}+xml"/>`,
+      );
+      zip.set(
+        "word/document.xml",
+        `<w:document xmlns:w="${W}" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><w:body><w:p/><w:sectPr><w:${kind}Reference w:type="default" r:id="rId99"/></w:sectPr></w:body></w:document>`,
+      );
+    }
+    const document = await parseDocx(
+      new Uint8Array(await zip.generate({ compression: "store" })).slice()
+        .buffer,
+      { preloadFonts: false },
+    );
+    expect(
+      (document.parseWarnings ?? []).filter(
+        ({ code }) => code === PARSE_WARNING_CODES.reviewProvenanceDropped,
+      ).length,
+    ).toBe(1);
+  }
+});
+
 describe("unreadable review provenance", () => {
   for (const [kind, value] of Object.entries(UNREADABLE)) {
     test(`resolution joins with ${kind} are dropped and the revision kept`, async () => {

@@ -357,3 +357,14 @@ test("a nested field elsewhere in the paragraph leaves valid split marks alone",
     read(written + field).content.filter(({ type }) => type === "insertion"),
   ).toEqual(read(written).content);
 });
+
+test("a field kept as markup shows a ruby's base text, not its annotation", async () => {
+  const ruby =
+    "<w:r><w:ruby><w:rubyPr/><w:rt><w:r><w:t>ann</w:t></w:r></w:rt><w:rubyBase><w:r><w:t>base</w:t></w:r></w:rubyBase></w:ruby></w:r>";
+  const reviewer = await open(
+    await fileWith(
+      `<w:fldSimple w:instr=" TITLE "><w:ins w:id="1" w:author="A"><w:fldSimple w:instr=" TITLE ">${ruby}</w:fldSimple></w:ins></w:fldSimple>`,
+    ),
+  );
+  expect(reviewer.getContent().at(1)?.text).toBe("base");
+});
