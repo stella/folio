@@ -47,19 +47,17 @@ const WRAPPERS: Layer[] = [
   },
 ];
 
-/**
- * Write the stack around a run.
- *
- * The innermost revision decides how the run's text is spelled: `w:del`
- * holds `w:delText`, the other three hold `w:t`, and a transparent wrapper
- * between the revision and the run changes neither. A revision nested
- * inside another is the inner one's answer, which is the spelling folio
- * writes for `<w:del><w:ins>`.
- */
-const markup = (layers: readonly Layer[], siblings: boolean): string => {
+/** Older documents can restart live spelling inside a nested revision. */
+const markup = (
+  layers: readonly Layer[],
+  siblings: boolean,
+  restart = false,
+): string => {
   let removed = false;
   const dispositions = layers.map((layer) => {
-    removed = layer.removes ?? removed;
+    removed = restart
+      ? (layer.removes ?? removed)
+      : removed || layer.removes === true;
     return removed;
   });
 
@@ -108,6 +106,7 @@ describe("nesting a revision and a transparent wrapper", () => {
       fc.property(layerStack, fc.boolean(), (layers, siblings) => {
         const authored = markup(layers, siblings);
         expect(bodyOf(save(authored))).toBe(authored);
+        expect(bodyOf(save(markup(layers, siblings, true)))).toBe(authored);
       }),
       propertyConfig(),
     );

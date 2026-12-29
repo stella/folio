@@ -6,6 +6,7 @@ import { ZipArchive } from "@stll/docx-core/zip";
 import { FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION as version } from "../document-operations";
 import {
   control,
+  documentXml,
   field,
   link,
   misspelledText,
@@ -227,4 +228,37 @@ for (const outer of ["moveFrom", "del"] as const) {
       result,
     );
   });
+}
+
+for (const move of ["moveFrom", "moveTo"] as const) {
+  for (const [name, markup] of Object.entries(wrappers)) {
+    test(`deleting the paragraph containing ${move} in ${name}`, async () => {
+      const source = markup
+        .replaceAll("w:ins ", `w:${move} `)
+        .replaceAll("</w:ins>", `</w:${move}>`);
+      const reviewer = await FolioDocxReviewer.fromBuffer(
+        await fixture("body", source),
+        { author: "Reviewer" },
+      );
+      const result = reviewer.applyDocumentOperations(
+        {
+          version,
+          mode: "tracked-changes",
+          operations: [{ id: "b", type: "deleteBlock", blockId: TARGET }],
+        },
+        { undefinedReferences: "refuse" },
+      );
+      const bytes = await reviewer.toBuffer();
+      const xml = await documentXml(bytes);
+      const again = await FolioDocxReviewer.fromBuffer(bytes);
+      expect(result.skipped).toEqual([]);
+      expect(
+        again
+          .getChanges()
+          .some((c) => c.author === "Author" && c.text === "inserted "),
+      ).toBe(true);
+      expect(await documentXml(await again.toBuffer())).toBe(xml);
+      expect(misspelledText(xml)).toEqual([]);
+    });
+  }
 }

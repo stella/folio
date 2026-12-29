@@ -2053,7 +2053,7 @@ const trackedParagraphRevision =
       rels,
       media,
       previews,
-      type === "insertion" && trackedContext === "deletion"
+      trackedContext === "deletion"
         ? "deletion"
         : TRACKED_CHANGE_PARSE_CONTEXT[type],
       inScopeXmlns,
