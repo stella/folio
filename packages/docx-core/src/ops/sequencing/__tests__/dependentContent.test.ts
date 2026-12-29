@@ -11,6 +11,7 @@ import {
 } from "../../../model/document";
 import { paragraphNumberingReference } from "../../../model/paragraphNumbering";
 import { formatParaId } from "../../ids";
+import { paragraphLogicalText } from "../../offsets";
 import {
   DOCUMENT_OP_SCHEMA_VERSION,
   type DocumentOp,
@@ -820,12 +821,13 @@ test("forty numbered replacements stay reviewable while a colleague edits other 
   for (let i = 0; i < 40; i++) {
     const baseRev = room.headRev;
     const which = i % 4;
-    const story: OpStory =
-      which === 0
-        ? { kind: "footnote", id: 1 }
-        : which === 2
-          ? { kind: "header", rId: "rIdH" }
-          : "main";
+    const stories: OpStory[] = [
+      { kind: "footnote", id: 1 },
+      "main",
+      { kind: "header", rId: "rIdH" },
+      "main",
+    ];
+    const story = itemAt(stories, which);
     const blockId = formatParaId(itemAt([1052, 1051, 1054, 1053], which));
     const edit: DocumentOp =
       which === 1
@@ -850,4 +852,53 @@ test("forty numbered replacements stay reviewable while a colleague edits other 
     });
     expect(room.submit({ ...decision, baseRev }).type).toBe("ack");
   }
+});
+
+test("two copies of the same picture can call for a fresh decision", () => {
+  const { document, change, remove } = fixture("image", "reject");
+  const host = itemAt(document.package.document.content, 0);
+  const resize = itemAt(change.ops, 0);
+  if (host.type !== "paragraph" || resize.type !== "setDrawing")
+    throw new Error("Missing picture");
+  host.content.splice(1, 0, {
+    type: "run",
+    content: [{ type: "drawing", image: resize.expected }],
+  });
+  const room = createSequencer(document);
+  expect(room.submit(change).type).toBe("ack");
+  expect(room.submit(remove).type).toBe("reject");
+  expect(room.submit({ ...remove, baseRev: 1, opId: "fresh" }).type).toBe(
+    "ack",
+  );
+});
+
+test("undoing Enter in a table cell retains the other writer's typing", () => {
+  const { document } = fixture("row", "reject");
+  const table = itemAt(document.package.document.content, 1);
+  if (table.type !== "table") throw new Error("Missing table");
+  delete itemAt(table.rows, 0).structuralChange;
+  const split = applyBatch(document, [
+    {
+      type: "splitBlock",
+      at: at("00000004", 2),
+      newBlockId: "00000002",
+      newHalf: "first",
+    },
+  ]).unwrap();
+  const room = createSequencer(split.document);
+  const edit = batch("B", "typing", {
+    type: "insertText",
+    at: at("00000002", 1),
+    text: "X",
+    runProps: "inherit",
+  });
+  expect(room.submit(edit).type).toBe("ack");
+  expect(room.submit({ ...prior, ops: split.inverse }).type).toBe("ack");
+  const joined = itemAt(room.document.package.document.content, 1);
+  if (joined.type !== "table") throw new Error("Missing table");
+  const cell = itemAt(itemAt(joined.rows, 0).cells, 0);
+  expect(cell.content).toHaveLength(1);
+  const combined = itemAt(cell.content, 0);
+  if (combined.type !== "paragraph") throw new Error("Missing cell paragraph");
+  expect(paragraphLogicalText(combined)).toBe("nXet");
 });
