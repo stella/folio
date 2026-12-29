@@ -921,8 +921,15 @@ function serializeInlineSdt(
   return serializeSdtWrapper(props, contentXml);
 }
 
+/** Run text under another prefix, or a paragraph with text of its own. */
+const HOLDS_CAPTURED_TEXT =
+  /<(?!w:)(?:[^\s<>/:]+:)?(?:t|instrText)[\s/>]|[<:]p[\s/>]/u;
+
 /** Respell a run's text and field code as deleted text and field code. */
 function rewriteRunTextAsDeleted(xml: string): string {
+  if (HOLDS_CAPTURED_TEXT.test(xml)) {
+    return respellCapturedText(xml, "deletedText");
+  }
   return xml
     .replace(/<w:t\b/gu, "<w:delText")
     .replace(/<\/w:t>/gu, "</w:delText>")
@@ -1125,12 +1132,9 @@ const wrapTrackedInlineSegments = (
 
 const trackedChangeSegments = (
   change: TrackedRunChange,
-  enclosing: RunTextSpelling = "text",
 ): TrackedInlineSegment[] => {
   const tag = TRACKED_CHANGE_ELEMENT[change.type];
-  // A change nested in a deletion is deleted with it.
-  const spelling =
-    enclosing === "deletedText" ? enclosing : TRACKED_CHANGE_TEXT_SPELLING[tag];
+  const spelling = TRACKED_CHANGE_TEXT_SPELLING[tag];
   const segments = walkTrackedInlineContent(change.content, spelling);
   const info = serializeTrackedChangeAttributes(change.info);
   // This is the only revision-wrapping boundary. A change holding a link is
@@ -1224,7 +1228,7 @@ const walkTrackedInlineContent = (
       case "deletion":
       case "moveFrom":
       case "moveTo":
-        segments.push(...trackedChangeSegments(item, spelling));
+        segments.push(...trackedChangeSegments(item));
         break;
       case "inlineWrapper": {
         const inner = walkTrackedInlineContent(item.content, spelling);

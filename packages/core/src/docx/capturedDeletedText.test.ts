@@ -34,7 +34,6 @@ import {
   wholeField,
 } from "./__tests__/deletedTextSpelling";
 import { createEmptyDocx } from "./rezip";
-import { serializeParagraph } from "./serializer/paragraphSerializer";
 
 setDefaultTimeout(propertyTestTimeout(30_000));
 
@@ -137,7 +136,7 @@ const deleteTarget = (reviewer: FolioDocxReviewer) => {
       mode: "tracked-changes",
       operations: [{ id: "delete", type: "deleteBlock", blockId: TARGET }],
     },
-    { undefinedReferences: "refuse" },
+    { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
   );
   expect(receipt.applied).toHaveLength(1);
 };
@@ -297,28 +296,58 @@ test("a file spelled rightly is saved as it was", async () => {
   );
 });
 
-test("an insertion a deletion holds is spelled as deleted", () => {
-  const info = { id: 1, author: "Author" };
-  const xml = serializeParagraph({
-    type: "paragraph",
-    content: [
-      {
-        type: "deletion",
-        info,
-        content: [
-          {
-            type: "insertion",
-            info: { ...info, id: 2 },
-            content: [
-              { type: "run", content: [{ type: "text", text: "Alpha" }] },
-            ],
-          },
-        ],
-      },
-    ],
-  });
-  expect(misspelledText(xml)).toEqual([]);
-  expect(xml).toMatch(/<w:delText[^>]*>Alpha</u);
+test.each(["ins", "moveFrom"] as const)(
+  "a w:%s nested in a deletion keeps the spelling it was read with",
+  async (change) => {
+    for (const kept of [run("Alpha"), link(run("Alpha"))]) {
+      const source = await packageOf(
+        revision("del", revision(change, kept).replace('"901"', '"902"')),
+      );
+      expect(await documentXml(await resaved(source))).toBe(
+        await documentXml(source),
+      );
+    }
+  },
+);
+
+test.each([
+  "<!-- </w:del> -->",
+  "<?note </w:del> ?>",
+  '<w:r><w:tab/><!-- <w:t " --></w:r>',
+])("a file's live deleted text is found after %s", async (before) => {
+  const source = await packageOf(before + revision("del", run("Alpha")));
+  expect(await documentXml(await resaved(source))).toBe(
+    (await documentXml(source)).replace(run("Alpha"), () =>
+      deleted(run("Alpha")),
+    ),
+  );
+});
+
+test("run text under another prefix is spelled as deleted", async () => {
+  const ruby = (name: string) =>
+    `<o:rubyBase><o:r><o:${name}>Alpha</o:${name}></o:r></o:rubyBase>`;
+  const reviewer = await open(
+    await packageOf(
+      `<w:r><o:ruby xmlns:o="http://schemas.openxmlformats.org/wordprocessingml/2006/main">${ruby("t")}</o:ruby></w:r>`,
+    ),
+  );
+  deleteTarget(reviewer);
+  const saved = await reviewer.toBuffer();
+  expect(await documentXml(saved)).toContain(ruby("delText"));
+  const reopened = await open(saved);
+  reopened.rejectAll();
+  expect(await documentXml(await reopened.toBuffer())).toContain(ruby("t"));
+});
+
+test("a rejected equation keeps an inner deletion and foreign markup", async () => {
+  const inner =
+    `<w:del w:id="902" w:author="Other"><m:r><w:delText>x</w:delText></m:r></w:del>` +
+    `<m:r><x:delText xmlns:x="urn:example:vendor">y</x:delText></m:r>`;
+  const reviewer = await open(
+    await packageOf(revision("del", `<m:oMath>${inner}</m:oMath>`)),
+  );
+  reviewer.rejectAll();
+  expect(await documentXml(await reviewer.toBuffer())).toContain(inner);
 });
 
 test("an equation's deleted run text is live again after a rejection", async () => {
@@ -370,21 +399,32 @@ describe("only the deleted part changes its spelling", () => {
 
 const FIXTURES = path.join(import.meta.dir, "__tests__/__fixtures__/corpus");
 
+/** Fixtures that are locked or empty, so no paragraph of theirs is deleted. */
+const UNDELETED_FIXTURES: ReadonlySet<string> = new Set([
+  "inline-sdt-mixed-rpr.docx",
+  "lock-content-locked.docx",
+  "lock-sdt-content-locked.docx",
+  "lock-sdt-locked.docx",
+  "upstream-empty.docx",
+]);
+
 /** Every fixture with each of its paragraphs deleted as a tracked change. */
 test.each(readdirSync(FIXTURES).filter((name) => name.endsWith(".docx")))(
   "a saved file holds no live text in a deletion: %s",
   async (name) => {
     const bytes = readFileSync(path.join(FIXTURES, name));
     const reviewer = await open(new Uint8Array(bytes).buffer);
+    let applied = 0;
     for (const { id } of reviewer.getContent())
-      reviewer.applyDocumentOperations(
+      applied += reviewer.applyDocumentOperations(
         {
           version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
           mode: "tracked-changes",
           operations: [{ id: "delete", type: "deleteBlock", blockId: id }],
         },
-        { undefinedReferences: "refuse" },
-      );
+        { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
+      ).applied.length;
+    expect(applied === 0).toBe(UNDELETED_FIXTURES.has(name));
     const saved = await ZipArchive.read(await reviewer.toBuffer());
     for (const entry of saved.entries())
       if (/^word\/[^/]+\.xml$/u.test(entry.path))

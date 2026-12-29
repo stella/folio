@@ -52,7 +52,8 @@ const spellingWithin = (
   return name === "p" ? "text" : spelling;
 };
 
-const respelledElement = (
+/** An element with its run text spelled for the place it stands in. */
+export const respelledElement = (
   node: XmlElement,
   spelling: RunTextSpelling,
 ): XmlElement => {

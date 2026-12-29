@@ -143,6 +143,7 @@ import { runHoldsPayload } from "./runPayload";
 import { omitsPreviousRunProperties } from "./runPropertyPresence";
 import { captureSdtSiblingMarkers, parseSdtProperties } from "./sdtProperties";
 import { parseSectionProperties } from "./sectionParser";
+import { respelledElement } from "./serializer/capturedTextSpelling";
 import { splitPieces, tagSplitPiece } from "./splitRevisionPieces";
 import { hasAttributeAnySpelling } from "./strictNames";
 import type { StyleMap } from "./styleParser";
@@ -1971,9 +1972,7 @@ const PARAGRAPH_CONTENT_UNDECLARED_NAMESPACES = {
   // edit that is no longer there.
   [OMML_NAMESPACE]: (child, { contents, trackedContext }) => {
     const equation = mathContentOf(
-      trackedContext === "deletion"
-        ? normalizeDeletionContentElement(child)
-        : child,
+      trackedContext === "deletion" ? respelledElement(child, "text") : child,
     );
     if (equation !== undefined) {
       contents.push(equation);

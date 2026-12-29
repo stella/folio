@@ -25,16 +25,20 @@ import {
 
 const DELETED_NAMES = RESPELLED_NAMES.deletedText;
 
-/** The tags that decide whether a part can hold live text in a deletion. */
+/**
+ * The tags that decide whether a part can hold live text in a deletion.
+ * Comments, CDATA and processing instructions match whole, so that nothing
+ * written in one is taken for a tag.
+ */
 const SPELLING_TAGS =
-  /<(\/?)(?:[\w.-]+:)?(del|p|t|instrText)(?=[\s/>])(?:"[^"]*"|'[^']*'|[^"'>])*>/gu;
+  /<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<\?[\s\S]*?\?>|<(\/?)(?:[^\s<>/:!?]+:)?(del|t|instrText)(?=[\s/>])(?:"[^"]*"|'[^']*'|[^"'>])*>/gu;
 
 /** A lexical check that spares almost every part the parse. */
 const mayHoldLiveDeletedText = (xml: string): boolean => {
   if (!/[<:]del[\s>]/u.test(xml)) return false;
   let deletions = 0;
   for (const { 0: markup, 1: close, 2: name } of xml.matchAll(SPELLING_TAGS)) {
-    if (name === "p") continue;
+    if (name === undefined) continue;
     if (name !== "del") {
       if (deletions > 0) return true;
     } else if (close !== "") deletions -= 1;
@@ -42,6 +46,14 @@ const mayHoldLiveDeletedText = (xml: string): boolean => {
   }
   return false;
 };
+
+/** Elements whose text is spelled apart from a deletion around them. */
+const SPELLS_ITS_OWN_TEXT: ReadonlySet<string> = new Set([
+  "ins",
+  "moveFrom",
+  "moveTo",
+  "p",
+]);
 
 /**
  * Text elements inside a deletion of their own paragraph that spell live
@@ -54,7 +66,7 @@ const liveDeletedText = (root: XmlElement): XmlElement[] => {
     let { deleted } = next;
     if (WORDPROCESSINGML_NAMESPACE_URIS.has(next.node.namespaceUri ?? "")) {
       const name = getLocalName(next.node.name);
-      if (name === "p") deleted = false;
+      if (SPELLS_ITS_OWN_TEXT.has(name)) deleted = false;
       else if (name === "del") deleted = true;
       else if (deleted && DELETED_NAMES.has(name)) found.push(next.node);
     }
@@ -79,7 +91,7 @@ export const withDeletedTextNames = (xml: string): string => {
       if (!range || name === undefined || target === undefined) continue;
       const renamed = {
         name,
-        target: `${name.slice(0, name.lastIndexOf(":") + 1)}${target}`,
+        target: name.replace(/[^:]+$/u, target),
       };
       names.set(range.start + "<".length, renamed);
       // The closing tag ends the range, so its opening bracket is before the end.

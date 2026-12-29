@@ -65,7 +65,7 @@ export const wholeField = (inner: string) =>
 export const textBox = (inner: string) =>
   `<w:r><w:pict><v:rect style="width:50pt;height:50pt"><v:textbox><w:txbxContent><w:p>${inner}</w:p></w:txbxContent></v:textbox></v:rect></w:pict></w:r>`;
 export const revision = (
-  kind: "del" | "ins",
+  kind: "del" | "ins" | "moveFrom",
   inner: string,
   author = "Author",
 ) =>
