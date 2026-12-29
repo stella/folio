@@ -143,6 +143,10 @@ type DocumentFunctions<M> = {
     : never;
 }[keyof M];
 type PublicDocumentFunction =
+  | Extract<
+      keyof typeof import("../src/docx/serializer/documentSerializer"),
+      `serializeDocumentBody${string}`
+    >
   | DocumentFunctions<typeof import("@stll/docx-core")>
   | DocumentFunctions<typeof import("@stll/docx-core/ops")>
   | DocumentFunctions<typeof import("../src/index")>
@@ -268,6 +272,9 @@ export const standaloneAccess = {
   sectionPropertiesAt: "read",
   serializeCanonicalSave: "save",
   serializeDocument: "save",
+  // These project a body to text without the parent Document or a package.
+  serializeDocumentBody: "part",
+  serializeDocumentBodyElement: "part",
   serializeDocumentPart: "save",
   serializeDocumentToDocx: "save",
   setContentControlContent: "edit",
@@ -298,5 +305,5 @@ export const standaloneAccess = {
   withoutPendingSuggestions: "copy",
 } as const satisfies Record<
   PublicDocumentFunction,
-  "save" | "edit" | "copy" | "read"
+  "save" | "edit" | "copy" | "read" | "part"
 >;
