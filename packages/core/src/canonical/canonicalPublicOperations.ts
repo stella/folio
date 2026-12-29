@@ -8177,10 +8177,14 @@ export class CanonicalPublicOperations {
                   })
                 : intent,
             );
+      // A direct block deletion can carry a range end and its reference
+      // into the next paragraph. A later deletion must clear that paragraph's
+      // words past the carried references, just as it does past new comments.
       const shift = batchCommentReferenceShift({
         before: beforeBatch,
         commented:
-          resolvedOperation.plan.address.type === "annotation"
+          resolvedOperation.plan.address.type === "annotation" ||
+          (batch.mode === "direct" && operation.type === "deleteBlock")
             ? sourceDocument
             : (annotated ?? sourceDocument),
       });
