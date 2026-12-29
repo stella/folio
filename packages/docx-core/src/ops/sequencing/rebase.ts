@@ -354,7 +354,13 @@ const decisionOverEdit = ({
   // decided one: decided in one order and not in the other.
   if (
     editRevision(over) !== undefined ||
-    continuedInsertion(over) !== undefined
+    continuedInsertion(over) !== undefined ||
+    // A concurrent deletion can close a continued slice while the text
+    // inside still carries the revision the reviewer saw before typing.
+    (over.type === DOCUMENT_OP_TYPES.INSERT_CONTENT &&
+      heldRevisionIds(over.slice.content).some((id) =>
+        op.revisionIds.some((decided) => String(decided) === id),
+      ))
   )
     return refusal(
       op,

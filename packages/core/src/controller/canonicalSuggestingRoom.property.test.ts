@@ -360,3 +360,31 @@ test(
   },
   propertyTestTimeout(60_000),
 );
+
+test.each(["accept", "reject"] as const)(
+  "a late %s leaves a detached continuation open for review",
+  async (resolution) => {
+    const room = await openCrossingRoom({ document: paragraphDocument("0") });
+    const author = await room.join("author", "suggesting");
+    const reviewer = await room.join("reviewer", "direct");
+    const editor = await room.join("editor", "direct");
+    room.input(author, { type: "select", from: 0 });
+    room.input(author, { type: "text", text: "A" });
+    await room.deliver();
+
+    // All three still see A. The replacement reaches the room first.
+    room.input(editor, { type: "select", from: 0, to: 2 });
+    room.input(editor, { type: "text", text: "B" });
+    room.input(author, { type: "text", text: "C" });
+    room.input(reviewer, { type: "decide", index: 0, resolution });
+    await room.deliver();
+
+    expect(room.refusals().map(({ actor }) => actor)).toEqual(["reviewer"]);
+    for (const text of room.texts()) expect(text).toBe("CB");
+    for (const content of room.contents()) {
+      const first = itemAt(itemAt(content, 0).content, 0);
+      expect(first.type).toBe("insertion");
+      expect(textsOf(first)).toBe("C");
+    }
+  },
+);

@@ -1,0 +1,12 @@
+{
+  "nothing typed in a room with suggestions goes missing unreported": [
+    {
+      "seed": 1077910270,
+      "path": "50:9:10:9:11:11:7:7:12:13:11:11:12:12:14",
+      "digest": "7449711e",
+      "counterexample": "[[\"suggesting\",\"direct\",\"direct\"],[{\"type\":\"bold\",\"peer\":2,\"at\":0,\"length\":1},{\"type\":\"type\",\"peer\":0,\"at\":0},{\"type\":\"deliverAll\"},{\"type\":\"type\",\"peer\":2,\"at\":\"caret\"},{\"type\":\"type\",\"peer\":0,\"at\":\"caret\"},{\"type\":\"backspace\",\"peer\":1},{\"type\":\"decide\",\"peer\":1,\"resolution\":\"reject\",\"index\":0}]]",
+      "note": "#5126: a decision crosses a replacement and a continuation of the replaced suggestion.",
+      "date": "2026-12-29"
+    }
+  ]
+}
