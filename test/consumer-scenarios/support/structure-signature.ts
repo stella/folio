@@ -79,6 +79,7 @@ export type StoryParts = {
 
 export type XmlNode = {
   ns: string;
+  namespaceUri?: string;
   /** The prefix as written, for splicing new markup next to this element. */
   prefix: string;
   /** The local name. */
@@ -134,7 +135,7 @@ const decode = (value: string): string =>
 const ATTRIBUTE = /([^\s=/>]+)\s*=\s*("([^"]*)"|'([^']*)')/g;
 
 /** A minimal namespace-aware XML reader for well-formed package parts. */
-export const parseXml = (xml: string): XmlNode => {
+export const parseXml = (xml: string, editComparison = false): XmlNode => {
   const root: XmlNode = {
     ns: "",
     prefix: "",
@@ -154,7 +155,17 @@ export const parseXml = (xml: string): XmlNode => {
     const top = stack.at(-1);
     if (top === undefined) throw new Error("XML: unbalanced");
     if (open === -1) break;
-    if (open > index) top.node.text += decode(xml.slice(index, open));
+    if (open > index) {
+      // XML 1.0 §2.11 treats literal CRLF, CR and LF as one line end.
+      // Comparing each as a space in edited text is a display assumption,
+      // unproven in Word. Decode references only after folding literal ends.
+      const raw = xml.slice(index, open);
+      top.node.text += decode(
+        editComparison && isW(top.node, "t")
+          ? raw.replaceAll(/\r\n?|\n/gu, " ")
+          : raw,
+      );
+    }
     if (xml.startsWith("<!--", open)) {
       index = xml.indexOf("-->", open) + 3;
       if (index < 3) throw new Error("XML: open comment");
@@ -209,6 +220,7 @@ export const parseXml = (xml: string): XmlNode => {
     const prefix = colon === -1 ? "" : qname.slice(0, colon);
     const node: XmlNode = {
       ns: namespaceKind(scope.get(prefix)),
+      namespaceUri: scope.get(prefix) ?? "",
       prefix,
       tag: colon === -1 ? qname : qname.slice(colon + 1),
       attrs: new Map(),
@@ -272,6 +284,7 @@ type Field = { instr: string; code: boolean };
 
 type Reader = {
   view: StructureView;
+  editLinks?: ReadonlyMap<string, string>;
   /** Whether comment ranges and references are read. */
   comments: boolean;
   anchors: Map<string, AnchorSignature>;
@@ -309,6 +322,13 @@ class Container {
 
   emitText(value: string): void {
     if (value === "" || this.inCode) return;
+    const field = this.fields.at(-1);
+    if (
+      this.reader.editLinks &&
+      field &&
+      fieldKeyword(field.instr) === "LISTNUM"
+    )
+      return;
     this.text += value;
     this.plain += value.length;
   }
@@ -340,7 +360,9 @@ class Container {
   fieldEnd(): void {
     const field = this.fields.pop();
     if (field === undefined) return;
-    this.emitMark(`F:${fieldKeyword(field.instr)}`);
+    this.emitMark(
+      `F:${this.reader.editLinks ? encodeURIComponent(field.instr.trim()) : fieldKeyword(field.instr)}`,
+    );
   }
 
   anchor(kind: "start" | "end", key: string, removed: boolean): void {
@@ -433,6 +455,11 @@ const normalFlow = (text: string): string => {
   current = current.replaceAll(/⟦S⟧¶+⟦\/S⟧/g, "⟦S⟧⟦/S⟧");
   // A hyperlink with nothing in it shows nothing and links nothing.
   current = current.replaceAll("⟦H⟧⟦/H⟧", "");
+  // Rejected splits leave adjacent fragments. Only equal destinations and
+  // attributes can coalesce. A removed fragment may leave an empty pair.
+  current = current
+    .replaceAll(/⟦H:([^⟧]*)⟧⟦\/H:\1⟧/gu, "")
+    .replaceAll(/⟦\/H:([^⟧]*)⟧⟦H:\1⟧/gu, "");
   // Drop the trailing paragraph marks, keeping range marks after them.
   const match = /(?:¶|⟦(?:B|\/B|CR|\/CR):[^⟧]*⟧)*$/.exec(current);
   if (match === null || match[0] === "") return current;
@@ -514,6 +541,17 @@ const readRunChild = (container: Container, node: XmlNode): void => {
     else for (const kid of node.kids) readInline(container, kid);
     return;
   }
+  if (
+    reader.editLinks &&
+    node.tag === "sym" &&
+    (node.ns === W ||
+      node.ns === "http://schemas.microsoft.com/office/word/2015/wordml/symex")
+  ) {
+    container.emitMark(
+      `sym:${JSON.stringify([wAttr(node, "font"), wAttr(node, "char")])}`,
+    );
+    return;
+  }
   if (node.ns !== W) return;
   switch (node.tag) {
     case "t":
@@ -566,6 +604,14 @@ const readRunChild = (container: Container, node: XmlNode): void => {
     case "drawing":
     case "pict":
     case "object":
+      if (
+        reader.editLinks &&
+        node.tag === "pict" &&
+        node.attrs.size === 0 &&
+        node.kids.length === 0 &&
+        !node.text.trim()
+      )
+        return;
       container.emitMark("D");
       readTextBoxes(container, node);
       return;
@@ -618,12 +664,48 @@ const readInline = (container: Container, node: XmlNode): void => {
     case "r":
       for (const kid of node.kids) readRunChild(container, kid);
       return;
-    case "hyperlink":
-      container.emitMark("H");
+    case "hyperlink": {
+      const links = container.reader.editLinks;
+      const attrs = [...node.attrs]
+        .map(([key, value]) => {
+          if (
+            links &&
+            (key ===
+              "http://schemas.openxmlformats.org/officeDocument/2006/relationships:id" ||
+              key ===
+                "http://purl.oclc.org/ooxml/officeDocument/relationships:id")
+          ) {
+            return [
+              key,
+              links.get(
+                (container.reader.story === "main"
+                  ? "main"
+                  : container.reader.story.slice(0, 2)) +
+                  ":" +
+                  value,
+              ) ?? ["unresolved", value],
+            ];
+          }
+          return [key, value];
+        })
+        .sort();
+      const mark = links
+        ? "H:" + encodeURIComponent(JSON.stringify(attrs))
+        : "H";
+      container.emitMark(mark);
       for (const kid of node.kids) readInline(container, kid);
-      container.emitMark("/H");
+      container.emitMark("/" + mark);
       return;
+    }
     case "fldSimple":
+      if (container.reader.editLinks) {
+        container.fieldBegin();
+        container.fieldInstr(wAttr(node, "instr") ?? "");
+        container.fieldSeparate();
+        for (const kid of node.kids) readInline(container, kid);
+        container.fieldEnd();
+        return;
+      }
       container.emitMark("FS");
       for (const kid of node.kids) readInline(container, kid);
       container.emitMark(`F:${fieldKeyword(wAttr(node, "instr") ?? "")}`);
@@ -857,6 +939,8 @@ export type StructureOptions = {
    * adds or removes comments on purpose leaves them out.
    */
   comments?: boolean;
+  /** Compare resolved link attributes and field instructions across an edit. */
+  editLinks?: ReadonlyMap<string, string>;
 };
 
 /** The structure signature of a package's stories in one view. */
@@ -868,13 +952,17 @@ export const structureOf = (
   const reader: Reader = {
     view,
     comments: options.comments ?? true,
+    ...(options.editLinks && { editLinks: options.editLinks }),
     anchors: new Map(),
     bookmarkNames: new Map(),
     commentOrdinals: new Map(),
     noteRefs: [],
     story: "main",
   };
-  const document = storyBody(parseXml(parts.document), "document");
+  const document = storyBody(
+    parseXml(parts.document, !!options.editLinks),
+    "document",
+  );
   if (document === undefined)
     throw new Error("structure: document part has no body");
   const main = new Container(reader, "main");
@@ -883,7 +971,7 @@ export const structureOf = (
   const notesOf = (xml: string | null | undefined, local: string) => {
     const byId = new Map<string, XmlNode>();
     if (xml === null || xml === undefined) return byId;
-    const top = storyBody(parseXml(xml), local);
+    const top = storyBody(parseXml(xml, !!options.editLinks), local);
     for (const note of top?.kids ?? []) {
       if (isW(note, local)) byId.set(wAttr(note, "id") ?? "", note);
     }

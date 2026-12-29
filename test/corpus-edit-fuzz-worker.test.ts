@@ -6,11 +6,13 @@ import {
   FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
 } from "@stll/folio-core/server";
 
+import { repeatedDisplays } from "./consumer-scenarios/support/bound-text";
 import {
   mergedTableDocument,
   openReviewer,
   plainDocument,
 } from "./consumer-scenarios/support/documents.ts";
+import { renderFixtureSpec } from "./consumer-scenarios/support/fixture-render";
 import { coreBatch } from "./consumer-scenarios/support/operations.ts";
 import {
   capture,
@@ -20,7 +22,12 @@ import {
 } from "./consumer-scenarios/support/oracle.ts";
 import * as xml from "./consumer-scenarios/support/structure-fixtures.ts";
 import {
+  readStories,
+  writeStories,
+} from "./consumer-scenarios/support/structure-package";
+import {
   assertSavedOutcome,
+  checkedSdkErrors,
   compareSdk,
   rejectedStructureProblems,
   runSteps,
@@ -383,5 +390,401 @@ test("a tracked row insertion on a merged table rejects to the original structur
       null,
     ),
     [],
+  );
+});
+
+const inlinePackage = (content: string, target = "https://example.org/a") =>
+  xml.wordPackage({
+    body: "<w:p>" + content + "</w:p>",
+    namespaces:
+      'xmlns:w16se="http://schemas.microsoft.com/office/word/2015/wordml/symex"',
+    relationships: ["link", "alias"].map((id) => ({
+      id,
+      type: xml.relationshipType("hyperlink"),
+      target,
+      external: true,
+    })),
+  });
+
+const compareInline = async (
+  before: string,
+  after: string,
+  target?: string,
+) => {
+  const saved = await inlinePackage(after, target);
+  return rejectedStructureProblems(await inlinePackage(before), saved, saved);
+};
+
+test("only literal XML line ends compare as spaces in edited text", async () => {
+  const text = (s: string) =>
+    '<w:r><w:t xml:space="preserve">a' + s + "b</w:t></w:r>";
+  for (const end of ["\r", "\r\n", "\n"]) {
+    assert.equal(await compareInline(text(end), text(" ")), "");
+    assert.equal(await compareInline(text(" "), text(end)), "");
+  }
+  for (const changed of [
+    "",
+    "  ",
+    "&#13;",
+    "&#10;",
+    "</w:t><w:br/><w:t>",
+    "</w:t><w:cr/><w:t>",
+  ])
+    assert.notEqual(
+      await compareInline(text("\r"), text(changed)),
+      "",
+      changed,
+    );
+});
+
+test("adjacent hyperlink fragments retain destination, attributes and extent", async () => {
+  const link = (s: string, id = "link", attrs = "") =>
+    '<w:hyperlink r:id="' +
+    id +
+    '" ' +
+    attrs +
+    ">" +
+    xml.run(s) +
+    "</w:hyperlink>";
+  const fragments = link("a") + link("b", "alias");
+  assert.equal(await compareInline(link("ab"), fragments), "");
+  assert.notEqual(
+    await compareInline(link("ab"), fragments, "https://example.org/b"),
+    "",
+  );
+  for (const attrs of ['w:anchor="other"', 'w:tooltip="other"'])
+    assert.notEqual(
+      await compareInline(link("ab"), link("a") + link("b", "alias", attrs)),
+      "",
+    );
+  assert.notEqual(
+    await compareInline(link("axb"), link("a") + xml.run("x") + link("b")),
+    "",
+  );
+});
+
+test("simple and complex fields preserve instructions and non-numbering results", async () => {
+  const simple = (code: string, result: string) =>
+    '<w:fldSimple w:instr="' + code + '">' + xml.run(result) + "</w:fldSimple>";
+  const complex = (code: string, result: string) =>
+    '<w:r><w:fldChar w:fldCharType="begin"/><w:instrText>' +
+    code +
+    '</w:instrText><w:fldChar w:fldCharType="separate"/></w:r>' +
+    xml.run(result) +
+    '<w:r><w:fldChar w:fldCharType="end"/></w:r>';
+  const merge = simple("MERGEFIELD name", "value");
+  assert.equal(
+    await compareInline(merge, complex("MERGEFIELD name", "value")),
+    "",
+  );
+  assert.notEqual(
+    await compareInline(merge, complex("MERGEFIELD other", "value")),
+    "",
+  );
+  assert.notEqual(
+    await compareInline(merge, complex("MERGEFIELD name", "")),
+    "",
+  );
+  const num = simple("LISTNUM L", "1");
+  assert.equal(await compareInline(num, complex("LISTNUM L", "2")), "");
+  assert.notEqual(await compareInline(num, complex("LISTNUM M", "1")), "");
+  assert.notEqual(
+    await compareInline(num + xml.run("a"), complex("LISTNUM L", "2")),
+    "",
+  );
+});
+
+test("only bare pict is empty and both symbol forms retain character and font", async () => {
+  const run = (s: string) => "<w:r>" + s + "</w:r>";
+  assert.equal(await compareInline(run("<w:pict/>"), ""), "");
+  for (const pict of ['<w:pict w:id="1"/>', "<w:pict><w:control/></w:pict>"])
+    assert.notEqual(await compareInline(run(pict), ""), "");
+  const sym = (ns: string, font = "Wingdings", char = "F021") =>
+    run("<" + ns + ':sym w:font="' + font + '" w:char="' + char + '"/>');
+  assert.equal(await compareInline(sym("w"), sym("w16se")), "");
+  for (const other of [
+    "",
+    sym("w16se", "Symbol"),
+    sym("w16se", "Wingdings", "F022"),
+  ])
+    assert.notEqual(await compareInline(sym("w"), other), "");
+});
+
+test("deleting a pending merge owner preserves its content and shortens its span", async () => {
+  const sample = (labels: string[], content: string[], span: number) =>
+    xml.wordPackage({
+      body: xml.table(
+        labels.map((label, i) => {
+          const merge =
+            i < span
+              ? '<w:cellMerge w:id="' +
+                i +
+                '" w:author="A" w:date="2020-01-01T00:00:00Z" w:vMerge="' +
+                (i ? "cont" : "rest") +
+                '"/>'
+              : "";
+          return xml.row({
+            cells: [
+              xml
+                .cell({
+                  paragraphs: (i ? [""] : content).map((t) =>
+                    xml.textParagraph(t),
+                  ),
+                })
+                .replace("</w:tcPr>", merge + "</w:tcPr>"),
+              xml.cell({ paragraphs: [xml.textParagraph(label)] }),
+            ],
+          });
+        }),
+      ),
+    });
+  const words = ["A", "B", "C"];
+  const reviewer = await openReviewer(
+    await sample(["one", "two", "three", "four"], words, 3),
+  );
+  const pre = await capture(reviewer, "direct");
+  const anchor = pre.rows.find((row) => row.text === "one");
+  assert.ok(anchor);
+  const operation = { id: "op-1", type: "deleteTableRow", blockId: anchor.id };
+  const receipt = reviewer.applyDocumentOperations(
+    coreBatch([operation], "direct") as never,
+    { undefinedReferences: "refuse" },
+  );
+  assert.equal(receipt.applied.length, 1);
+  const check = async (bytes: Uint8Array) =>
+    assertSavedOutcome({
+      pre,
+      operation,
+      applied: true,
+      context: "promotion",
+      reopened: await openReviewer(bytes),
+    });
+  assert.deepEqual(await check(new Uint8Array(await reviewer.toBuffer())), []);
+  const labels = ["two", "three", "four"];
+  await assert.rejects(check(await sample(labels, ["A", "C"], 2)), /text/u);
+  await assert.rejects(check(await sample(labels, words, 3)), /geometry/u);
+});
+
+const strictDocument = async (bytes: Uint8Array) => {
+  const { document, paths } = await readStories(bytes);
+  return writeStories(bytes, paths, {
+    document: document.replaceAll(
+      xml.W_NS,
+      "http://purl.oclc.org/ooxml/wordprocessingml/main",
+    ),
+  });
+};
+test("SDK width exception requires a valid Strict percentage at the reported run", async () => {
+  for (const value of ["33%", "abc%", "601%"]) {
+    const error =
+      "Schema Sch_AttributeValueDataTypeDetailed at /w:document[1]/w:body[1]/w:p[1]/w:r[1]/w:rPr[1]/w:w[1]: The attribute '" +
+      xml.W_NS +
+      ":val' has invalid value '" +
+      value +
+      "'. The string '" +
+      value +
+      "' is not a valid 'http://www.w3.org/2001/XMLSchema:integer' value.";
+    const doc = await inlinePackage(
+      '<w:r><w:rPr><w:w w:val="' + value + '"/></w:rPr><w:t>x</w:t></w:r>',
+    );
+    assert.deepEqual(await checkedSdkErrors(doc, [error]), [error]);
+    const wrong = error.replace("w:p[1]", "w:p[2]");
+    assert.deepEqual(
+      await checkedSdkErrors(await strictDocument(doc), [error, wrong]),
+      value === "33%" ? [wrong] : [error, wrong],
+    );
+  }
+});
+
+test("only smartTag directly in a deleted run group is exempt", async () => {
+  const error =
+    "Schema Sch_InvalidElementContentExpectingComplex at /w:document[1]/w:body[1]/w:p[1]/w:del[1]: The element has invalid child element '" +
+    xml.W_NS +
+    ":smartTag'.";
+  const others = [
+    error.replace("smartTag", "customXml"),
+    error.replace("/w:del[1]", ""),
+  ];
+  assert.deepEqual(
+    await checkedSdkErrors(
+      await inlinePackage("<w:del><w:smartTag/></w:del>"),
+      [error, ...others],
+    ),
+    others,
+  );
+  assert.deepEqual(
+    await checkedSdkErrors(await inlinePackage("<w:del><w:r/></w:del>"), [
+      error,
+    ]),
+    [error],
+  );
+});
+
+test("edited and untouched runs keep the profile's width syntax", async () => {
+  for (const strict of [false, true]) {
+    const width = strict ? "33%" : "33";
+    const original = await xml.wordPackage({
+      body: ["alpha", "beta"]
+        .map(
+          (word) =>
+            "<w:p>" + xml.run(word, '<w:w w:val="' + width + '"/>') + "</w:p>",
+        )
+        .join(""),
+    });
+    const reviewer = await openReviewer(
+      strict ? await strictDocument(original) : original,
+    );
+    const block = rowsOf(reviewer).find((row) => row.text === "alpha");
+    assert.ok(block);
+    const operation = {
+      type: "replaceInBlock",
+      blockId: block.id,
+      find: "alpha",
+      replace: "gamma",
+    };
+    assert.equal(
+      reviewer.applyDocumentOperations(
+        coreBatch([operation], "direct") as never,
+        { undefinedReferences: "refuse" },
+      ).applied.length,
+      1,
+    );
+    const { document } = await readStories(
+      new Uint8Array(await reviewer.toBuffer()),
+    );
+    const widths = [...document.matchAll(/<w:w w:val="([^"]+)"/gu)].map(
+      (match) => match[1],
+    );
+    assert.deepEqual(widths, strict ? ["33%", "33%"] : ["33", "33"]);
+  }
+});
+
+test("an insertion precedes a standalone box but follows the anchor's own box", async () => {
+  const sample = async (
+    at: "own" | "next",
+    insert: "before" | "after" | "none",
+  ) => {
+    const anchor = {
+      k: "p" as const,
+      id: 1,
+      content: [{ t: "text" as const, text: "anchor" }],
+    };
+    const box = { t: "textBox" as const, id: 3, text: "boxed" };
+    const added = {
+      k: "p" as const,
+      id: 4,
+      content: [{ t: "text" as const, text: "added" }],
+    };
+    const blocks =
+      at === "own"
+        ? [{ ...anchor, content: [...anchor.content, box] }, added]
+        : [
+            anchor,
+            ...(insert === "before" ? [added] : []),
+            { k: "p" as const, id: 2, content: [box] },
+            ...(insert === "after" ? [added] : []),
+          ];
+    const { bytes } = await renderFixtureSpec({
+      version: 1,
+      sections: [
+        {
+          size: "A4",
+          blocks: insert === "none" ? blocks.filter((b) => b.id !== 4) : blocks,
+        },
+      ],
+      headers: [],
+      footers: [],
+      comments: [],
+      media: 0,
+    });
+    return openReviewer(bytes);
+  };
+  for (const place of ["own", "next"] as const) {
+    const pre = await capture(await sample(place, "none"), "direct");
+    const anchor = pre.rows.find((row) => row.text === "anchor");
+    assert.ok(anchor);
+    const operation = {
+      id: "op-1",
+      type: "insertAfterBlock",
+      blockId: anchor.id,
+      text: "added",
+    };
+    const check = async (at: "own" | "next", insert: "before" | "after") =>
+      assertSavedOutcome({
+        pre,
+        operation,
+        applied: true,
+        context: "box order",
+        reopened: await sample(at, insert),
+      });
+    assert.deepEqual(
+      await check(place, place === "own" ? "after" : "before"),
+      [],
+    );
+    await assert.rejects(
+      check("next", place === "own" ? "before" : "after"),
+      /text/u,
+    );
+  }
+});
+
+const boundParagraph = (id: string, index: number, text: string) =>
+  '<w:p w14:paraId="' +
+  id +
+  '"><w:sdt><w:sdtPr><w:text/><w:dataBinding w:storeItemID="A" w:xpath="/root/value[' +
+  index +
+  ']"/></w:sdtPr><w:sdtContent>' +
+  xml.run(text) +
+  "</w:sdtContent></w:sdt></w:p>";
+
+test("only the same stored XML value may refresh a stale display on rejection", async () => {
+  const sample = (display: string, value = "stored", index = 2) =>
+    xml.wordPackage({
+      body: boundParagraph("00000001", index, display),
+      parts: [
+        {
+          name: "customXml/item1.xml",
+          data: "<root><value>other</value><value>" + value + "</value></root>",
+        },
+        {
+          name: "customXml/_rels/item1.xml.rels",
+          data:
+            '<Relationships><Relationship Type="' +
+            xml.relationshipType("customXmlProps") +
+            '" Target="itemProps1.xml"/></Relationships>',
+        },
+        {
+          name: "customXml/itemProps1.xml",
+          data: '<ds:datastoreItem xmlns:ds="http://schemas.openxmlformats.org/officeDocument/2006/customXml" ds:itemID="A"/>',
+        },
+      ],
+    });
+  const original = await sample("old");
+  const good = await sample("stored");
+  assert.equal(await rejectedStructureProblems(original, good, good), "");
+  for (const bad of [
+    await sample("store"),
+    await sample("stored", "changed"),
+    await sample("stored", "stored", 1),
+  ]) {
+    assert.notEqual(await rejectedStructureProblems(original, bad, good), "");
+    assert.notEqual(await rejectedStructureProblems(original, good, bad), "");
+  }
+});
+
+test("only a repeat of the target binding receives the same replacement", () => {
+  const body =
+    boundParagraph("00000001", 1, "old") +
+    boundParagraph("00000002", 2, "old") +
+    boundParagraph("00000003", 1, "old");
+  const updates = repeatedDisplays(xml.documentXml(body), {
+    type: "replaceInBlock",
+    blockId: "00000001",
+    find: "old",
+    replace: "new",
+  });
+  assert.deepEqual(
+    [...updates],
+    [["00000003", { before: "old", after: "new" }]],
   );
 });

@@ -6,6 +6,7 @@
  * bytes a save without the edit gives it.
  */
 
+import { onlyBoundValueChanged } from "./consumer-scenarios/support/bound-text";
 import type { Operation } from "./consumer-scenarios/support/operations";
 
 type Parts = ReadonlyMap<string, Uint8Array>;
@@ -111,6 +112,8 @@ export const unrelatedPartChanges = (
     }
     if (
       sameBytes(left, right) ||
+      (name.startsWith("customXml/") &&
+        onlyBoundValueChanged(before, after, name, operation)) ||
       (name === STYLES_PART &&
         styleId !== undefined &&
         onlyGainsStyle(left, right, styleId))
