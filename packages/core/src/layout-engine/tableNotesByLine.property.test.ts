@@ -224,7 +224,7 @@ const layoutCase = (
   input: Case,
   anchor?: number,
   horzAnchor: "page" | "margin" | "text" = "margin",
-  vertAnchor: "page" | "margin" = "page",
+  vertAnchor: "page" | "margin" | "text" = "page",
 ) => {
   const table = buildTable(input);
   if (anchor !== undefined) {
@@ -320,6 +320,36 @@ describe("footnotes of a table row that breaks", () => {
     },
     propertyTestTimeout(60_000),
   );
+
+  for (const offset of [-40, 40]) {
+    test(`a text anchor at ${offset} px shows every cell line once after preceding text`, () => {
+      const cell = (count: number, nested: boolean): Cell => ({
+        paragraphs: [{ lines: count, after: 0 }],
+        notes: [],
+        align: "top",
+        nested,
+      });
+      const above = 4;
+      const { layout, lines } = layoutCase(
+        { above, columns: 1, rows: [[cell(37, true), cell(27, false)]] },
+        offset,
+        "page",
+        "text",
+      );
+      const pieces = layout.pages.flatMap(tablesOn);
+      expect(pieces.length).toBeGreaterThanOrEqual(3);
+      expect(pieces[0]?.y).toBe(MARGIN + above * LINE + Math.max(0, offset));
+      for (const piece of pieces) {
+        expect(piece.y + piece.height).toBeLessThanOrEqual(
+          MARGIN + BODY + 0.05,
+        );
+      }
+      expect(lines).toHaveLength(64);
+      for (const line of lines) {
+        expect(pieces.filter((piece) => shows(piece, line))).toHaveLength(1);
+      }
+    });
+  }
 
   test(
     "every line and note of a tall anchored table appears on exactly one sheet",
