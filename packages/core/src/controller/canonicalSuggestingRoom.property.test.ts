@@ -388,3 +388,72 @@ test.each(["accept", "reject"] as const)(
     }
   },
 );
+
+test.each([
+  ["accept", "decision"],
+  ["reject", "decision"],
+  ["accept", "typing"],
+  ["reject", "typing"],
+] as const)(
+  "retrying %s all alongside typing in another paragraph, %s sequenced first",
+  async (resolution, first) => {
+    const document = paragraphDocument("0");
+    document.package.document.content.unshift(
+      ...paragraphDocument("1").package.document.content,
+    );
+    const room = await openCrossingRoom({
+      document,
+      target: { story: "main", paragraph: 1 },
+    });
+    const author = await room.join("author", "suggesting");
+    const reviewer = await room.join("reviewer", "direct");
+    const editor = await room.join("editor", "direct");
+    const all = { type: "decide", index: "all", resolution } as const;
+    room.input(author, { type: "select", from: 1 });
+    room.input(author, { type: "text", text: "Z" });
+    room.input(author, { type: "select", from: 0 });
+    room.input(author, { type: "text", text: "A" });
+    await room.deliver();
+
+    room.input(editor, { type: "select", from: 0, to: 2 });
+    room.input(editor, { type: "text", text: "B" });
+    room.input(author, { type: "text", text: "C" });
+    room.input(reviewer, all);
+    await room.deliver();
+    expect(room.refusals().map(({ actor }) => actor)).toEqual(["reviewer"]);
+    expect(reviewer.state.doc.textContent).toBe("1CBZ");
+    expect(room.homeTextOf(reviewer)).toBe("CBZ");
+    const current = room.contentOf(readModel(reviewer.session.document));
+    expect(
+      itemAt(current, 1)
+        .content.filter((node) => node.type === "insertion")
+        .map(textsOf),
+    ).toEqual(["C", "Z"]);
+
+    room.input(author, { type: "select", above: true, from: 0 });
+    // Only a sequenced decision names the paragraphs it touched. A pending
+    // decision crossing tracked typing still requires a fresh review.
+    if (first === "decision") room.input(reviewer, all);
+    room.input(author, { type: "text", text: "D" });
+    if (first === "typing") room.input(reviewer, all);
+    await room.deliver();
+    if (first === "typing") {
+      expect(room.refusals().map(({ actor }) => actor)).toEqual([
+        "reviewer",
+        "reviewer",
+      ]);
+      expect(reviewer.state.doc.textContent).toBe("D1CBZ");
+      for (const text of room.texts()) expect(text).toBe("D1\nCBZ");
+      return;
+    }
+    expect(room.refusals()).toHaveLength(1);
+    for (const text of room.texts())
+      expect(text).toBe(resolution === "accept" ? "D1\nCBZ" : "D1\nB");
+    for (const content of room.contents()) {
+      expect(
+        itemAt(content, 1).content.some((node) => node.type === "insertion"),
+      ).toBe(false);
+      expect(itemAt(itemAt(content, 0).content, 0).type).toBe("insertion");
+    }
+  },
+);

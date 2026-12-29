@@ -73,8 +73,8 @@ export type PeerInput =
   | { type: "bold" }
   | { type: "undo" }
   | { type: "redo" }
-  /** Accept or reject the tracked change at `index` of those standing. */
-  | { type: "decide"; resolution: "accept" | "reject"; index: number };
+  /** Accept or reject the tracked change at `index` or all standing changes. */
+  | { type: "decide"; resolution: "accept" | "reject"; index: number | "all" };
 
 export type CrossingPeer = {
   actor: string;
@@ -414,16 +414,18 @@ export const openCrossingRoom = async ({
         const standing = [
           ...leasedIdCensus(readModel(peer.session.document)).revision,
         ].toSorted((left, right) => left - right);
-        const revisionId = standing[edit.index % Math.max(1, standing.length)];
-        return revisionId === undefined
-          ? []
-          : publish(
-              peer,
-              peer.session.prepareResolve(state, {
-                revisionIds: [revisionId],
-                resolution: edit.resolution,
-              }),
-            );
+        if (standing.length === 0) return [];
+        const revisionIds =
+          edit.index === "all"
+            ? standing
+            : [itemAt(standing, edit.index % standing.length)];
+        return publish(
+          peer,
+          peer.session.prepareResolve(state, {
+            revisionIds,
+            resolution: edit.resolution,
+          }),
+        );
       }
       default: {
         const exhaustive: never = edit;
