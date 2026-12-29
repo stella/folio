@@ -38,7 +38,8 @@ Without a callback, Vue reports the typed error through `onError`.
 `requestPassword({ reason, signal })` receives `"required"`, `"incorrect"` or
 `"timeout"`. Return the password or `null` to cancel, directly or in a promise.
 Use the abort signal to dismiss your prompt when the source changes or the
-editor unmounts. A late answer cannot replace the next document.
+editor unmounts. Changing the `password` prop while the prompt is open
+aborts the prompt and retries with the new value. Late answers are ignored.
 
 The editor allows **copy, search and print**. It disables editing, autosave
 and collaboration even in editing mode. Both `save()` and `getDocx()` return

@@ -4,4 +4,4 @@
 "@stll/folio-vue": minor
 ---
 
-Open password-protected DOCX files read-only with a built-in React prompt or a custom `requestPassword` callback in React and Vue. Changing the password prop alone now preserves edits to open React documents.
+React and Vue can open password-protected DOCX files read-only with a custom `requestPassword` callback. Changing the `password` prop alone preserves edits to open React documents. React now prompts for a password by default, so hosts that open a password window from `onError` should move that prompt to `requestPassword` to avoid two dialogs.

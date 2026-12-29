@@ -147,6 +147,8 @@ export const delayedPasswordFixture = async () => {
   const previous = await createDocx(
     createEmptyDocument({ initialText: "Earlier work" }),
   );
+  const unsupported = new ArrayBuffer(7);
+  const other = locked.slice(0);
   const gate = Promise.withResolvers<void>();
   const started = Promise.withResolvers<void>();
   const finished = Promise.withResolvers<void>();
@@ -154,7 +156,17 @@ export const delayedPasswordFixture = async () => {
   const open = spyOn(loading, "openEditorDocx").mockImplementation(
     async (input, opts) => {
       const password = opts?.password;
-      if (input !== locked) return openOwnedCanonicalDocx(input);
+      if (input === unsupported || password === "over-limit") {
+        const code =
+          input === unsupported
+            ? codes.ENCRYPTION_UNSUPPORTED
+            : codes.RESOURCE_LIMIT;
+        return Result.err(
+          new DocxEncryptionError({ code, message: "Cannot open this file" }),
+        );
+      }
+      if (input !== locked && input !== other)
+        return openOwnedCanonicalDocx(input);
       if (password !== secret) {
         let code: DocxEncryptionError["code"] = password
           ? codes.PASSWORD_INVALID
@@ -172,6 +184,8 @@ export const delayedPasswordFixture = async () => {
   );
   return {
     locked,
+    unsupported,
+    other,
     next,
     previous,
     started: started.promise,

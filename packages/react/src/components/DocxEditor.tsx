@@ -1740,7 +1740,9 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
       clearPrompt: () => setOpeningError(undefined),
       history,
       onError: (error) => {
-        setOpeningError(isDocxEncryptionError(error) ? error : undefined);
+        setOpeningError(
+          !requestPassword && isDocxEncryptionError(error) ? error : undefined,
+        );
         onError?.(error);
       },
       onCompatibilityChange,

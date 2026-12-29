@@ -52,15 +52,15 @@ export class PasswordLoad {
           continue;
         }
         delete this.update;
-        if (!requestPassword) {
-          this.waiting = buffer;
-          return opened;
-        }
+        this.waiting = buffer;
+        if (!requestPassword) return opened;
         // A host rejection may contain a password. Treat it as cancellation.
         const answer = await Promise.resolve()
           .then(() => requestPassword({ reason, signal }))
           .catch(() => null);
-        if (!current() || answer === null) return undefined;
+        if (!current()) return undefined;
+        delete this.waiting;
+        if (answer === null) return undefined;
         latest = options.password = answer;
       }
     } finally {

@@ -1595,3 +1595,51 @@ test("a late password success from the callback cannot replace the next file", a
     pages.remove();
   }
 }, 15000);
+
+test("password review: prop change aborts an outstanding host prompt", async () => {
+  const fixture = await delayedPasswordFixture();
+  const scope = effectScope();
+  const password = ref<string>();
+  const signals: AbortSignal[] = [];
+  const answer = Promise.withResolvers<string>();
+  const prompted = Promise.withResolvers<void>();
+  const hidden = document.createElement("div");
+  const pages = document.createElement("div");
+  document.body.append(hidden, pages);
+  try {
+    const editor =
+      scope.run(() =>
+        useDocxEditor({
+          hiddenContainer: shallowRef(hidden),
+          pagesContainer: shallowRef(pages),
+          password,
+          requestPassword: ({ signal }) => {
+            signals.push(signal);
+            prompted.resolve();
+            return answer.promise;
+          },
+        }),
+      ) ?? panic("Expected editor");
+    const load = editor.loadBuffer(fixture.locked);
+    await prompted.promise;
+    password.value = fixture.secret;
+    await nextTick();
+    expect(signals.at(0)?.aborted).toBe(true);
+    await fixture.started;
+    answer.resolve("wrong");
+    await fixture.finish();
+    await load;
+    await fixture.open.mock.results.at(-1)?.value;
+    await nextTick();
+    expect(fixture.open).toHaveBeenCalledTimes(2);
+    expect(editor.editorView.value?.state.doc.textContent).toBe(
+      "Previous protected file",
+    );
+  } finally {
+    scope.stop();
+    answer.resolve("wrong");
+    fixture.dispose();
+    hidden.remove();
+    pages.remove();
+  }
+}, 15000);

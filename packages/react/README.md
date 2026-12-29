@@ -63,12 +63,16 @@ refused with a notice instead of being applied partly.
 ## Password-protected documents
 
 React asks for a password when opening an Agile-encrypted DOCX. Supply
-`requestPassword` to replace the built-in prompt.
+`requestPassword` to replace the built-in prompt entirely. With a callback,
+React opens no password dialog, even for unsupported formats or resource
+limits. Those errors go to `onError`. The current document stays open, or
+the usual error view appears if no document is open.
 
 `requestPassword({ reason, signal })` receives `"required"`, `"incorrect"` or
 `"timeout"`. Return the password or `null` to cancel, directly or in a promise.
 Use the abort signal to dismiss your prompt when the source changes or the
-editor unmounts. A late answer cannot replace the next document.
+editor unmounts. Changing the `password` prop while the prompt is open
+aborts the prompt and retries with the new value. Late answers are ignored.
 
 The editor allows **copy, search and print**. It disables editing, autosave
 and collaboration even in editing mode. Both `save()` and `getDocx()` return

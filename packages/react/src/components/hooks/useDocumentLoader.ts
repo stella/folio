@@ -165,13 +165,6 @@ export const useDocumentLoader = ({
     setDocumentLoadState,
   ]);
 
-  useLayoutEffect(() => {
-    const { update, waiting } = manager.passwords;
-    if (update) update(password);
-    else if (waiting && waiting === documentBuffer)
-      void manager.loadBuffer(waiting, { password });
-  }, [manager, password, documentBuffer]);
-
   const loadCommittedSource = useEffectEvent(
     (source: ReturnType<typeof getDocumentLoadSource>) => {
       manager.setCallbacks({
@@ -223,6 +216,13 @@ export const useDocumentLoader = ({
       if (!manager.openedSource()) committedSourceRef.current = null;
     };
   }, [documentBuffer, initialDocument, manager]);
+
+  // A simultaneous source change starts its own load before this retry.
+  useEffect(() => {
+    const { update, waiting } = manager.passwords;
+    if (update) update(password);
+    else if (waiting) void manager.loadBuffer(waiting, { password });
+  }, [manager, password]);
 
   // A saved baseline belongs to this load; internal edits must not replace it.
   useEffect(() => {

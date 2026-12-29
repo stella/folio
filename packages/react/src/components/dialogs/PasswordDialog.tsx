@@ -12,18 +12,22 @@ type Props = {
 };
 export default function PasswordDialog({ error, manager, prior }: Props) {
   const t = useTranslations("folio");
-  const [submitted, setSubmitted] = useState<DocxEncryptionError>();
-  const [dismissed, setDismissed] = useState<DocxEncryptionError>();
-  const busy = submitted === error;
-  const [source] = useState(manager.passwords.waiting);
+  const [action, setAction] = useState<{
+    status: "submitted" | "dismissed";
+    error: DocxEncryptionError;
+    source: typeof manager.passwords.waiting;
+  }>();
+  const current = action?.error === error ? action : undefined;
+  const busy = current?.status === "submitted";
+  const source = current ? current.source : manager.passwords.waiting;
   const retry = () => {
     if (source) void manager.loadBuffer(source);
   };
   const close = () => {
     manager.passwords.cancel();
-    setDismissed(error);
+    setAction({ status: "dismissed", error, source });
   };
-  if (dismissed === error)
+  if (current?.status === "dismissed")
     return prior ? null : (
       <div role="status">
         {t("passwordDialog.cancelled")}{" "}
@@ -36,7 +40,7 @@ export default function PasswordDialog({ error, manager, prior }: Props) {
     if (!input || busy || !source) return;
     void manager.loadBuffer(source, { password: input.value });
     input.value = "";
-    setSubmitted(error);
+    setAction({ status: "submitted", error, source });
   };
   return (
     <dialog

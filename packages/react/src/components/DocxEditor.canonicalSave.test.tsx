@@ -2030,3 +2030,127 @@ test.each(["cancel", "replace", "open", "host", "retry"] as const)(
   },
   15000,
 );
+
+test.each([
+  "terminal",
+  "host",
+  "unsupported switch",
+  "locked switch",
+  "prop",
+  "imperative",
+] as const)(
+  "password review: %s",
+  async (action) => {
+    const fixture = await delayedPasswordFixture();
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    const editor = createRef<DocxEditorRef>();
+    const observer = createSaveObserver();
+    const answer = Promise.withResolvers<string>();
+    const signals: AbortSignal[] = [];
+    const ask = ({ signal }: { signal: AbortSignal }) => {
+      signals.push(signal);
+      return answer.promise;
+    };
+    const render = async (buffer: ArrayBuffer, password?: string) => {
+      await act(async () =>
+        root.render(
+          <IntlProvider
+            locale="en"
+            timeZone="UTC"
+            messages={getFolioMessages("en")}
+          >
+            <DocxEditor
+              accessibleName="test"
+              ref={editor}
+              documentBuffer={action === "imperative" ? null : buffer}
+              password={password}
+              onError={observer.onError}
+              requestPassword={
+                action === "host" ||
+                action === "prop" ||
+                action === "imperative"
+                  ? ask
+                  : undefined
+              }
+              showToolbar={false}
+            />
+          </IntlProvider>,
+        ),
+      );
+    };
+    const field = () => {
+      const input = container.querySelector("input[type=password]");
+      if (!(input instanceof HTMLInputElement))
+        panic("Expected password input");
+      return input;
+    };
+    try {
+      if (action === "host") {
+        await render(fixture.unsupported);
+        expect(observer.errors.at(0)).toMatchObject({
+          code: "DOCX_ENCRYPTION_UNSUPPORTED",
+        });
+        expect(signals).toHaveLength(0);
+        expect(container.querySelector("dialog") === null).toBe(true);
+        expect(container.textContent).toContain("Cannot open this file");
+        return;
+      }
+      await render(
+        action === "unsupported switch" ? fixture.unsupported : fixture.locked,
+      );
+      if (action === "imperative") {
+        await act(async () => {
+          void editor.current?.loadDocumentBuffer(fixture.locked);
+        });
+      }
+      if (action === "prop" || action === "imperative") {
+        expect(signals).toHaveLength(1);
+        await render(fixture.locked, fixture.secret);
+        expect(signals.at(0)?.aborted).toBe(true);
+        await fixture.started;
+        await act(async () => {
+          answer.resolve("wrong");
+          await fixture.finish();
+          await fixture.open.mock.results.at(-1)?.value;
+        });
+        expect(fixture.open).toHaveBeenCalledTimes(2);
+        expect(observer.errors).toEqual([]);
+        expect(container.querySelector("dialog") === null).toBe(true);
+        return;
+      }
+      if (action === "locked switch") field().value = "discard me";
+      if (action !== "terminal") await render(fixture.other);
+      const input = field();
+      expect(input.value).toBe("");
+      input.value = "over-limit";
+      await act(async () => {
+        input.form?.dispatchEvent(
+          new Event("submit", { bubbles: true, cancelable: true }),
+        );
+      });
+      if (action !== "terminal") {
+        expect(fixture.open.mock.calls.at(-1)?.[0] === fixture.other).toBe(
+          true,
+        );
+        return;
+      }
+      const dialog = container.querySelector("dialog");
+      expect(dialog?.textContent).toContain("exceeds the limits");
+      expect(dialog?.querySelectorAll("input")).toHaveLength(0);
+      expect(
+        Array.from(
+          dialog?.querySelectorAll("button") ?? [],
+          (button) => button.textContent,
+        ),
+      ).toEqual(["Close"]);
+    } finally {
+      answer.resolve("wrong");
+      fixture.dispose();
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  },
+  15000,
+);
