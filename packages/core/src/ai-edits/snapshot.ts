@@ -1491,6 +1491,7 @@ const getPreviewRuns = ({
     if (child.type.name === "structuredField") {
       // One atom to the clean text, but its runs keep their own formatting.
       child.forEach((run) => {
+        if (isOmittedFromCleanView(run)) return;
         const shown = run.isText
           ? run.text
           : runFormattingInlineAtomResultText(run);

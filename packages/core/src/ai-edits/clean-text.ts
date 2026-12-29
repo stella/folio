@@ -20,6 +20,7 @@ import {
 } from "../utils/noteReferenceLabels";
 import {
   isOmittedFromCleanView,
+  isRemovedByAcceptance,
   type NoteReferenceLabels,
   noteReferenceOf,
 } from "./note-references";
@@ -197,7 +198,15 @@ export const isOmittedFromSavedSuggestionText = (node: PMNode): boolean =>
       )
     )
       return true;
-    if (attrs.suggestionId === undefined) return name === DELETION_MARK;
+    if (attrs.suggestionId === undefined)
+      return (
+        name === DELETION_MARK ||
+        ancestors.some(
+          ({ type, suggestionId }) =>
+            suggestionId === undefined &&
+            (type === "deletion" || type === "moveFrom"),
+        )
+      );
     if (name === INSERTION_MARK) return true;
     const kept = ancestors.findLast(
       ({ suggestionId }) => suggestionId === undefined,
@@ -308,7 +317,7 @@ export const buildCleanBlockText = (
         presentInCleanView:
           view === "saved-without-suggestions"
             ? !omitted(node)
-            : !node.marks.some(({ type }) => type.name === DELETION_MARK),
+            : !isRemovedByAcceptance(node),
       });
       return false;
     }

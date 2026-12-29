@@ -67,11 +67,11 @@ export type NoteReferenceLabels = {
 const labelKey = ({ noteType, noteId }: NoteReferenceIdentity): string =>
   `${noteType}:${noteId}`;
 
-/** Whether the clean view leaves out an inline node. */
-export const isOmittedFromCleanView = (node: PMNode): boolean =>
+/** Whether accepting every change takes an inline node away. */
+export const isRemovedByAcceptance = (node: PMNode): boolean =>
   node.marks.some((mark) => {
     const name = mark.type.name;
-    if (name === DELETION_MARK || name === HIDDEN_MARK) return true;
+    if (name === DELETION_MARK) return true;
     // An insertion in a passage deleted or moved away goes with it.
     return (
       name === INSERTION_MARK &&
@@ -80,6 +80,11 @@ export const isOmittedFromCleanView = (node: PMNode): boolean =>
       )
     );
   });
+
+/** Whether the clean view leaves out an inline node. */
+export const isOmittedFromCleanView = (node: PMNode): boolean =>
+  isRemovedByAcceptance(node) ||
+  node.marks.some(({ type }) => type.name === HIDDEN_MARK);
 
 /** Labels that grow as the blocks of a story are numbered, in reading order. */
 export type NoteReferenceLabeler = NoteReferenceLabels & {

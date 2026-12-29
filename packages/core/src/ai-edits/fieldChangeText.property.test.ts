@@ -7,7 +7,10 @@ import {
   assertProperty,
   propertyTestTimeout,
 } from "../../../../test/property-testing";
+import { parseDocx } from "../docx/parser";
 import { createEmptyDocx } from "../docx/rezip";
+import { toProseDoc } from "../prosemirror/conversion/toProseDoc";
+import { buildCleanBlockText } from "./clean-text";
 import { FolioDocxReviewer } from "./headless";
 
 const WORD = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
@@ -26,10 +29,13 @@ type Piece =
     };
 
 const words: fc.Arbitrary<Piece> = fc.constant({ type: "words" });
-const change = (content: fc.Arbitrary<Piece>): fc.Arbitrary<Piece> =>
+const change = (
+  content: fc.Arbitrary<Piece>,
+  kinds: readonly Change[] = CHANGES,
+): fc.Arbitrary<Piece> =>
   fc.record({
     type: fc.constant("change" as const),
-    change: fc.constantFrom(...CHANGES),
+    change: fc.constantFrom(...kinds),
     content: fc.array(content, { minLength: 1, maxLength: 3 }),
   });
 const field = (content: fc.Arbitrary<Piece>): fc.Arbitrary<Piece> =>
@@ -39,13 +45,19 @@ const field = (content: fc.Arbitrary<Piece>): fc.Arbitrary<Piece> =>
     content: fc.array(content, { minLength: 1, maxLength: 3 }),
   });
 
-/** A field over words and changes, a change over words and one such field. */
+/** Words, fields and changes, down to a change in a field in a change. */
 const pieces = fc.array(
   fc.oneof(
     words,
     change(words),
     field(fc.oneof(words, change(words))),
     change(fc.oneof(words, field(words))),
+    // Not in a deletion: an insertion there holds w:delText, kept as markup.
+    change(field(fc.oneof(words, change(words))), [
+      "ins",
+      "moveFrom",
+      "moveTo",
+    ]),
   ),
   { minLength: 1, maxLength: 4 },
 );
@@ -61,10 +73,11 @@ const written = (content: readonly Piece[]) => {
     isDeleted: boolean,
   ): { xml: string; all: string; accepted: string } => {
     if (piece.type === "words") {
+      const format = count % 2 === 0 ? "<w:rPr><w:b/></w:rPr>" : "";
       const text = `w${String(count++)}.`;
       const name = isDeleted ? "delText" : "t";
       return {
-        xml: `<w:r><w:${name}>${text}</w:${name}></w:r>`,
+        xml: `<w:r>${format}<w:${name}>${text}</w:${name}></w:r>`,
         all: text,
         accepted: text,
       };
@@ -110,16 +123,27 @@ const open = async (paragraph: string) => {
     "word/document.xml",
     `<w:document xmlns:w="${WORD}"><w:body><w:p>${paragraph}</w:p></w:body></w:document>`,
   );
-  return await FolioDocxReviewer.fromBuffer(
-    new Uint8Array(await zip.generate()).slice().buffer,
-    { author: "Reviewer" },
-  );
+  const bytes = new Uint8Array(await zip.generate()).slice().buffer;
+  const document = await parseDocx(bytes.slice(0), { preloadFonts: false });
+  return {
+    reviewer: await FolioDocxReviewer.fromBuffer(bytes, { author: "Reviewer" }),
+    node: toProseDoc(document).child(0),
+  };
 };
 
 const expectRead = async (content: readonly Piece[]) => {
   const { xml, accepted, changes } = written(content);
-  const reviewer = await open(xml);
+  const { reviewer, node } = await open(xml);
   expect(reviewer.getContent().at(0)?.text).toBe(accepted);
+  const runs = reviewer.snapshot().blocks.at(0)?.runs;
+  if (runs !== undefined)
+    expect(runs.map(({ text }) => text).join("")).toBe(accepted);
+  // With nothing suggested, the saved story reads the same.
+  const saved = buildCleanBlockText(node, 0, {
+    fieldResults: "text",
+    view: "saved-without-suggestions",
+  });
+  expect(saved.text).toBe(accepted);
   expect(
     reviewer
       .getChanges()
@@ -143,7 +167,7 @@ test(
 
 test("an insertion in a passage that moved away is not in the text", async () => {
   const run = (text: string) => `<w:r><w:t>${text}</w:t></w:r>`;
-  const reviewer = await open(
+  const { reviewer } = await open(
     `${run("Stays.")}<w:moveFrom w:id="1" w:author="A">${run("Moved")}<w:ins w:id="2" w:author="B">${run(" new")}</w:ins></w:moveFrom>`,
   );
   expect(reviewer.getContent().at(0)?.text).toBe("Stays.");
