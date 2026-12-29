@@ -326,7 +326,7 @@ const exercise = async (
     (key) => access[key] === "edit" || access[key] === "save",
   );
   expect(Object.keys(calls).sort()).toEqual(required.sort());
-  for (const key of required) await calls[key]();
+  for (const call of Object.values(calls)) await call();
 };
 test("classified standalone edits and output paths refuse protected models", async () => {
   const bytes = await createEmptyDocx();

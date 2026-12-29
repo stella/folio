@@ -533,8 +533,8 @@ test("a protected document keeps the mounted editor read-only even when editing 
       .map(([key]) => key);
     expect(Object.keys(calls).sort()).toEqual(required.sort());
     const version = editor.getCanonicalCommittedVersion();
-    for (const key of required) {
-      await calls[key]();
+    for (const call of Object.values(calls)) {
+      await call();
       expect(editor.getCanonicalCommittedVersion()).toEqual(version);
       expect(view.state.doc.textContent).toBe("Read");
     }

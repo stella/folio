@@ -45,7 +45,8 @@ export const openingBudget = (now = () => performance.now()) => {
     const current = now();
     const elapsed = current - last;
     last = current;
-    if (!globalThis.document?.hidden && elapsed < 1000) remaining -= elapsed;
+    const hidden = typeof document !== "undefined" && document.hidden;
+    if (!hidden && elapsed < 1000) remaining -= elapsed;
     if (remaining <= 0) throw failed(codes.TIME_LIMIT);
   };
 };
