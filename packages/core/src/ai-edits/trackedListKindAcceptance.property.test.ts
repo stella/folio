@@ -26,6 +26,7 @@ import {
   assertProperty,
   propertyTestTimeout,
 } from "../../../../test/property-testing";
+import { createPendingPairDocument } from "../__tests__/listedOrderPairs";
 import { createDocx } from "../docx/rezip";
 import { fromMarkdown } from "../markdown";
 import { FolioDocxReviewer } from "./headless";
@@ -376,6 +377,67 @@ const outcomes = async (base: ArrayBuffer, { earlier, batch }: Case) => {
 };
 
 describe("a merge chain through an inserted break", () => {
+  test("the second join owns the alignment it passes across a pending split", async () => {
+    const { bytes } = await createPendingPairDocument("splitB");
+    const reviewer = await open(bytes, "Reviewer");
+    const before = reviewer.toDocument();
+    const merge = () =>
+      reviewer.applyDocumentOperations(
+        {
+          version: 1,
+          mode: "suggested",
+          operations: [
+            { id: "left", type: "mergeBlockWithNext", blockId: "1000000A" },
+            { id: "right", type: "mergeBlockWithNext", blockId: "1000000B" },
+          ],
+        },
+        { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
+      );
+    const result = merge();
+    expect(result.skipped).toEqual([]);
+    if (!result.undoHandle) throw new Error("Missing merge undo handle");
+    expect(reviewer.undoDocumentOperations(result.undoHandle).status).toBe(
+      "undone",
+    );
+    expect(reviewer.toDocument()).toStrictEqual(before);
+    expect(merge().skipped).toEqual([]);
+    expect(reviewer.acceptSuggestion("left")).toBe(true);
+    expect(reviewer.acceptSuggestion("right")).toBe(true);
+    const saved = await reviewer.toBuffer();
+    for (const acceptLeft of [true, false]) {
+      for (const leftFirst of [true, false]) {
+        const reopened = await open(saved, "Reviewer");
+        const [left, right] = reopened
+          .getChanges()
+          .filter((change) => change.type === "paragraphMarkDeleted");
+        if (!left || !right) throw new Error("Expected both pending merges");
+        const accept = acceptLeft ? left : right;
+        for (const change of leftFirst ? [left, right] : [right, left]) {
+          expect(
+            change === accept
+              ? reopened.acceptChange(change.id)
+              : reopened.rejectChange(change.id),
+          ).toBe(true);
+        }
+        // Bravo inherits left alignment from Alpha. The second join alone
+        // changes "two" from its original right alignment to that value.
+        const target = textBlocks(reopened).find(
+          (block) => block.text === (acceptLeft ? "two" : "Bravotwo"),
+        );
+        expect(target).toBeDefined();
+        const paragraph = reopened
+          .toDocument()
+          .package.document.content.find(
+            (block) =>
+              block.type === "paragraph" && block.paraId === target?.id,
+          );
+        expect(paragraph).toMatchObject({
+          formatting: { alignment: acceptLeft ? "right" : "left" },
+        });
+      }
+    }
+  });
+
   test("a merge through the author's move destination keeps the requested style", async () => {
     const document = fromMarkdown("Left.\n\nMiddle.\n\nEnd.");
     const paragraph = document.package.document.content[1];
