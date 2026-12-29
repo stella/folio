@@ -17,6 +17,7 @@
 
 import type { Mark, Node as PMNode } from "prosemirror-model";
 
+import { expectTrackedChangeMarkAttrs } from "../prosemirror/attrs";
 import {
   createNoteReferenceNumbering,
   type NoteReferenceKind,
@@ -27,6 +28,7 @@ import type { TextChange } from "./minimal-replacement";
 
 const NOTE_REFERENCE_MARK = "footnoteRef";
 const DELETION_MARK = "deletion";
+const INSERTION_MARK = "insertion";
 const HIDDEN_MARK = "hidden";
 
 /** Which note a reference names: its kind and its package id. */
@@ -65,11 +67,19 @@ export type NoteReferenceLabels = {
 const labelKey = ({ noteType, noteId }: NoteReferenceIdentity): string =>
   `${noteType}:${noteId}`;
 
-const isOmittedFromCleanView = (node: PMNode): boolean =>
-  node.marks.some(
-    (mark) =>
-      mark.type.name === DELETION_MARK || mark.type.name === HIDDEN_MARK,
-  );
+/** Whether the clean view leaves out an inline node. */
+export const isOmittedFromCleanView = (node: PMNode): boolean =>
+  node.marks.some((mark) => {
+    const name = mark.type.name;
+    if (name === DELETION_MARK || name === HIDDEN_MARK) return true;
+    // An insertion in a passage deleted or moved away goes with it.
+    return (
+      name === INSERTION_MARK &&
+      (expectTrackedChangeMarkAttrs(mark)._docxRevisionAncestors ?? []).some(
+        ({ type }) => type === "deletion" || type === "moveFrom",
+      )
+    );
+  });
 
 /** Labels that grow as the blocks of a story are numbered, in reading order. */
 export type NoteReferenceLabeler = NoteReferenceLabels & {

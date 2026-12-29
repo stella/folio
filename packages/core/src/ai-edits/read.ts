@@ -16,7 +16,6 @@ import { OP_STORIES, type OpStory } from "@stll/docx-core/ops";
 
 import {
   expectParagraphAttrs,
-  expectPreservedXmlAttrs,
   expectRunPropertyChangeMarkAttrs,
   expectTrackedChangeMarkAttrs,
 } from "../prosemirror/attrs";
@@ -591,7 +590,7 @@ const getTrackedChangeGroupsFromProjectedDoc = (
   // Innermost enclosing marked row first: a table nested in a marked row can
   // carry a marked row of its own.
   const rowRevisionScopes: RowRevisionScope[] = [];
-  const deletedFieldScopes: {
+  const changedFieldScopes: {
     end: number;
     layers: readonly {
       kind: "insertion" | "deletion";
@@ -653,9 +652,9 @@ const getTrackedChangeGroupsFromProjectedDoc = (
       rowRevisionScopes.pop();
     }
     while (
-      pos >= (deletedFieldScopes.at(-1)?.end ?? Number.POSITIVE_INFINITY)
+      pos >= (changedFieldScopes.at(-1)?.end ?? Number.POSITIVE_INFINITY)
     ) {
-      deletedFieldScopes.pop();
+      changedFieldScopes.pop();
     }
     const nodeRevisionCarriers = getFolioNodeRevisionCarriers(node, pos);
     if (nodeRevisionCarriers.length > 0) {
@@ -1004,16 +1003,12 @@ const getTrackedChangeGroupsFromProjectedDoc = (
     if (!mark || typeof mark.attrs["revisionId"] !== "number") {
       return undefined;
     }
-    const deletedField = deletionMark && node.type.name === "structuredField";
-    let text =
-      node.type.name === "preservedXml"
-        ? expectPreservedXmlAttrs(node).text
-        : readerTextOf(node, noteReferences);
-    if (deletionMark) {
-      text = deletedField
-        ? structuredFieldText(node)
-        : (runFormattingInlineAtomResultText(node) ?? text);
-    }
+    const isField = node.type.name === "structuredField";
+    // A change to a field is a change to the result it shows.
+    const text = isField
+      ? structuredFieldText(node)
+      : (runFormattingInlineAtomResultText(node) ??
+        readerTextOf(node, noteReferences));
     const attrs = expectTrackedChangeMarkAttrs(mark);
     // Live edits carry two marks; parsed nested revisions carry one mark
     // and its ancestor path. Use the serializer's path in both forms.
@@ -1043,7 +1038,7 @@ const getTrackedChangeGroupsFromProjectedDoc = (
       // Live marks are applied to the field and its result runs. The field
       // already contributes the whole result for those same revisions.
       if (
-        deletedFieldScopes.some(({ layers: enclosingLayers }) =>
+        changedFieldScopes.some(({ layers: enclosingLayers }) =>
           enclosingLayers.some(
             (layer) =>
               layer.kind === layerKind && layer.revision.id === revision.id,
@@ -1119,8 +1114,8 @@ const getTrackedChangeGroupsFromProjectedDoc = (
         blockId: currentBlockId,
       });
     }
-    if (deletedField) {
-      deletedFieldScopes.push({ end: pos + node.nodeSize, layers });
+    if (isField) {
+      changedFieldScopes.push({ end: pos + node.nodeSize, layers });
     }
     return undefined;
   });

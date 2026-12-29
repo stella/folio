@@ -74,6 +74,7 @@ import {
 } from "./clean-text";
 import {
   createNoteReferenceLabeler,
+  isOmittedFromCleanView,
   type NoteReferenceLabeler,
   type NoteReferenceLabels,
 } from "./note-references";
@@ -1373,8 +1374,6 @@ type PreviewRunStyle = {
   color?: string;
 };
 
-const DELETION_MARK = "deletion";
-const HIDDEN_MARK = "hidden";
 const RUN_FORMATTING_OVERRIDE_MARK = "runFormattingOverride";
 const CHARACTER_STYLE_MARK = "characterStyle";
 
@@ -1459,19 +1458,14 @@ const getPreviewRuns = ({
       );
     } else if (child.type.name === "structuredField") {
       // Read as one atom by the clean text, whatever its result's runs are.
-      text = structuredFieldText(child);
+      text = structuredFieldText(child, isOmittedFromCleanView);
     } else {
       text = child.isText
         ? child.text
         : runFormattingInlineAtomCleanText(child);
     }
     if (text === undefined || text === null || text.length === 0) return true;
-    if (
-      child.marks.some(
-        (mark) =>
-          mark.type.name === DELETION_MARK || mark.type.name === HIDDEN_MARK,
-      )
-    ) {
+    if (isOmittedFromCleanView(child)) {
       return false;
     }
     while (

@@ -18,7 +18,11 @@ import {
   noteReferenceMarker,
   type NoteReferenceNumbering,
 } from "../utils/noteReferenceLabels";
-import { type NoteReferenceLabels, noteReferenceOf } from "./note-references";
+import {
+  isOmittedFromCleanView,
+  type NoteReferenceLabels,
+  noteReferenceOf,
+} from "./note-references";
 
 /**
  * "Post-tracked-changes" view of a textblock: the string the user
@@ -177,13 +181,6 @@ const DELETION_MARK = "deletion";
 const INSERTION_MARK = "insertion";
 const COMMENT_MARK = "comment";
 const HIDDEN_MARK = "hidden";
-/** Whether the clean view leaves out an inline node. */
-export const isOmittedFromCleanView = (node: PMNode): boolean =>
-  node.marks.some(
-    (mark) =>
-      mark.type.name === DELETION_MARK || mark.type.name === HIDDEN_MARK,
-  );
-
 /** Read inline text the way the saved story reads it, with proposals rejected. */
 export const isOmittedFromSavedSuggestionText = (node: PMNode): boolean =>
   node.marks.some((mark) => {
@@ -321,7 +318,7 @@ export const buildCleanBlockText = (
     if (fieldResults === "omitted") {
       atomText = runFormattingInlineControlCharacter(node);
     } else if (node.type.name === "structuredField") {
-      atomText = structuredFieldText(node);
+      atomText = structuredFieldText(node, omitted);
     } else {
       atomText = runFormattingInlineAtomCleanText(node);
     }
