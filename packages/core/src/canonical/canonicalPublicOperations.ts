@@ -6197,6 +6197,7 @@ const compilePublicIntents = ({
           opType: undefined,
         }),
       );
+    const intentBatch = batches.length;
     batches.push(compiled.value.ops);
     if (notes !== undefined && notes.ops.length > 0) batches.push(notes.ops);
     recorded.push({ revisions: appliedRevisions, folded: applied.folded });
@@ -6234,7 +6235,10 @@ const compilePublicIntents = ({
     const linked = applyDocumentOps(document, [link]);
     if (linked.isErr()) return Result.err(linked.error);
     document = readModel(linked.value.document);
-    batches.push([link]);
+    // The link expects the formatting just written. A remote session
+    // normalizes list indentation at each batch boundary, so publish
+    // the property change and its review link in the same batch.
+    batches[intentBatch] = [...compiled.value.ops, link];
   }
   return Result.ok({
     document,
