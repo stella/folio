@@ -61,6 +61,7 @@ import { foldBatches } from "../foldBatches";
 import { SEQUENCING_KERNEL, type SequencingKernel } from "../kernel";
 import { PAIR_RULES, type PairRules } from "../pairRules";
 import { insertionWidth, isInlineInsertion, sameParagraph } from "../points";
+import { transformPosition } from "../position";
 import { rebaseBatch } from "../rebase";
 import { isBlockScoped } from "../scope";
 import { type BatchSubmission, createSequencer } from "../sequencer";
@@ -723,6 +724,27 @@ const meetsTrackedDeletion = (
       ),
   );
 
+/** Each direct deletion's gap in the document after the entire replay. */
+const deletionGaps = (batches: readonly SequencedBatch[]): TextPosition[] => {
+  const gaps: TextPosition[] = [];
+  for (const [index, entry] of batches.entries()) {
+    for (const [at, op] of entry.ops.entries()) {
+      if (op.type !== DOCUMENT_OP_TYPES.DELETE_RANGE || op.revision) continue;
+      const remainder = {
+        ...entry,
+        ops: entry.ops.slice(at + 1),
+        effects: entry.effects?.slice(at + 1) ?? [],
+      };
+      const gap = transformPosition(op.from, [
+        remainder,
+        ...batches.slice(index + 1),
+      ]);
+      if (gap !== undefined) gaps.push(gap);
+    }
+  }
+  return gaps;
+};
+
 /**
  * Apply `batch` where it was authored, then each tail batch rebased over it:
  * the result must be the authority's. Undefined when a step of that order is
@@ -755,7 +777,7 @@ const commutes = ({
   };
   // What each side joined, which a sequencer measures and hands over too.
   let mineAbsorbed = first.value.absorbedRevisions;
-  let opposite: readonly DocumentOp[] = [];
+  const opposite: SequencedBatch[] = [];
   for (const remote of tail) {
     const moved = kernel.transformBatch(remote, [mine], {
       order: "before",
@@ -765,7 +787,11 @@ const commutes = ({
     const applied = kernel.applyBatch(document, moved.value.ops);
     if (applied.isErr()) return undefined;
     document = applied.value.document;
-    opposite = moved.value.ops;
+    opposite.push({
+      ...moved.value,
+      revision: remote.revision + 1,
+      effects: applied.value.effects,
+    });
     const before = history.at(remote.revision - 1);
     const at = history.at(remote.revision);
     if (before === undefined || at === undefined) return undefined;
@@ -785,14 +811,13 @@ const commutes = ({
     mineAbsorbed = placed.value.absorbedRevisions;
   }
   if (equalForStaleness(document, result)) return true;
-
   // A direct deletion can expose a different neighbour to typed text
   // (sequencing/README.md, Inline insertions). Replay only the typing's
   // conditional join at the deletion gap in the order that deleted last.
   // All other cuts, formatting and identities must still match exactly.
   const joinsAfterDeletion = (
     typing: readonly DocumentOp[],
-    deletion: readonly DocumentOp[],
+    gaps: readonly TextPosition[],
     deletedLast: Document,
     typedLast: Document,
   ): boolean => {
@@ -808,13 +833,11 @@ const commutes = ({
             (op.at.offset === insert.at.offset ||
               op.at.offset === insert.at.offset + insertionWidth(insert)),
         ) &&
-        deletion.some(
-          (cut) =>
-            cut.type === DOCUMENT_OP_TYPES.DELETE_RANGE &&
-            !cut.revision &&
-            sameParagraph(op.at, cut.from) &&
-            op.at.offset === cut.from.offset &&
-            (op.at.zeroWidthBefore ?? 0) === (cut.from.zeroWidthBefore ?? 0),
+        gaps.some(
+          (gap) =>
+            sameParagraph(op.at, gap) &&
+            op.at.offset === gap.offset &&
+            (op.at.zeroWidthBefore ?? 0) === (gap.zeroWidthBefore ?? 0),
         ),
     );
     if (joins.length === 0) return false;
@@ -822,8 +845,13 @@ const commutes = ({
     return joined.isOk() && equalForStaleness(joined.value.document, typedLast);
   };
   return (
-    joinsAfterDeletion(mine.ops, opposite, document, result) ||
-    joinsAfterDeletion(opposite, mine.ops, result, document)
+    joinsAfterDeletion(mine.ops, deletionGaps(opposite), document, result) ||
+    joinsAfterDeletion(
+      opposite.at(-1)?.ops ?? [],
+      deletionGaps([mine]),
+      result,
+      document,
+    )
   );
 };
 

@@ -188,6 +188,22 @@
       "counterexample": "[[4,[{\"type\":\"edit\",\"peer\":2,\"seed\":{\"kind\":\"type\",\"a\":1,\"b\":0,\"suggest\":false,\"focus\":true}},{\"type\":\"edit\",\"peer\":0,\"seed\":{\"kind\":\"format\",\"a\":18,\"b\":0,\"suggest\":false,\"focus\":true}},{\"type\":\"deliver\",\"seed\":0},{\"type\":\"edit\",\"peer\":0,\"seed\":{\"kind\":\"type\",\"a\":0,\"b\":0,\"suggest\":false,\"focus\":true}},{\"type\":\"edit\",\"peer\":0,\"seed\":{\"kind\":\"type\",\"a\":0,\"b\":0,\"suggest\":false,\"focus\":true}},{\"type\":\"edit\",\"peer\":0,\"seed\":{\"kind\":\"type\",\"a\":0,\"b\":0,\"suggest\":false,\"focus\":true}},{\"type\":\"edit\",\"peer\":1,\"seed\":{\"kind\":\"erase\",\"a\":1,\"b\":0,\"suggest\":false,\"focus\":true}},{\"type\":\"edit\",\"peer\":0,\"seed\":{\"kind\":\"type\",\"a\":0,\"b\":0,\"suggest\":false,\"focus\":true}},{\"type\":\"edit\",\"peer\":0,\"seed\":{\"kind\":\"type\",\"a\":0,\"b\":0,\"suggest\":false,\"focus\":true}},{\"type\":\"deliver\",\"seed\":0}]]]",
       "note": "#5116: direct typing meets the gap left by deleting a formatted character.",
       "date": "2026-12-29"
+    },
+    {
+      "seed": 447218567,
+      "path": "12:5:4:5:5:8:12:11:11:11:13:23:19:23:25:33:18:3:13:17:29:29:27:32:27:30:31:33:33:31:29:31:31:31:31:35:24",
+      "digest": "00a46632",
+      "counterexample": "[[3,[{\"type\":\"edit\",\"peer\":0,\"seed\":{\"kind\":\"replace\",\"a\":0,\"b\":0,\"suggest\":false,\"focus\":true}},{\"type\":\"edit\",\"peer\":2,\"seed\":{\"kind\":\"type\",\"a\":5,\"b\":0,\"suggest\":false,\"focus\":true}},{\"type\":\"edit\",\"peer\":0,\"seed\":{\"kind\":\"replace\",\"a\":19,\"b\":64580,\"suggest\":false,\"focus\":true}},{\"type\":\"edit\",\"peer\":2,\"seed\":{\"kind\":\"erase\",\"a\":5,\"b\":53849,\"suggest\":false,\"focus\":true}},{\"type\":\"submit\",\"peer\":0},{\"type\":\"deliver\",\"seed\":0},{\"type\":\"submit\",\"peer\":0},{\"type\":\"edit\",\"peer\":1,\"seed\":{\"kind\":\"comment\",\"a\":0,\"b\":0,\"suggest\":false,\"focus\":true}},{\"type\":\"submit\",\"peer\":0},{\"type\":\"edit\",\"peer\":1,\"seed\":{\"kind\":\"format\",\"a\":6,\"b\":6664,\"suggest\":true,\"focus\":true}},{__proto__:null,\"type\":\"edit\",\"peer\":0,\"seed\":{__proto__:null,\"kind\":\"replace\",\"a\":18,\"b\":53351,\"suggest\":true,\"focus\":true}},{__proto__:null,\"type\":\"edit\",\"peer\":1,\"seed\":{\"kind\":\"replace\",\"a\":23,\"b\":51269,\"suggest\":true,\"focus\":true}},{__proto__:null,\"type\":\"edit\",\"peer\":1,\"seed\":{__proto__:null,\"kind\":\"erase\",\"a\":14,\"b\":65750,\"suggest\":true,\"focus\":true}}]]]",
+      "note": "#5116: the deletion gap precedes a later tracked edit in the journal.",
+      "date": "2026-12-29"
+    },
+    {
+      "seed": 447218567,
+      "path": "12:5:4:5:5:8:12:11:11:11:13:23:19:23:25:33:18:3:13:17:29:29:27:32:27:30:31:33:33:31:29:31:31:31:31:35:24:28:30:22:7:11:36:28:7:12:32:22:8:2:29:21:6:13:10:10:25:15:6:9:9:22:19:15:19:19:19:19:19:19:19:19:19:19:19:19:19:19:19:19:19:19:19",
+      "digest": "cd35e428",
+      "counterexample": "[[3,[{\"type\":\"edit\",\"peer\":0,\"seed\":{\"kind\":\"type\",\"a\":0,\"b\":0,\"suggest\":false,\"focus\":true}},{\"type\":\"edit\",\"peer\":2,\"seed\":{\"kind\":\"type\",\"a\":0,\"b\":0,\"suggest\":false,\"focus\":true}},{\"type\":\"edit\",\"peer\":0,\"seed\":{\"kind\":\"replace\",\"a\":0,\"b\":0,\"suggest\":false,\"focus\":true}},{\"type\":\"edit\",\"peer\":2,\"seed\":{\"kind\":\"erase\",\"a\":0,\"b\":53848,\"suggest\":false,\"focus\":true}},{\"type\":\"deliver\",\"seed\":0},{\"type\":\"submit\",\"peer\":0},{\"type\":\"edit\",\"peer\":1,\"seed\":{\"kind\":\"comment\",\"a\":0,\"b\":0,\"suggest\":false,\"focus\":true}},{\"type\":\"submit\",\"peer\":0},{\"type\":\"edit\",\"peer\":1,\"seed\":{\"kind\":\"type\",\"a\":2,\"b\":0,\"suggest\":false,\"focus\":true}},{\"type\":\"edit\",\"peer\":0,\"seed\":{\"kind\":\"type\",\"a\":0,\"b\":0,\"suggest\":false,\"focus\":true}},{\"type\":\"edit\",\"peer\":0,\"seed\":{\"kind\":\"type\",\"a\":0,\"b\":0,\"suggest\":false,\"focus\":true}},{\"type\":\"edit\",\"peer\":0,\"seed\":{\"kind\":\"type\",\"a\":0,\"b\":0,\"suggest\":false,\"focus\":true}}]]]",
+      "note": "#5116: a second deletion in one batch shifts the gap left by the first.",
+      "date": "2026-12-29"
     }
   ],
   "canonical sequencing tracked pairs": [
