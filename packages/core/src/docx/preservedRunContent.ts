@@ -26,6 +26,8 @@ import {
   getChildElements,
   getLocalName,
   getTextContent,
+  OOXML_NAMESPACE_SCOPE,
+  parseXml,
   type XmlElement,
 } from "./xmlParser";
 
@@ -148,6 +150,17 @@ export const preserveInlineChild = (element: XmlElement): PreservedInline => {
       end: MAX_PRESERVED_TEXT_LENGTH,
     }),
   };
+};
+
+/** The text `xml`, inline markup of one item, puts on the line. */
+export const inlineMarkupText = (xml: string): string => {
+  const parts: string[] = [];
+  collectTextContent(parseXml(xml, OOXML_NAMESPACE_SCOPE), parts);
+  return sliceText({
+    text: parts.join(""),
+    units: "codeUnits",
+    end: MAX_PRESERVED_TEXT_LENGTH,
+  });
 };
 
 /**

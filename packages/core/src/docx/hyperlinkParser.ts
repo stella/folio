@@ -45,7 +45,6 @@ import {
 } from "./containerChildren";
 import { inlineWrapperOf } from "./inlineWrapperParser";
 import type { InlineWrapperElement } from "./inlineWrapperParser";
-import { preserveLinkedSdt } from "./linkedSdtPreservation";
 import {
   parseCopyOriginMarker,
   parseKeptCutMarker,
@@ -477,7 +476,9 @@ export const HYPERLINK_CHILD_HANDLERS: {
   permStart: CAPTURE,
   proofErr: CAPTURE,
   sdt: (child: XmlElement, { push }: HyperlinkChildContext): void => {
-    push(preserveLinkedSdt(child));
+    // The paragraph parser reads a control holding a tracked change around the
+    // link's pieces; anywhere else its markup is kept, the change in it.
+    push(preserveInlineChild(child));
   },
   subDoc: CAPTURE,
 } as const satisfies ChildHandlers<"w:hyperlink", HyperlinkChildContext>;

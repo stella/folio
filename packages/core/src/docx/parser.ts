@@ -163,7 +163,11 @@ import {
   resolveRelativePath,
 } from "./relsParser";
 import { normalizeRenderedPageBreakHints } from "./renderedPageBreakNormalization";
-import { diagnoseReviewProvenance } from "./reviewProvenanceDiagnostics";
+import {
+  diagnoseReviewProvenance,
+  dropUnusableReviewProvenance,
+  mayHoldReviewProvenance,
+} from "./reviewProvenanceDiagnostics";
 import { parseSettings } from "./settingsParser";
 import { parseStylesPackage } from "./styleParser";
 import type { StyleMap } from "./styleParser";
@@ -1148,6 +1152,11 @@ export async function parseDocxWithPreviewBudget(
       ...(templateVariables !== undefined ? { templateVariables } : {}),
       ...(requiredFonts.length > 0 ? { requiredFonts } : {}),
     };
+    if ([...raw.allXml.values()].some(mayHoldReviewProvenance)) {
+      dropUnusableReviewProvenance(document, parseContext);
+      for (const part of replayableParts)
+        refreshHeaderFooterVerbatimFingerprint(part);
+    }
     const orphanedComments = orphanRootCommentIds(document);
     const anchoredRoots = (document.package.document.comments ?? []).filter(
       ({ id, parentId }) => parentId === undefined && !orphanedComments.has(id),

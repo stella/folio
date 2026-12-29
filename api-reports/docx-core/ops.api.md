@@ -669,6 +669,9 @@ export type DrawingIdentities = {
 };
 
 // @public
+export const dropUnusableResolutionJoins: (paragraphs: readonly Paragraph[]) => number;
+
+// @public
 export const editableDrawings: (content: readonly ParagraphContent[]) => {
     offset: number;
     image: Image_2;

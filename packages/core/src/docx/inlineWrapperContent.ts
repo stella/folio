@@ -364,6 +364,66 @@ export const holdsUnlinkableContent = (item: ParagraphContent): boolean =>
     (child) => !isHyperlinkContent(child) || holdsUnlinkableContent(child),
   );
 
+/** Whether a link stands in `item`, up to a content control. */
+const holdsLink = (item: ParagraphContent): boolean => {
+  switch (item.type) {
+    case "hyperlink":
+      return true;
+    case "inlineWrapper":
+    case "insertion":
+    case "deletion":
+    case "moveFrom":
+    case "moveTo":
+      return item.content.some(holdsLink);
+    default:
+      return false;
+  }
+};
+
+/**
+ * Markup holding a change no review reaches, or a link or field the writer
+ * cannot place in a revision.
+ */
+const CAPTURED_STRUCTURE =
+  /<(?:[^\s:<>/]+:)?(?:ins|del|moveFrom|moveTo|hyperlink|fldSimple)[\s/>]/u;
+
+/** Whether every container in `item` holds only what the model lets it hold. */
+export const isPlacedContent = (item: ParagraphContent): boolean => {
+  switch (item.type) {
+    case "hyperlink":
+      return item.children.every(
+        (child: ParagraphContent) =>
+          isHyperlinkContent(child) &&
+          !holdsLink(child) &&
+          isPlacedContent(child),
+      );
+    case "insertion":
+    case "deletion":
+    case "moveFrom":
+    case "moveTo":
+      return item.content.every(
+        (child: ParagraphContent) =>
+          isTrackedChangeWrapperChild(child) && isPlacedContent(child),
+      );
+    case "inlineSdt":
+      return item.content.every(
+        (child: ParagraphContent) =>
+          isInlineSdtContent(child) && isPlacedContent(child),
+      );
+    case "simpleField":
+      return item.content.every(
+        (child: ParagraphContent) =>
+          isSimpleFieldContent(child) && isPlacedContent(child),
+      );
+    case "inlineWrapper":
+      return item.content.every(isPlacedContent);
+    case "preservedInline":
+      return !CAPTURED_STRUCTURE.test(item.xml);
+    default:
+      return true;
+  }
+};
+
 /** A field's content once its linked pieces are rebuilt: each came out of it. */
 const asFieldContent = (
   content: readonly ParagraphContent[],
@@ -380,7 +440,7 @@ const asFieldContent = (
  * content control or a field owns the link's pieces inside it, as the
  * paragraph parser reads a wrapper under a link's revision.
  */
-const linkedPieces = (
+export const linkedPieces = (
   link: Hyperlink,
   content: readonly ParagraphContent[],
 ): ParagraphContent[] => {

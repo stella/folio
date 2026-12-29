@@ -38,7 +38,11 @@ import { readOutlineLevelAttr } from "../prosemirror/outlineLevelAttr";
 import { directParagraphAlignment } from "../prosemirror/paragraphAlignment";
 import { directParagraphIndentation } from "../prosemirror/paragraphIndentation";
 import { directParagraphSpacing } from "../prosemirror/paragraphSpacing";
-import { runFormattingInlineAtomCleanText } from "../prosemirror/runFormattingInlineCarriers";
+import {
+  runFormattingInlineAtomCleanText,
+  runFormattingInlineAtomResultText,
+  structuredFieldText,
+} from "../prosemirror/runFormattingInlineCarriers";
 import { authoredRunFormattingFromAttrs } from "../prosemirror/runFormattingProvenance";
 import {
   readAuthoredRunFormatting,
@@ -1455,7 +1459,7 @@ const getPreviewRuns = ({
       );
     } else if (child.type.name === "structuredField") {
       // Read as one atom by the clean text, whatever its result's runs are.
-      text = child.textContent;
+      text = structuredFieldText(child);
     } else {
       text = child.isText
         ? child.text
@@ -1493,7 +1497,10 @@ const getPreviewRuns = ({
     if (child.type.name === "structuredField") {
       // One atom to the clean text, but its runs keep their own formatting.
       child.forEach((run) => {
-        if (run.isText && run.text) pushRun(run, run.text);
+        const shown = run.isText
+          ? run.text
+          : runFormattingInlineAtomResultText(run);
+        if (shown) pushRun(run, shown);
       });
       return false;
     }

@@ -16,6 +16,7 @@ import { panic } from "better-result";
 import type {
   InlineWrapper,
   ParagraphContent,
+  PreservedInline,
   SimpleField,
 } from "../types/document";
 import {
@@ -25,7 +26,7 @@ import {
   isSimpleFieldReadContent,
   isTrackedChangeWrapperChild,
 } from "./inlineWrapperContent";
-import { preservedInlineCapture } from "./preservedRunContent";
+import { inlineMarkupText } from "./preservedRunContent";
 import { serializeParagraph } from "./serializer/paragraphSerializer";
 
 /** The markup the serializer writes for one inline item. */
@@ -39,6 +40,18 @@ const writtenMarkup = (item: ParagraphContent): string => {
       `A lone ${item.type} must serialize as bare paragraph content`,
     );
   return written.slice(open.length, -close.length);
+};
+
+/** The capture of one item's markup; a field or control shows its text in it. */
+const shownCapture = (item: ParagraphContent): PreservedInline => {
+  const xml = writtenMarkup(item);
+  const text =
+    item.type === "simpleField" ||
+    item.type === "complexField" ||
+    item.type === "inlineSdt"
+      ? inlineMarkupText(xml)
+      : "";
+  return { type: "preservedInline", xml, text };
 };
 
 /**
@@ -64,7 +77,7 @@ const wrapperInField = (wrapper: InlineWrapper): InlineWrapper => {
       return next;
     }
     changed = true;
-    return preservedInlineCapture(writtenMarkup(item));
+    return shownCapture(item);
   });
   return changed ? { ...wrapper, content } : wrapper;
 };
@@ -76,8 +89,38 @@ const wrapperInField = (wrapper: InlineWrapper): InlineWrapper => {
  */
 const fieldItem = (item: ParagraphContent): ParagraphContent | undefined => {
   if (item.type === "inlineWrapper") return wrapperInField(item);
-  if (!readInField(item)) return preservedInlineCapture(writtenMarkup(item));
-  return withFieldWrapperCaptures([item]).at(0);
+  if (!readInField(item)) return shownCapture(item);
+  return withoutNestedFields(normalizedItem(item));
+};
+
+/**
+ * A field item with each field a change in it holds as the capture a field
+ * directly inside a field is: the editor's field node holds no field node.
+ */
+const withoutNestedFields = (item: ParagraphContent): ParagraphContent => {
+  if (item.type === "simpleField" || item.type === "complexField")
+    return shownCapture(item);
+  if (
+    item.type !== "insertion" &&
+    item.type !== "deletion" &&
+    item.type !== "moveFrom" &&
+    item.type !== "moveTo" &&
+    item.type !== "inlineWrapper" &&
+    item.type !== "hyperlink"
+  )
+    return item;
+  const held: readonly ParagraphContent[] =
+    item.type === "hyperlink" ? item.children : item.content;
+  const next = held.map(withoutNestedFields);
+  if (next.every((child, index) => child === held[index])) return item;
+  switch (item.type) {
+    case "hyperlink":
+      return { ...item, children: next.filter(isHyperlinkContent) };
+    case "inlineWrapper":
+      return { ...item, content: next };
+    default:
+      return { ...item, content: next.filter(isTrackedChangeWrapperChild) };
+  }
 };
 
 const fieldWithCaptures = (field: SimpleField): SimpleField => {

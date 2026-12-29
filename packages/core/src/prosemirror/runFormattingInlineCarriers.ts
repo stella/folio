@@ -143,6 +143,14 @@ export const runFormattingInlineAtomCleanText = (
   );
 };
 
+/** The result a field shows, with the text of what it holds as markup. */
+export const structuredFieldText = (field: PMNode): string =>
+  field.textBetween(0, field.content.size, null, (leaf) =>
+    leaf.type.name === "preservedXml"
+      ? expectPreservedXmlAttrs(leaf).text
+      : (leaf.type.spec.leafText?.(leaf) ?? ""),
+  );
+
 /**
  * Document text an inline atom contributes, as opposed to a control character:
  * today a field's authored result.

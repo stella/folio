@@ -1047,6 +1047,14 @@ export const remintedDeferredCutEdits = (
   });
 };
 
+/** The attribute of `node` that marks it as a split piece, readable or not. */
+export const splitPieceAttribute = (node: XmlElement): string | undefined =>
+  Object.keys(node.attributes ?? {}).find(
+    (name) =>
+      getLocalName(name) === "splitResolutionJoins" &&
+      NAMESPACES.has(resolveAttributeNamespaceUri(node, name) ?? ""),
+  );
+
 export const parseSplitResolutionPiece = (
   node: XmlElement,
 ): SplitResolutionPiece | undefined => {

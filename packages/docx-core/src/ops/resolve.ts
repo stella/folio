@@ -3059,6 +3059,51 @@ const seamHolderIds = (nodes: readonly InlineNode[]): Set<number> =>
     ),
   );
 
+const holdsUsableJoins = (
+  node: InlineNode,
+  isSeamHolder: (id: number) => boolean,
+): boolean =>
+  validRetainedIdentities(node) &&
+  (!isTrackedWrapper(node) ||
+    ((node.resolutionJoins?.acceptance === undefined ||
+      node.resolutionJoins.acceptance ===
+        INSERTION_SEAM_POLICIES.MERGE_PLAIN_RUNS) &&
+      (node.resolutionJoins?.deferredRemove === undefined ||
+        node.resolutionJoins.deferredRemove.every((group) =>
+          group.blockers.every(isSeamHolder),
+        ))));
+
+/**
+ * Drop the resolution joins in one story's paragraphs that no resolution could
+ * use: they name records or seams the story does not hold. A file edited or
+ * damaged elsewhere may carry them; the change each annotated stays and
+ * resolves as one without joins. Returns how many were dropped.
+ *
+ * Changes the records in place: for a reader, before it hands the document on.
+ */
+export const dropUnusableResolutionJoins = (
+  paragraphs: readonly Paragraph[],
+): number => {
+  const carriers = trackedWithin(
+    paragraphs.flatMap(({ content }) => content),
+  ).filter(({ resolutionJoins }) => resolutionJoins !== undefined);
+  let dropped = 0;
+  // A change without joins holds no seam, so one drop may leave another
+  // change naming a seam nobody holds.
+  for (;;) {
+    const kept = carriers.filter(
+      ({ resolutionJoins }) => resolutionJoins !== undefined,
+    );
+    const holders = seamHolderIds(kept);
+    const unusable = kept.filter(
+      (node) => !holdsUsableJoins(node, (id) => holders.has(id)),
+    );
+    if (unusable.length === 0) return dropped;
+    for (const node of unusable) delete node.resolutionJoins;
+    dropped += unusable.length;
+  }
+};
+
 /**
  * The ids a seam join retires, each with the id that takes its place: where
  * `left` and `right` met as `merged`, a tracked piece on the right's facing
@@ -13300,16 +13345,7 @@ const planSingleRecordResolution = (
   const validProvenance = (nodes: readonly InlineNode[]): boolean =>
     nodes.every(
       (node) =>
-        validRetainedIdentities(node) &&
-        (!isTrackedWrapper(node) ||
-          node.resolutionJoins?.acceptance === undefined ||
-          node.resolutionJoins.acceptance ===
-            INSERTION_SEAM_POLICIES.MERGE_PLAIN_RUNS) &&
-        (!isTrackedWrapper(node) ||
-          node.resolutionJoins?.deferredRemove === undefined ||
-          node.resolutionJoins.deferredRemove.every((group) =>
-            group.blockers.every(isSeamHolder),
-          )) &&
+        holdsUsableJoins(node, isSeamHolder) &&
         validProvenance(childNodes(node) ?? []),
     );
   if (

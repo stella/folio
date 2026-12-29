@@ -11,7 +11,6 @@ import { fromProseDoc } from "../prosemirror/conversion/fromProseDoc";
 import { toProseDoc } from "../prosemirror/conversion/toProseDoc";
 import type { Document, ParagraphContent } from "../types/document";
 import { createEmptyDocument } from "../utils/createDocument";
-import { UnrepresentableLinkedSdtRevisionError } from "./linkedSdtPreservation";
 import { parseParagraph } from "./paragraphParser";
 import { parseDocx } from "./parser";
 import { createDocx } from "./rezip";
@@ -170,18 +169,6 @@ test(
   },
   propertyTestTimeout(20_000),
 );
-
-for (const type of ["ins", "del"] as const) {
-  test(`a nested ${type} inside an opaque linked SDT is refused visibly`, () => {
-    const root = parseXmlDocument(
-      `<w:p xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:hyperlink w:anchor="target"><w:sdt><w:sdtPr/><w:sdtContent><w:${type} w:id="38" w:author="Other"><w:r><w:t>pending</w:t></w:r></w:${type}></w:sdtContent></w:sdt></w:hyperlink></w:p>`,
-    );
-    if (!root) throw new TypeError("Fixture did not parse.");
-    expect(() => parseParagraph(root, null, null, null)).toThrow(
-      UnrepresentableLinkedSdtRevisionError,
-    );
-  });
-}
 
 for (const type of ["insertion", "deletion"] as const) {
   test(`${type} owns an SDT hyperlink without lifting through the control`, async () => {
