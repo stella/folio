@@ -214,6 +214,7 @@ import {
   withUneditedSourceRestored,
 } from "./canonicalSourceNormalization";
 import { mapTocSelection } from "./canonicalTocSelection";
+import { leavesUnwritableBlock } from "./canonicalWritability";
 import { controlEdgesAt } from "./controlEdges";
 import {
   instructionViolationBetween,
@@ -5112,6 +5113,20 @@ class CanonicalSession {
       return refuse(
         "The operations produce unsupported canonical story content.",
         editIssueGround(unsupported),
+      );
+    // Undo returns to a form the document had, and another author's edit is
+    // already part of the document.
+    if (
+      origin === "input" &&
+      leavesUnwritableBlock({
+        previous: this.currentDocument,
+        document: applied.value.document,
+        stories: changed,
+      })
+    )
+      return refuse(
+        "The edit would leave a paragraph that cannot be saved.",
+        INVALID_REQUEST,
       );
     applied.value.document = preservePropertySources({
       target: applied.value.document,

@@ -106,6 +106,7 @@ const withoutNestedFields = (item: ParagraphContent): ParagraphContent => {
     item.type !== "moveFrom" &&
     item.type !== "moveTo" &&
     item.type !== "inlineWrapper" &&
+    item.type !== "inlineSdt" &&
     item.type !== "hyperlink"
   )
     return item;
@@ -118,6 +119,8 @@ const withoutNestedFields = (item: ParagraphContent): ParagraphContent => {
       return { ...item, children: next.filter(isHyperlinkContent) };
     case "inlineWrapper":
       return { ...item, content: next };
+    case "inlineSdt":
+      return { ...item, content: next.filter(isInlineSdtContent) };
     default:
       return { ...item, content: next.filter(isTrackedChangeWrapperChild) };
   }

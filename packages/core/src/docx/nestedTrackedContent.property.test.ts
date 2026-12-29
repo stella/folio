@@ -113,11 +113,16 @@ const nested = (levels: readonly Level[]): string => {
   return at(0, false);
 };
 
-const fileWith = async (paragraph: string) => {
+const fileWith = async (paragraph: string) =>
+  await fileWithBody(
+    `<w:p><w:r><w:t>Start;</w:t></w:r></w:p><w:p>${paragraph}</w:p><w:p><w:r><w:t>End;</w:t></w:r></w:p>`,
+  );
+
+const fileWithBody = async (body: string) => {
   const zip = await ZipArchive.read(await createEmptyDocx());
   zip.set(
     DOCUMENT_PART,
-    `<w:document xmlns:w="${WORD}" xmlns:folio="${FOLIO_REVIEW_HISTORY_NAMESPACE}"><w:body><w:p><w:r><w:t>Start;</w:t></w:r></w:p><w:p>${paragraph}</w:p><w:p><w:r><w:t>End;</w:t></w:r></w:p></w:body></w:document>`,
+    `<w:document xmlns:w="${WORD}" xmlns:folio="${FOLIO_REVIEW_HISTORY_NAMESPACE}"><w:body>${body}</w:body></w:document>`,
   );
   return await zip.generate();
 };
@@ -427,3 +432,211 @@ test("a field kept as markup shows a ruby's base text, not its annotation", asyn
     expect(reviewer.getContent().at(1)?.text).toBe("base");
   }
 });
+
+/** Any nesting of changes, links and fields, those a change cannot hold too. */
+const anyNesting = fc
+  .array(
+    fc.constantFrom<Kind>(
+      ...REVISIONS,
+      "sdt",
+      "customXml",
+      "hyperlink",
+      "hyperlink",
+      "fldSimple",
+      "fldSimple",
+    ),
+    { minLength: 2, maxLength: 5 },
+  )
+  .map((kinds) => plain(...kinds));
+
+/** The ids of the tracked changes a saved file still holds. */
+const changeIdsOf = async (file: ArrayBuffer): Promise<number[]> => {
+  const xml =
+    (await (await ZipArchive.read(file)).entry(DOCUMENT_PART)?.text()) ?? "";
+  return [
+    ...xml.matchAll(
+      /<w:(?:ins|del|moveFrom|moveTo)\s[^>]*?w:id="(?<id>\d+)"/gu,
+    ),
+  ]
+    .map(({ groups }) => Number(groups?.["id"]))
+    .toSorted((left, right) => left - right);
+};
+
+const expectSaveable = async (levels: readonly Level[]) => {
+  const file = await fileWith(nested(levels));
+  const untouched = await wordsOf(await (await open(file)).toBuffer());
+  for (const mode of ["tracked-changes", "direct"] as const)
+    for (const type of [
+      "deleteBlock",
+      "replaceBlock",
+      "insertAfterBlock",
+    ] as const) {
+      const reviewer = await open(file);
+      const blocks = reviewer.getContent();
+      const blockId = blocks.at(1)?.id ?? "";
+      const { skipped } = reviewer.applyDocumentOperations(
+        {
+          version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+          mode,
+          operations: [
+            type === "deleteBlock"
+              ? { id: "edit", type, blockId }
+              : { id: "edit", type, blockId, text: "new words" },
+          ],
+        },
+        { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
+      );
+      const saved = await reviewer.toBuffer();
+      await open(saved);
+      if (skipped.length === 0) continue;
+      // Refused: nothing changed, and the next edit elsewhere still works.
+      expect(await wordsOf(saved)).toBe(untouched);
+      const next = reviewer.applyDocumentOperations(
+        {
+          version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+          mode,
+          operations: [
+            {
+              id: "next",
+              type: "deleteBlock",
+              blockId: blocks.at(0)?.id ?? "",
+            },
+          ],
+        },
+        { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
+      );
+      expect(next.skipped).toEqual([]);
+      await open(await reviewer.toBuffer());
+    }
+  for (const decision of ["acceptAll", "rejectAll"] as const) {
+    const reviewer = await open(file);
+    const { skipped } = reviewer[decision]();
+    // Read in the file: a change no list shows must not stay unreported.
+    const saved = await reviewer.toBuffer();
+    expect(await changeIdsOf(saved)).toEqual(
+      skipped.map(({ id }) => id).toSorted((left, right) => left - right),
+    );
+    await open(saved);
+  }
+};
+
+test("a deletion a paragraph could not be written with is refused, and nothing changes", async () => {
+  for (const levels of [
+    plain("hyperlink", "hyperlink"),
+    plain("fldSimple", "fldSimple"),
+    plain("hyperlink", "fldSimple", "hyperlink"),
+  ]) {
+    await expectSaveable(levels);
+    const reviewer = await open(await fileWith(nested(levels)));
+    expect(deleteBlock(reviewer, 1)).toEqual(["unsupportedBlock"]);
+  }
+});
+
+/** Deletes one block as a tracked change; the reasons it was refused for. */
+const deleteBlock = (
+  reviewer: Awaited<ReturnType<typeof open>>,
+  index: number,
+): string[] =>
+  reviewer
+    .applyDocumentOperations(
+      {
+        version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+        mode: "tracked-changes",
+        operations: [
+          {
+            id: "delete",
+            type: "deleteBlock",
+            blockId: reviewer.getContent().at(index)?.id ?? "",
+          },
+        ],
+      },
+      { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
+    )
+    .skipped.map(({ reason }) => reason);
+
+/** A deletion around a link in a link: read, kept, and never written anew. */
+const UNWRITABLE = `<w:del w:id="70" w:author="A"><w:hyperlink w:anchor="a"><w:r><w:delText>out;</w:delText></w:r><w:hyperlink w:anchor="b"><w:r><w:delText>in;</w:delText></w:r></w:hyperlink></w:hyperlink></w:del>`;
+const LINKED = `<w:ins w:id="71" w:author="A"><w:hyperlink w:anchor="a"><w:r><w:t>linked;</w:t></w:r></w:hyperlink></w:ins>`;
+const NUMBERED = `<w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr>`;
+const words = (text: string) => `<w:r><w:t>${text}</w:t></w:r>`;
+
+test("an edit beside a paragraph that cannot be written anew is applied and saved", async () => {
+  const id = (value: string) =>
+    ` xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml" w14:paraId="${value}"`;
+  const bodies = {
+    plain: `<w:p>${LINKED}</w:p><w:p>${UNWRITABLE}</w:p><w:p>${words("End;")}</w:p>`,
+    list: `<w:p>${NUMBERED}${LINKED}</w:p><w:p>${NUMBERED}${UNWRITABLE}</w:p><w:p>${words("End;")}</w:p>`,
+    repeatedId: `<w:p>${LINKED}</w:p><w:p${id("11111111")}>${UNWRITABLE}</w:p><w:p${id("11111111")}>${words("End;")}</w:p>`,
+    twice: `<w:p>${LINKED}</w:p><w:p>${UNWRITABLE}</w:p><w:p>${UNWRITABLE}</w:p><w:p>${words("End;")}</w:p>`,
+    cell: `<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="4000"/><w:gridCol w:w="4000"/></w:tblGrid><w:tr><w:tc><w:p>${LINKED}</w:p></w:tc><w:tc><w:p>${UNWRITABLE}</w:p></w:tc></w:tr></w:tbl><w:p>${words("End;")}</w:p>`,
+    control: `<w:sdt><w:sdtPr><w:id w:val="80"/></w:sdtPr><w:sdtContent><w:p>${LINKED}</w:p><w:p>${UNWRITABLE}</w:p></w:sdtContent></w:sdt><w:p>${words("End;")}</w:p>`,
+  };
+  const outcomes: Record<string, unknown> = {};
+  for (const [name, body] of Object.entries(bodies)) {
+    const reviewer = await open(await fileWithBody(body));
+    const refused = deleteBlock(reviewer, 0);
+    const saved = await reviewer.toBuffer().then(
+      () => "saved",
+      (error: unknown) => String(error),
+    );
+    outcomes[name] = { refused, saved };
+  }
+  const applied = { refused: [], saved: "saved" };
+  expect(outcomes).toEqual({
+    plain: applied,
+    list: applied,
+    repeatedId: applied,
+    twice: applied,
+    // A save writes a table or control whole, the unwritable paragraph with it.
+    control: { refused: ["unsupportedBlock"], saved: "saved" },
+    cell: { refused: ["unsupportedBlock"], saved: "saved" },
+  });
+});
+
+test("a formatting change in a field in a field is decided or named as left", async () => {
+  const field = (content: string) =>
+    `<w:fldSimple w:instr=" TITLE ">${content}</w:fldSimple>`;
+  const formatted = `<w:r><w:rPr><w:b/><w:rPrChange w:id="9" w:author="A"><w:rPr/></w:rPrChange></w:rPr><w:t>bold;</w:t></w:r>`;
+  for (const [decision, content] of [
+    [
+      "acceptAll",
+      field(`<w:sdt><w:sdtContent>${field(formatted)}</w:sdtContent></w:sdt>`),
+    ],
+    [
+      "rejectAll",
+      field(`<w:hyperlink w:anchor="a">${field(formatted)}</w:hyperlink>`),
+    ],
+  ] as const) {
+    const reviewer = await open(await fileWith(content));
+    const { skipped } = reviewer[decision]();
+    const saved = await reviewer.toBuffer();
+    const xml =
+      (await (await ZipArchive.read(saved)).entry(DOCUMENT_PART)?.text()) ?? "";
+    expect(xml.includes("<w:rPrChange") ? [9] : []).toEqual(
+      skipped.map(({ id }) => id),
+    );
+  }
+});
+
+test("a change in a field in a field is decided", async () => {
+  for (const revision of REVISIONS)
+    await expectReviewable(
+      plain("fldSimple", revision, "sdt", "fldSimple", revision),
+    );
+});
+
+test(
+  "an edit is applied and saved, or refused with nothing changed, whatever a paragraph nests",
+  async () => {
+    await assertProperty(
+      fc.asyncProperty(anyNesting, async (levels) => {
+        await expectSaveable(levels);
+      }),
+      {
+        numRuns: 40,
+        id: "an edit is applied and saved, or refused with nothing changed, whatever a paragraph nests",
+      },
+    );
+  },
+  propertyTestTimeout(20_000),
+);
