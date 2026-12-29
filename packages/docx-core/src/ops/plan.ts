@@ -5,6 +5,7 @@ import { panic, Result } from "better-result";
  * of once the author's own insertions and comment anchors are accounted for.
  */
 
+import type { ParagraphMarkChange } from "../model/content";
 import { type Document, MAX_REVISION_ID } from "../model/document";
 import { type AppliedDocumentOp, applyDocumentOp, stampOf } from "./apply";
 import {
@@ -858,6 +859,14 @@ type AppendTrackedParagraphJoinOptions = {
   revision: RevisionStamp;
 };
 
+/** An added break that the author can take back when its paragraphs are adjacent. */
+export const isOwnAddedParagraphMark = (
+  mark: ParagraphMarkChange | undefined,
+  owner: RevisionOwner,
+): boolean =>
+  (mark?.kind === "ins" || mark?.kind === "moveTo") &&
+  isOwnRecord(mark.info, owner);
+
 /**
  * Cancel an own added mark physically, leaving property changes to its
  * planner. With range boundaries standing between the two paragraphs, a
@@ -876,8 +885,7 @@ const appendTrackedParagraphJoin = ({
   const mark = leading?.paragraph.pPrMark;
   const cancelsAddedMark =
     leading !== undefined &&
-    (mark?.kind === "ins" || mark?.kind === "moveTo") &&
-    isOwnRecord(mark.info, revision) &&
+    isOwnAddedParagraphMark(mark, revision) &&
     trailing?.index === leading.index + 1;
   const before = trailing?.paragraph;
   const joined = append(cancelsAddedMark ? join : { ...join, revision });

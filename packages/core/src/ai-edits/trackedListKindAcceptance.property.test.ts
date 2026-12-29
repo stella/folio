@@ -376,6 +376,47 @@ const outcomes = async (base: ArrayBuffer, { earlier, batch }: Case) => {
 };
 
 describe("a merge chain through an inserted break", () => {
+  test("a merge through the author's move destination keeps the requested style", async () => {
+    const document = fromMarkdown("Left.\n\nMiddle.\n\nEnd.");
+    const paragraph = document.package.document.content[1];
+    if (paragraph?.type !== "paragraph")
+      throw new Error("Missing middle paragraph");
+    paragraph.pPrMark = { kind: "moveTo", info: { id: 1, author: "Batch" } };
+    const reviewer = await open(await createDocx(document), "Batch");
+    const [left, middle] = textBlocks(reviewer);
+    if (!left || !middle) throw new Error("Missing merge paragraphs");
+    const result = reviewer.applyDocumentOperations(
+      {
+        version: 1,
+        mode: "tracked-changes",
+        operations: [
+          {
+            id: "left",
+            type: "mergeBlockWithNext",
+            blockId: left.id,
+            separator: " ",
+          },
+          {
+            id: "right",
+            type: "mergeBlockWithNext",
+            blockId: middle.id,
+            separator: " ",
+            mergedParagraphProperties: {
+              styleId: "Heading2",
+              numbering: { kind: "none" },
+            },
+          },
+        ],
+      },
+      { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
+    );
+    expect(result.skipped).toEqual([]);
+    expect(textBlocks(reviewer)[1]).toMatchObject({
+      text: "Middle. End.",
+      styleId: "Heading2",
+    });
+  });
+
   for (const owner of [
     "other author",
     "earlier suggestion",

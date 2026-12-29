@@ -55,6 +55,7 @@ import {
   introducedDocumentIds,
   isBlockBoundary,
   isCommentAnchorCarrierType,
+  isOwnAddedParagraphMark,
   joinPropertyChangeLink,
   type LeasedId,
   leasedIdCensus,
@@ -979,10 +980,12 @@ const orderCanonicalBatch = <
     const source = doc.nodeAt(plan.block);
     const mark =
       source === null ? undefined : expectParagraphAttrs(source).pPrMark;
+    const suggestionId = suggestionIdOf(mode, operation);
     if (
-      mark?.kind === "ins" &&
-      mark.info.author === author &&
-      mark.info.suggestionId === suggestionIdOf(mode, operation)
+      isOwnAddedParagraphMark(mark, {
+        author,
+        ...(suggestionId === undefined ? {} : { suggestionId }),
+      })
     )
       retractingJoins.set(plan.block, plan.address.inputIndex);
   }
