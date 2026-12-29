@@ -249,11 +249,12 @@ test(
           if (batch === null) return;
           // Edit the left paragraph while its original ID still stands: deleting
           // the final one first can transfer its mark to that paragraph.
-          expect(batch).toEqual(
-            await run(
-              [...comments, left, right].map((operation) => [operation]),
-            ),
+          const separate = await run(
+            [...comments, left, right].map((operation) => [operation]),
           );
+          if (separate === null)
+            throw new Error("A batched edit was refused on its own");
+          expect(batch).toEqual(separate);
         },
       ),
       {
