@@ -1,0 +1,28 @@
+{
+  "tables.split-row-notes-by-line": [
+    {
+      "seed": -918364231,
+      "path": "337:0:2:4:7:3:4:6:11:12:18:19:4:8:9:15:16:16:16:16:16",
+      "digest": "a1c58f44",
+      "counterexample": "[{\"above\":0,\"columns\":1,\"rows\":[[{\"paragraphs\":[{\"lines\":1,\"after\":24}],\"notes\":[{\"line\":0,\"height\":41},{\"line\":0,\"height\":33},{\"line\":0,\"height\":39}],\"align\":\"bottom\",\"nested\":false},{\"paragraphs\":[{\"lines\":2,\"after\":0}],\"notes\":[{\"line\":0,\"height\":34},{\"line\":0,\"height\":44}],\"align\":\"bottom\",\"nested\":false}],[{\"paragraphs\":[{\"lines\":1,\"after\":0}],\"notes\":[],\"align\":\"top\",\"nested\":false},{\"paragraphs\":[{\"lines\":1,\"after\":0}],\"notes\":[],\"align\":\"top\",\"nested\":false}]]}]",
+      "note": "#5115: Staggered lines can finish on separate pages when their notes leave room for only the first.",
+      "date": "2026-12-29"
+    },
+    {
+      "seed": 306315739,
+      "path": "610:0:5:4:4:3:7:5:9:11:12:11:11:18:18:22:12:17:18:2:23:24:24:24:24:24:24:24:24:24:24:24:24:24",
+      "digest": "3d486bc6",
+      "counterexample": "[{\"above\":0,\"columns\":1,\"rows\":[[{\"paragraphs\":[{\"lines\":2,\"after\":0},{\"lines\":1,\"after\":8}],\"notes\":[{\"line\":4,\"height\":34},{\"line\":4,\"height\":34}],\"align\":\"top\",\"nested\":false},{\"paragraphs\":[{\"lines\":2,\"after\":0}],\"notes\":[{\"line\":0,\"height\":42},{\"line\":0,\"height\":39},{\"line\":0,\"height\":42}],\"align\":\"bottom\",\"nested\":false}],[{\"paragraphs\":[{\"lines\":1,\"after\":0}],\"notes\":[],\"align\":\"top\",\"nested\":false},{\"paragraphs\":[{\"lines\":1,\"after\":0}],\"notes\":[],\"align\":\"top\",\"nested\":false}]]}]",
+      "note": "#5115: The next cell starts midway through the second line.",
+      "date": "2026-12-29"
+    },
+    {
+      "seed": -954682667,
+      "path": "1196:0:1:1:5:13:12:25:25:28:8:10:17:22:23:23:23:23:23:23:23:23:23:23:23:23:23",
+      "digest": "f45ebf83",
+      "counterexample": "[{\"above\":0,\"columns\":1,\"rows\":[[{\"paragraphs\":[{\"lines\":9,\"after\":0}],\"notes\":[{\"line\":16,\"height\":25},{\"line\":16,\"height\":48}],\"align\":\"top\",\"nested\":false},{\"paragraphs\":[{\"lines\":1,\"after\":8}],\"notes\":[{\"line\":0,\"height\":38},{\"line\":0,\"height\":48},{\"line\":0,\"height\":32}],\"align\":\"bottom\",\"nested\":false}],[{\"paragraphs\":[{\"lines\":1,\"after\":0}],\"notes\":[],\"align\":\"top\",\"nested\":false},{\"paragraphs\":[{\"lines\":1,\"after\":0}],\"notes\":[],\"align\":\"top\",\"nested\":false}]]}]",
+      "note": "#5115: A bottom-aligned cell staggers the last lines of a continued row.",
+      "date": "2026-12-29"
+    }
+  ]
+}

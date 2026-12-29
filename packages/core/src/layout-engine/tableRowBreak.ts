@@ -923,7 +923,18 @@ export const tableSliceRoom = ({
     const withNote = height + heightOf(id);
     if (through + growthOf(withNote) > available + BREAK_OFFSET_EPSILON) {
       const above = Math.max(0, line.top - from);
-      return breaksWithin?.(above) === false ? through : above;
+      if (breaksWithin?.(above) !== false) {
+        return above;
+      }
+      // Staggered cells can finish another noted line inside this one.
+      // Let that cell advance alone before forcing both sets of notes.
+      const earlier = notes.reduce((end, note) => {
+        const bottom = note.line.bottom - from;
+        return bottom < through - BREAK_OFFSET_EPSILON
+          ? Math.max(end, bottom)
+          : end;
+      }, above);
+      return earlier > above && breaksWithin(earlier) ? earlier : through;
     }
     counted.add(id);
     height = withNote;
