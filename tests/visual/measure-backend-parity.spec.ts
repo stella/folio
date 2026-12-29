@@ -537,14 +537,7 @@ const collectAdvanceSamples = async (
       ranges.some(([low, high]) => codePoint >= low && codePoint <= high);
 
     const rules = fontFaceRules();
-    const samples: {
-      family: string;
-      weight: number;
-      sizePx: number;
-      text: string;
-      canvasPx: number;
-      headlessPx: number;
-    }[] = [];
+    const samples: AdvanceSample[] = [];
 
     const canvas = document.createElement("canvas");
     const context = canvas.getContext("2d");
