@@ -52,7 +52,9 @@ export const sequencerOver = (
     { actor: unknown; outcome: BatchSubmission }
   >();
 
-  const submit = (batch: DocumentBatch): BatchSubmission => {
+  const prepare = (
+    batch: DocumentBatch,
+  ): BatchSubmission | (() => BatchAck) => {
     const previous = results.get(batch.opId);
     if (previous !== undefined) {
       if (previous.actor === batch.actor) return previous.outcome;
@@ -171,18 +173,25 @@ export const sequencerOver = (
     };
     const wire = validateSequencedBatch(sequenced);
     if (wire.isErr()) return reject(wire.error);
-    journal.push(wire.value);
-    absorbed.push(applied.absorbedRevisions);
-    splitLengths.push(applied.splitLengths);
-    current = applied.document;
-    leases.record(batch.actor, current, leased.value);
-    const ack: BatchAck = {
-      type: SUBMISSION_TYPES.ACK,
-      opId: batch.opId,
-      rev: revision,
+    return () => {
+      journal.push(wire.value);
+      absorbed.push(applied.absorbedRevisions);
+      splitLengths.push(applied.splitLengths);
+      current = applied.document;
+      leases.record(batch.actor, current, leased.value);
+      const ack: BatchAck = {
+        type: SUBMISSION_TYPES.ACK,
+        opId: batch.opId,
+        rev: revision,
+      };
+      results.set(batch.opId, { actor: batch.actor, outcome: ack });
+      return ack;
     };
-    results.set(batch.opId, { actor: batch.actor, outcome: ack });
-    return ack;
+  };
+
+  const submit = (batch: DocumentBatch): BatchSubmission => {
+    const prepared = prepare(batch);
+    return typeof prepared === "function" ? prepared() : prepared;
   };
 
   return {

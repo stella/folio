@@ -369,6 +369,11 @@ export const serveCanonicalYjsRoom = ({
     }
   };
 
+  const stop = () => {
+    status = "stopped";
+    inbox.unobserve(takeInbox);
+    journal.unobserve(watchJournal);
+  };
   if (seeded === undefined) write(() => room.set(SNAPSHOT_KEY, snapshot));
   inbox.observe(takeInbox);
   journal.observe(watchJournal);
@@ -384,11 +389,7 @@ export const serveCanonicalYjsRoom = ({
     get journal() {
       return sequencer.journal;
     },
-    stop: () => {
-      status = "stopped";
-      inbox.unobserve(takeInbox);
-      journal.unobserve(watchJournal);
-    },
+    stop,
   });
 };
 
