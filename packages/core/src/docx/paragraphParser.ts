@@ -2040,6 +2040,7 @@ const trackedParagraphRevision =
       previews,
       inScopeXmlns,
       inlineScope,
+      trackedContext,
     },
   ) => {
     const resolutionJoins = parseResolutionJoins(child);
@@ -2052,7 +2053,9 @@ const trackedParagraphRevision =
       rels,
       media,
       previews,
-      TRACKED_CHANGE_PARSE_CONTEXT[type],
+      type === "insertion" && trackedContext === "deletion"
+        ? "deletion"
+        : TRACKED_CHANGE_PARSE_CONTEXT[type],
       inScopeXmlns,
       inlineScope,
     );

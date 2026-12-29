@@ -1155,9 +1155,10 @@ const wrapTrackedInlineSegments = (
 
 const trackedChangeSegments = (
   change: TrackedRunChange,
+  outer: RunTextSpelling = "text",
 ): TrackedInlineSegment[] => {
   const tag = TRACKED_CHANGE_ELEMENT[change.type];
-  const spelling = TRACKED_CHANGE_TEXT_SPELLING[tag];
+  const spelling = tag === "ins" ? outer : TRACKED_CHANGE_TEXT_SPELLING[tag];
   const segments = walkTrackedInlineContent(change.content, spelling);
   const info = serializeTrackedChangeAttributes(change.info);
   // This is the only revision-wrapping boundary. A change holding a link is
@@ -1251,7 +1252,7 @@ const walkTrackedInlineContent = (
       case "deletion":
       case "moveFrom":
       case "moveTo":
-        segments.push(...trackedChangeSegments(item));
+        segments.push(...trackedChangeSegments(item, spelling));
         break;
       case "inlineWrapper": {
         const inner = walkTrackedInlineContent(item.content, spelling);
