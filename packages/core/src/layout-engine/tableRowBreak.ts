@@ -880,6 +880,7 @@ export function tableBandNotes(
 type TableSliceRoomOptions = {
   /** The notes of lines no earlier slice showed and the page does not hold. */
   readonly notes: readonly TableBandNote[];
+  readonly cells: readonly CellBreaks[];
   readonly heightOf: (id: number) => number;
   /** What notes of a height together take from the region. */
   readonly growthOf: (height: number) => number;
@@ -901,6 +902,7 @@ type TableSliceRoomOptions = {
  */
 export const tableSliceRoom = ({
   notes,
+  cells,
   heightOf,
   growthOf,
   from,
@@ -923,7 +925,21 @@ export const tableSliceRoom = ({
     const withNote = height + heightOf(id);
     if (through + growthOf(withNote) > available + BREAK_OFFSET_EPSILON) {
       const above = Math.max(0, line.top - from);
-      return breaksWithin?.(above) === false ? through : above;
+      if (breaksWithin?.(above) !== false) {
+        return above;
+      }
+      // A neighbouring cell can finish a line inside this one. Try its
+      // latest end, even if the line itself carries no reference.
+      let earlier = above;
+      for (const cell of cells) {
+        for (const other of cell.lines) {
+          const end = other.bottom - from;
+          if (end < through - BREAK_OFFSET_EPSILON) {
+            earlier = Math.max(earlier, end);
+          }
+        }
+      }
+      return earlier > above && breaksWithin(earlier) ? earlier : through;
     }
     counted.add(id);
     height = withNote;
