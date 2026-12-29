@@ -6138,10 +6138,37 @@ const compilePublicIntents = ({
             only?.type === DOCUMENT_OP_TYPES.INSERT_TEXT)))
         ? verifyOperation(document, only)
         : undefined;
+    let intentOps = compiled.value.ops;
     let applied: VerifiedOperation;
     if (verified === undefined) {
-      const unverified = applyDocumentOps(document, compiled.value.ops);
+      let unverified = applyDocumentOps(document, intentOps);
       if (unverified.isErr()) return Result.err(unverified.error);
+      if (
+        mode !== "direct" &&
+        intent.type === "formatParagraph" &&
+        unverified.value.document !== document
+      ) {
+        const joined = joinedInto.get(idKey(intent.at.blockId));
+        const properties = intentOps.find(
+          (op) => op.type === DOCUMENT_OP_TYPES.SET_PARAGRAPH_PROPS,
+        );
+        if (joined !== undefined && properties !== undefined) {
+          const link = joinPropertyChangeLink({
+            before: source,
+            after: readModel(unverified.value.document),
+            story: intent.at.story,
+            blockId: joined,
+            propertiesBlockId: properties.blockId,
+          });
+          if (link !== undefined) {
+            // The link expects the preview's exact properties. Settle the
+            // complete intent once, before a receiver normalizes list indents.
+            intentOps = [...intentOps, link];
+            unverified = applyDocumentOps(document, intentOps);
+            if (unverified.isErr()) return Result.err(unverified.error);
+          }
+        }
+      }
       absorbed.push(...(unverified.value.touched.absorbed ?? []));
       applied = unverified.value;
     } else {
@@ -6197,7 +6224,7 @@ const compilePublicIntents = ({
           opType: undefined,
         }),
       );
-    batches.push(compiled.value.ops);
+    batches.push(intentOps);
     if (notes !== undefined && notes.ops.length > 0) batches.push(notes.ops);
     recorded.push({ revisions: appliedRevisions, folded: applied.folded });
     for (const id of appliedRevisions)
@@ -6216,25 +6243,6 @@ const compilePublicIntents = ({
     if (mode === "direct") continue;
     if (sourceIntent.type === "joinParagraphs")
       joinedInto.set(idKey(sourceIntent.nextBlockId), sourceIntent.blockId);
-    if (intent.type !== "formatParagraph") continue;
-    const joined = joinedInto.get(idKey(intent.at.blockId));
-    if (joined === undefined) continue;
-    const properties = compiled.value.ops.find(
-      (op) => op.type === DOCUMENT_OP_TYPES.SET_PARAGRAPH_PROPS,
-    );
-    if (properties === undefined) continue;
-    const link = joinPropertyChangeLink({
-      before: source,
-      after: document,
-      story: intent.at.story,
-      blockId: joined,
-      propertiesBlockId: properties.blockId,
-    });
-    if (link === undefined) continue;
-    const linked = applyDocumentOps(document, [link]);
-    if (linked.isErr()) return Result.err(linked.error);
-    document = readModel(linked.value.document);
-    batches.push([link]);
   }
   return Result.ok({
     document,
