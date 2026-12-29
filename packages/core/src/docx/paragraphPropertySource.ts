@@ -144,6 +144,38 @@ type ParagraphPropertySource = Readonly<{
 
 const paragraphPropertyCapture = Symbol("paragraphPropertyCapture");
 const paragraphIndentationProjection = Symbol("paragraphIndentationProjection");
+
+/** The room carries paragraph data, including explicit undefined fields.
+ * Leave the editor's bindings on its own history and copy only paths to
+ * those bindings. Other symbol keys still reach the batch validator. */
+export function withoutParagraphBindings<T>(value: T): T;
+export function withoutParagraphBindings(value: unknown): unknown {
+  if (value === null || typeof value !== "object") return value;
+  const descriptors = Object.getOwnPropertyDescriptors(value);
+  let changed = false;
+  for (const key of [
+    paragraphPropertyCapture,
+    paragraphIndentationProjection,
+  ]) {
+    if (Object.hasOwn(descriptors, key)) {
+      Reflect.deleteProperty(descriptors, key);
+      changed = true;
+    }
+  }
+  for (const field of Object.values(descriptors)) {
+    if (!("value" in field)) continue;
+    const child: unknown = field.value;
+    const copy = withoutParagraphBindings(child);
+    if (!Object.is(copy, child)) {
+      field.value = copy;
+      changed = true;
+    }
+  }
+  if (!changed) return value;
+  const target: object = Array.isArray(value) ? [] : {};
+  Reflect.setPrototypeOf(target, Reflect.getPrototypeOf(value));
+  return Object.defineProperties(target, descriptors);
+}
 type IndentationFormatting = Pick<
   ParagraphFormatting,
   (typeof INDENTATION_FIELDS)[number]

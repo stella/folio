@@ -9,7 +9,11 @@
 import { panic, Result } from "better-result";
 import { expect } from "bun:test";
 
-import type { SequencedBatch } from "@stll/docx-core/ops";
+import {
+  type DocumentBatch,
+  type SequencedBatch,
+  validateDocumentBatch,
+} from "@stll/docx-core/ops";
 
 import {
   FolioDocxReviewer,
@@ -33,6 +37,7 @@ import type {
   CanonicalRoomSubmission,
   CanonicalRoomTransport,
 } from "../canonicalRoomTransport";
+import { toWireJson } from "../canonicalRoomWire";
 import {
   type BatchMeta,
   caretOf,
@@ -84,6 +89,12 @@ export const ROOM_BLOCK_SIZES = {
   comment: 16,
 } as const;
 
+export const expectWireBatch = (batch: DocumentBatch): void => {
+  // Decoding restores explicit undefined fields carried by undefinedFields.
+  const sent = validateDocumentBatch(batch).unwrap();
+  expect(validateDocumentBatch(toWireJson(batch)).unwrap()).toStrictEqual(sent);
+};
+
 /**
  * A transport that also records every acknowledgement it carried while its
  * peer was alive: a simulated dead tab's code still runs, a real one's does
@@ -104,6 +115,7 @@ const recordingAcks = (
     return transport.connected;
   },
   submit: async (batch): Promise<CanonicalRoomSubmission> => {
+    expectWireBatch(batch);
     const outcome = await transport.submit(batch);
     if (outcome.type === "ack" && alive()) acked.set(outcome.opId, outcome.rev);
     return outcome;
