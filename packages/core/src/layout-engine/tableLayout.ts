@@ -26,7 +26,7 @@ import {
 } from "./measure/tableFragmentRows";
 import { resolveTableInlineOffset } from "./measure/tableInlinePlacement";
 import { tableFragmentOpening } from "./measure/tableRowHeight";
-import { createPaginator } from "./paginator";
+import { createPaginator, isEmptyCarrier } from "./paginator";
 import type { FlowRegion, PageState } from "./paginator";
 import { isEmptyParagraph } from "./paragraphSpacing";
 import {
@@ -309,13 +309,17 @@ export function layoutTable({
   // Page and margin anchors (including the implicit margin) have the
   // same x in every column. Only a text anchor follows the column.
   const pageWide = block.floating && block.floating.horzAnchor !== "text";
+  const emptyOpening = (state: PageState) =>
+    block.floating
+      ? state.page.fragments.every(isEmptyCarrier)
+      : state.page.fragments.length === 0;
   const advanceRegion = () => {
     const state = paginator.getCurrentState();
     // If even the first line missed an empty sheet, release the anchor
     // offset once before advancing. Never rewind an occupied sheet.
     if (
       block.floating &&
-      state.page.fragments.length === 0 &&
+      emptyOpening(state) &&
       state.columnIndex === 0 &&
       state.cursorY > state.topMargin
     ) {
@@ -544,7 +548,7 @@ export function layoutTable({
 
   /** Whether nothing is placed on the page yet. */
   const regionIsFresh = (state: PageState): boolean =>
-    state.cursorY === state.topMargin && state.page.fragments.length === 0;
+    state.cursorY === state.topMargin && emptyOpening(state);
   // True when nothing of this column precedes the row except, possibly, this
   // table's own leading header rows placed at the column top. Moving on from
   // there gains no room: the next region would repeat those same headers.
@@ -1300,8 +1304,7 @@ export function layoutTable({
 
     const repeatYieldsToWholeRow =
       repeatsWithKeptGroup &&
-      state.cursorY === state.topMargin &&
-      state.page.fragments.length === 0 &&
+      regionIsFresh(state) &&
       unsplittableRowFitsOnlyWithoutRepeat(currentRowIndex, availableHeight);
     const repeatHeaderRowsForNormalFragment =
       !repeatYieldsToWholeRow &&
@@ -1390,9 +1393,7 @@ export function layoutTable({
         fragmentFootnoteHeight += rowFootnoteHeight;
         fittingRows += bandRowCount;
       } else if (fittingRows === 0) {
-        const isFreshFlowRegion =
-          state.cursorY === state.topMargin &&
-          state.page.fragments.length === 0;
+        const isFreshFlowRegion = regionIsFresh(state);
         if (isFreshFlowRegion) {
           const exactRowClip =
             bandRowCount === 1 &&
@@ -1597,6 +1598,11 @@ export function layoutFloatingTable(options: LayoutTableOptions): void {
     state.cursorY = Math.max(state.cursorY, state.topMargin, y);
     state.trailingSpacing = 0;
     layoutTable(options);
+    if (floating?.horzAnchor !== "text" && state.page.columns) {
+      const column = paginator.getCurrentState().columnIndex;
+      const x = floatingTableX(block, tableWidth, paginator, column);
+      paginator.reserveFollowingColumns(x, tableWidth);
+    }
     return;
   }
   const x = floatingTableX(block, tableWidth, paginator, state.columnIndex);

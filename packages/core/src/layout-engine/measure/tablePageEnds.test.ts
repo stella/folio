@@ -540,3 +540,68 @@ test("a raised paginated table leaves preceding line widths intact", () => {
     expectOwnPageWraps(result);
   });
 });
+
+test("an empty carrier keeps the first table on the opening sheet", () => {
+  inFakeText(() => {
+    const carrier = text("carrier", 0, { suppressEmptyParagraphHeight: true });
+    carrier.runs = [];
+    const anchored = table("bottom", 100);
+    anchored.floating = { vertAnchor: "page", tblpY: 970 };
+    const { layout } = layOut([carrier, anchored]);
+    expect(layout.pages[0]?.fragments[0]).toMatchObject({
+      paginationRole: "empty-carrier",
+      height: 0,
+    });
+    expect(layout.pages[0]?.fragments[1]?.blockId).toBe("bottom");
+  });
+});
+
+for (const x of [120, 350, 440]) {
+  test(`a slice at x=${x} reserves only the columns it reaches`, () => {
+    inFakeText(() => {
+      const { layout } = layOut(
+        [
+          tallAnchor({
+            vertAnchor: "page",
+            tblpY: 50,
+            horzAnchor: "page",
+            tblpX: x,
+          }),
+          { kind: "columnBreak", id: "next" },
+          text("tail", 1),
+        ],
+        TWO_COLUMNS,
+      );
+      const last = layout.pages.at(-1)?.fragments;
+      expect(last?.[0]).toMatchObject({ kind: "table", x, y: 50, height: 200 });
+      expect(last?.[1]).toMatchObject({
+        blockId: "tail",
+        x: 420,
+        y: x + TABLE_WIDTH > 420 ? 250 : 50,
+      });
+    });
+  });
+}
+
+test("a slice in the third column leaves the second column open", () => {
+  inFakeText(() => {
+    const { layout } = layOut(
+      [
+        tallAnchor({
+          vertAnchor: "page",
+          tblpY: 50,
+          horzAnchor: "page",
+          tblpX: 550,
+        }),
+        { kind: "columnBreak", id: "middle" },
+        text("middle-text", 1),
+        { kind: "columnBreak", id: "last" },
+        text("last-text", 1),
+      ],
+      { count: 3, gap: 30 },
+    );
+    const last = layout.pages.at(-1)?.fragments;
+    expect(last?.[1]).toMatchObject({ blockId: "middle-text", y: 50 });
+    expect(last?.[2]).toMatchObject({ blockId: "last-text", y: 250 });
+  });
+});
