@@ -21,7 +21,7 @@ import {
   TAKE_BACK,
 } from "./comments";
 import { caretGapOf, gapBeforeAll, gapOf, ZERO_WIDTH_DEFAULTS } from "./gaps";
-import { identityKeysIn, type IdentitySlot, idKey, slotKey } from "./ids";
+import { type IdentitySlot, idKey, slotKey } from "./ids";
 import { gapAfterInserted } from "./inline";
 import {
   asParagraphContent,
@@ -886,10 +886,22 @@ export const cutPieceHandoffs = ({
 }: CutPieceHandoffsOptions): ReplaceInlineOp[] => {
   // The census of `before` walks the whole story: read it only once a record
   // could have been cut, which most edits never meet.
-  let present: ReadonlySet<string> | undefined;
-  const isPresent = (slot: IdentitySlot): boolean => {
-    present ??= new Set(identityKeysIn(storyBody(before, story).content));
-    return present.has(slotKey(slot));
+  let originals: Map<string, InlineNode> | undefined;
+  const original = (slot: IdentitySlot): InlineNode | undefined => {
+    if (originals === undefined) {
+      const records = new Map<string, InlineNode>();
+      const index = (nodes: readonly InlineNode[]) => {
+        for (const node of nodes) {
+          for (const own of identitySlots(node))
+            records.set(slotKey(own), node);
+          index(childNodes(node) ?? []);
+        }
+      };
+      for (const { paragraph } of storyParagraphs(storyBody(before, story)))
+        index(paragraph.content);
+      originals = records;
+    }
+    return originals.get(slotKey(slot));
   };
   const paragraphs = storyParagraphs(storyBody(after, story)).map(
     ({ paragraph }) => paragraph,
@@ -908,12 +920,28 @@ export const cutPieceHandoffs = ({
   for (const [index, { node: first }] of order.entries()) {
     const children = childNodes(first);
     const source = identitySlots(first);
+    const firstSlot = source.at(0);
     if (
       children === undefined ||
       children.length === 0 ||
       !children.every(isRemovedRevisionNode) ||
-      source.length === 0 ||
-      !source.every(isPresent)
+      firstSlot === undefined
+    )
+      continue;
+    // A cut leaves a proper prefix. An earlier removal can already fill
+    // its entire wrapper when a separate edit adds a matching record.
+    const prior = original(firstSlot);
+    if (
+      prior === undefined ||
+      !source.every((slot) => original(slot) === prior)
+    )
+      continue;
+    const end = leafSpans(children).at(-1)?.after;
+    const whole = leafSpans(childNodes(prior) ?? []).at(-1)?.after;
+    if (
+      end === undefined ||
+      whole === undefined ||
+      compareGaps(end, whole) >= 0
     )
       continue;
     // The next record alike in fields is the piece cut off this one when it
@@ -928,7 +956,7 @@ export const cutPieceHandoffs = ({
       )?.node;
     const piece =
       next !== undefined &&
-      identitySlots(next).every((slot) => !isPresent(slot))
+      identitySlots(next).every((slot) => original(slot) === undefined)
         ? next
         : undefined;
     if (piece === undefined) continue;
