@@ -13,6 +13,7 @@ import {
   clearTextWidthCache,
   getCachedTextWidth,
 } from "./cache";
+import { forgetCanvasSizes, learnCanvasSizes } from "./canvasFontSize";
 import { setFolioMeasurementFlags } from "./featureFlags";
 import { resetCanvasContext } from "./measureContainer";
 import { measureTextWidth } from "./measureProvider";
@@ -150,6 +151,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  forgetCanvasSizes();
   __disposeMeasureProxyForTests();
   __setMeasureWorkerTransport(null);
   setFolioMeasurementFlags(undefined);
@@ -433,6 +435,8 @@ describe("integration with measureTextWidth", () => {
         measuredTexts.push(text);
       },
     });
+    learnCanvasSizes();
+    measuredTexts.length = 0;
     const baseline = measureTextWidth("hello", { fontFamily: "Arial" });
     expect(baseline).toBeGreaterThan(0);
 

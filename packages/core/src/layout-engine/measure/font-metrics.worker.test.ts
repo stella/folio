@@ -68,6 +68,9 @@ function entry(overrides: Partial<MeasureRequestEntry>): MeasureRequestEntry {
   return {
     text: overrides.text ?? "x",
     font,
+    ...(overrides.sizeScale === undefined
+      ? {}
+      : { sizeScale: overrides.sizeScale }),
     fontCacheKey: overrides.fontCacheKey ?? `${font}|scale:${horizontalScale}`,
     fontFingerprintText: overrides.fontFingerprintText ?? overrides.text ?? "x",
     fontFingerprintWidth:
@@ -99,6 +102,15 @@ describe("handleMeasureRequest", () => {
       expect(reply.entries[0]?.fontCacheKey).toBe("11px Arial|scale:1");
       expect(reply.entries[0]?.letterSpacing).toBe(0);
     }
+  });
+
+  test("brings a width to the exact size before it spaces the letters", () => {
+    const reply = handleMeasureRequest(
+      req([entry({ text: "abcd", sizeScale: 1.5, letterSpacing: 2 })]),
+    );
+
+    // 4 chars * 6 * 1.5 = 36, plus 2 * 3 between them
+    expect(reply.ok && reply.entries[0]?.width).toBe(42);
   });
 
   test("applies the requested kerning mode", () => {

@@ -81,8 +81,7 @@ function measureEntry(entry: MeasureRequestEntry): MeasureResponseEntry | null {
   ) {
     return null;
   }
-  const raw = context.measureText(entry.text).width;
-  let width = raw;
+  let width = context.measureText(entry.text).width * (entry.sizeScale ?? 1);
   // Count code points so astral text matches the main thread's letter-spacing
   // width (a surrogate pair is one glyph), keeping the prewarmed cache entry
   // consistent with measureContainer.
