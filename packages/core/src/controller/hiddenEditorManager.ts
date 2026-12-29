@@ -398,7 +398,10 @@ function syncHiddenEditorAccessibility(
   if (!dom.hasAttribute("tabindex")) {
     dom.tabIndex = 0;
   }
-  dom.setAttribute("aria-readonly", readOnly ? "true" : "false");
+  // Even an identical write wakes the DOM observer to reread the selection.
+  const value = String(readOnly);
+  if (dom.getAttribute("aria-readonly") !== value)
+    dom.setAttribute("aria-readonly", value);
 }
 
 export type HiddenEditorManagerDeps = {

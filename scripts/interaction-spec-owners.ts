@@ -125,6 +125,7 @@ export const INTERACTION_SPEC_OWNERS = {
       "tests/visual/ime-replacement.interactions.spec.ts",
       "tests/visual/interactions.spec.ts",
       "tests/visual/line-keys.interactions.spec.ts",
+      "tests/visual/viewing-selection.interactions.spec.ts",
       "tests/parity/find-replace.spec.ts",
       "tests/parity/typing-over-comment.spec.ts",
     ],
