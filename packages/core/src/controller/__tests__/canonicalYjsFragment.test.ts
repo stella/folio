@@ -138,6 +138,7 @@ test("the first sync also identifies a standalone fragment", () => {
   const doc = new Y.Doc();
   const tab = openCanonicalYjsRoom({ doc, snapshot });
   Y.applyUpdate(doc, original);
+  doc.emit("sync", [true, doc]);
   expect(tab.error?.reason).toBe("legacyProseMirrorRoom");
   expect(tab.connected).toBe(false);
   expect(Y.encodeStateAsUpdate(doc)).toEqual(original);
@@ -172,3 +173,73 @@ test("a journal with no snapshot still opens beside an older fragment", async ()
   next.close();
   restored.stop();
 });
+
+const seededJournal = async () => {
+  const doc = new Y.Doc();
+  const server = serveCanonicalYjsRoom({ doc, snapshot, document }).unwrap();
+  const tab = openCanonicalYjsRoom({ doc, snapshot });
+  expect((await tab.submit(typing(blockId, "one"))).type).toBe("ack");
+  tab.close();
+  server.stop();
+  return Y.encodeStateAsUpdate(doc);
+};
+
+test.each(["fragment", "journal"])(
+  "a provider may deliver the %s first",
+  async (first) => {
+    const doc = new Y.Doc();
+    const notices: unknown[] = [],
+      errors: unknown[] = [],
+      revisions: number[] = [];
+    const tab = openCanonicalYjsRoom({
+      doc,
+      snapshot,
+      onError: (error) => errors.push(error),
+      onNotice: (event) => notices.push(event),
+    });
+    tab.subscribe(0, (batch) => revisions.push(batch.revision));
+    const canonical = await seededJournal();
+    Y.applyUpdate(doc, first === "fragment" ? original : canonical);
+    await Promise.resolve();
+    expect(tab.connected).toBe(true);
+    expect(tab.error).toBeUndefined();
+    expect(tab.headRev).toBe(first === "fragment" ? 0 : 1);
+    expect(notices).toEqual([]);
+    Y.applyUpdate(doc, first === "fragment" ? canonical : original);
+    doc.emit("sync", [true, doc]);
+    expect(errors).toEqual([]);
+    expect(tab.connected).toBe(true);
+    expect(revisions).toEqual([1]);
+    expect(notices).toEqual([{ type: "olderTextPresent" }]);
+    tab.close();
+  },
+);
+
+test("a mismatched snapshot blocks a journal arriving in the same update", async () => {
+  const doc = new Y.Doc();
+  const revisions: number[] = [];
+  const tab = openCanonicalYjsRoom({ doc, snapshot: "different" });
+  tab.subscribe(0, (batch) => revisions.push(batch.revision));
+  Y.applyUpdate(doc, await seededJournal());
+  expect(tab.error?.reason).toBe("snapshotMismatch");
+  expect(revisions).toEqual([]);
+  expect(tab.headRev).toBe(0);
+  tab.close();
+});
+
+test.each(["submit", "lease"])(
+  "a provider without a sync event checks before %s",
+  async (kind) => {
+    const doc = new Y.Doc();
+    const tab = openCanonicalYjsRoom({ doc, snapshot });
+    Y.applyUpdate(doc, original);
+    if (kind === "submit")
+      expect((await tab.submit(typing(blockId, "one"))).type).toBe(
+        "disconnected",
+      );
+    else expect((await tab.grantIdLease("editor")).isErr()).toBe(true);
+    expect(tab.error?.reason).toBe("legacyProseMirrorRoom");
+    expect(Y.encodeStateAsUpdate(doc)).toEqual(original);
+    tab.close();
+  },
+);

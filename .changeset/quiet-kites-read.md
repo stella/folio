@@ -1,5 +1,5 @@
 ---
-"@stll/folio-core": patch
+"@stll/folio-core": minor
 ---
 
-Identify earlier ProseMirror documents when opening shared Yjs rooms. Hosts can use the new `onNotice` callback to offer the older text alongside an existing canonical room.
+Opening a Yjs room that holds only an earlier ProseMirror document is refused before anything is written. When both documents are present, the room opens and hosts can offer the earlier text through the new `onNotice` callback. Detection covers the standard `prosemirror` fragment only.
