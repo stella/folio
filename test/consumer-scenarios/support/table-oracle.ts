@@ -575,17 +575,18 @@ export const applyTableOperation = (
     }
     case "deleteTableRow": {
       const { table, cell } = sourceOf(model, operation["blockId"]);
-      if (
-        table.height <= 1 ||
-        table.cells.some((candidate) => candidate.rowSpan > 1)
-      ) {
-        unsupported("deleting the last row or a row in a merged table");
-      }
+      if (table.height <= 1) unsupported("deleting the last row");
+      const removed = cell.row;
+      // A span crossing the removed row shortens. If it started there,
+      // the next row becomes its owner at the same resulting row index.
       table.cells = table.cells.filter(
-        (candidate) => candidate.row !== cell.row,
+        (candidate) => candidate.row !== removed || candidate.rowSpan > 1,
       );
-      for (const candidate of table.cells)
-        if (candidate.row > cell.row) candidate.row--;
+      for (const candidate of table.cells) {
+        if (candidate.row > removed) candidate.row--;
+        else if (candidate.row + candidate.rowSpan > removed)
+          candidate.rowSpan--;
+      }
       table.height--;
       return true;
     }

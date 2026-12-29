@@ -54,6 +54,7 @@ const relsOf = (part: string): string => {
 
 export const readStories = async (
   bytes: Uint8Array,
+  editLinks?: Map<string, string>,
 ): Promise<PackageStories> => {
   const zip = await ZipArchive.read(bytes);
   const text = async (path: string) => {
@@ -69,7 +70,8 @@ export const readStories = async (
   const document = await text(documentPath);
   if (document === undefined)
     throw new Error(`structure: no main part ${documentPath}`);
-  const documentRels = relationships((await text(relsOf(documentPath))) ?? "");
+  const relXml = await text(relsOf(documentPath));
+  const documentRels = relationships(relXml ?? "");
   const storyPath = (kind: "footnotes" | "endnotes") => {
     const found = documentRels.find(({ type }) =>
       type.endsWith(REL_TYPE_SUFFIX[kind]),
@@ -80,6 +82,27 @@ export const readStories = async (
   };
   const footnotesPath = storyPath("footnotes");
   const endnotesPath = storyPath("endnotes");
+  if (editLinks) {
+    // Relationship ids are local to a story and can be reassigned on save.
+    const add = (story: string, xml: string | undefined) => {
+      if (!xml) return;
+      for (const rel of parseXml(xml).kids[0]?.kids ?? []) {
+        const id = rel.attrs.get("Id");
+        if (rel.tag !== "Relationship" || !id) continue;
+        editLinks.set(
+          story + ":" + id,
+          JSON.stringify([
+            rel.attrs.get("Type"),
+            rel.attrs.get("TargetMode") ?? "Internal",
+            rel.attrs.get("Target"),
+          ]),
+        );
+      }
+    };
+    add("main", relXml);
+    if (footnotesPath) add("fn", await text(relsOf(footnotesPath)));
+    if (endnotesPath) add("en", await text(relsOf(endnotesPath)));
+  }
   return {
     document,
     footnotes:
@@ -94,6 +117,20 @@ export const readStories = async (
       ...(endnotesPath === undefined ? {} : { endnotes: endnotesPath }),
     },
   };
+};
+
+/** Compare an edit against each story's own link targets and field instructions. */
+export const rejectedEditSignature = async (
+  bytes: Uint8Array,
+  document?: string,
+) => {
+  const editLinks = new Map<string, string>();
+  const stories = await readStories(bytes, editLinks);
+  return structureOf(
+    document === undefined ? stories : { ...stories, document },
+    "reject",
+    { comments: false, editLinks },
+  );
 };
 
 /** `bytes` with its story parts replaced; every other part as it was. */

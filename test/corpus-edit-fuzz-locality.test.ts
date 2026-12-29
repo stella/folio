@@ -106,3 +106,59 @@ describe("parts an edit may touch", () => {
     ).toEqual(["word/styles.xml"]);
   });
 });
+
+describe("direct edits of a bound XML leaf", () => {
+  const data = "customXml/item1.xml";
+  const sample = (
+    first: string,
+    second: string,
+    path = "/root/value[2]",
+    extra = "",
+  ) =>
+    partsOf({
+      "word/document.xml":
+        '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml"><w:body><w:sdt><w:sdtPr><w:text/><w:dataBinding w:xpath="' +
+        path +
+        '" w:storeItemID="A"/></w:sdtPr><w:sdtContent><w:p w14:paraId="1"><w:r><w:t>' +
+        second +
+        "</w:t></w:r></w:p></w:sdtContent></w:sdt></w:body></w:document>",
+      "customXml/_rels/item1.xml.rels":
+        '<Relationships><Relationship Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/customXmlProps" Target="itemProps1.xml"/></Relationships>',
+      "customXml/itemProps1.xml":
+        '<ds:datastoreItem xmlns:ds="http://schemas.openxmlformats.org/officeDocument/2006/customXml" ds:itemID="A"/>',
+      [data]:
+        "<root>" +
+        extra +
+        "<value>" +
+        first +
+        "</value><value>" +
+        second +
+        "</value></root>",
+    });
+  for (const [operation, expected] of [
+    [
+      { type: "replaceInBlock", blockId: "1", find: "old", replace: "new" },
+      "new",
+    ],
+    [{ type: "insertAfterBlock", blockId: "1", text: "more" }, "old\nmore"],
+  ] as const) {
+    test(operation.type + " changes only the requested value", () => {
+      const before = sample("old", "old");
+      const changed = (after: Map<string, Uint8Array>) =>
+        unrelatedPartChanges(before, after, operation);
+      expect(changed(sample("old", expected))).toEqual([]);
+      expect(changed(sample(expected, "old"))).toEqual([data]);
+      expect(changed(sample("old", expected, undefined, " "))).toEqual([data]);
+      expect(changed(sample("old", expected, "/root/value[1]"))).toEqual([
+        data,
+      ]);
+      expect(changed(sample("old", expected + "!"))).toEqual([data]);
+      expect(
+        unrelatedPartChanges(before, sample("old", expected), {
+          ...operation,
+          blockId: "2",
+        }),
+      ).toEqual([data]);
+    });
+  }
+});

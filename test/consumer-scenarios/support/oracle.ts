@@ -2973,6 +2973,10 @@ const textBoxRowsOf = (model: Model, row: ModelRow): ModelRow[] => {
   const rows: ModelRow[] = [];
   for (const candidate of model.rows.slice(model.rows.indexOf(row) + 1)) {
     if (!boxed(candidate)) break;
+    // The paragraph holding the drawing can have no text and be absent
+    // from the rows. Its box does not belong to the preceding paragraph.
+    const anchor = candidate.pre && model.textBoxAnchors?.get(candidate.pre.id);
+    if (anchor && anchor.holder !== row.pre?.id) break;
     rows.push(candidate);
   }
   return rows;
@@ -3990,8 +3994,20 @@ export const EXPECTATIONS = {
     const anchor = tableOf(tableRemovalTarget(model, operation["blockId"]));
     if (hasMergedCells(model, anchor.tableIndex))
       throw new Unmodelled("merged cells");
+    // A suggested merge can still look like single cells in the live grid.
+    // withMergesHandedOn preserves the accepted owner's paragraphs below.
+    const owners = new Set(
+      model.tables.rows
+        .filter(
+          (row) =>
+            row.table?.tableIndex === anchor.tableIndex &&
+            row.table.rowSpan > 1,
+        )
+        .map((row) => row.id),
+    );
     const rows = tableRows(model, anchor.tableIndex).filter(
-      (row) => row.pre?.table?.rowIndex === anchor.rowIndex,
+      (row) =>
+        row.pre?.table?.rowIndex === anchor.rowIndex && !owners.has(row.pre.id),
     );
     for (const row of rows) row.rowDeleted = true;
     removeTableRows(model, rows);
@@ -5716,7 +5732,11 @@ const compareStyles = async (
  * suggestions stay out of the package until accepted.
  */
 /** A text box's anchor: the live paragraph it is drawn in and its offset there. */
-type TextBoxAnchor = { holder: string; holderText: string; offset: number };
+type TextBoxAnchor = {
+  holder: string | null;
+  holderText: string;
+  offset: number;
+};
 
 export type Pre = {
   mode: Mode;
@@ -6058,8 +6078,9 @@ const liveTextBoxAnchors = (
   doc.descendants((node) => {
     if (node.type.name !== "textBox") return true;
     const anchorId = anchoredTextBoxId(node);
-    const anchor =
-      anchorId === undefined ? undefined : byAnchorId.get(anchorId);
+    let anchor = anchorId === undefined ? undefined : byAnchorId.get(anchorId);
+    if (node.attrs["_docxPlacement"] === "standalone")
+      anchor = { holder: null, holderText: "", offset: 0 };
     if (anchor === undefined) return false;
     node.descendants((boxed) => {
       if (boxed.type.name !== "paragraph") return true;

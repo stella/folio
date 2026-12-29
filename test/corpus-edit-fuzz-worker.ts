@@ -7,6 +7,10 @@ import path from "node:path";
 import { unzipDocx } from "@stll/folio-core/docx/unzip";
 
 import {
+  refreshedDisplay,
+  repeatedDisplays,
+} from "./consumer-scenarios/support/bound-text";
+import {
   openReviewer,
   toArrayBuffer,
 } from "./consumer-scenarios/support/documents";
@@ -25,10 +29,17 @@ import {
   rowsOf,
 } from "./consumer-scenarios/support/oracle";
 import { createRandom } from "./consumer-scenarios/support/random";
-import { signatureOfPackage } from "./consumer-scenarios/support/structure-package";
+import {
+  readStories,
+  rejectedEditSignature,
+} from "./consumer-scenarios/support/structure-package";
 import {
   describeMismatches,
   diffStructure,
+  isW,
+  parseXml,
+  wAttr,
+  type XmlNode,
 } from "./consumer-scenarios/support/structure-signature";
 import { blocksOfStory } from "./consumer-scenarios/support/targets";
 import {
@@ -59,7 +70,42 @@ const sdkDll = path.resolve(
   "../packages/core/scripts/differential/dotnet/bin/Release/net8.0/OpenXmlProjector.dll",
 );
 
-const sdkErrors = (bytes: Uint8Array): string[] => {
+const sdkWidth =
+  /^Schema Sch_AttributeValueDataTypeDetailed at (\/w:document\[1\](?:\/w:\w+\[\d+\])+\/w:rPr\[1\]\/w:w\[1\]): The attribute 'http:\/\/schemas\.openxmlformats\.org\/wordprocessingml\/2006\/main:val' has invalid value '(0*(?:600|[0-5]?\d?\d)%)'\. The string '\2' is not a valid 'http:\/\/www\.w3\.org\/2001\/XMLSchema:integer' value\.$/u;
+const sdkSmartTag =
+  /^Schema Sch_InvalidElementContentExpectingComplex at (\/w:document\[1\](?:\/w:\w+\[\d+\])+\/w:del\[\d+\]): The element has invalid child element 'http:\/\/schemas\.openxmlformats\.org\/wordprocessingml\/2006\/main:smartTag'\./u;
+
+export const checkedSdkErrors = async (
+  bytes: Uint8Array,
+  errors: string[],
+): Promise<string[]> => {
+  if (!errors.some((e) => sdkWidth.test(e) || sdkSmartTag.test(e)))
+    return errors;
+  const root = parseXml((await readStories(bytes)).document);
+  const strict = "http://purl.oclc.org/ooxml/wordprocessingml/main";
+  return errors.filter((error) => {
+    const width = sdkWidth.exec(error);
+    const elementPath = (width ?? sdkSmartTag.exec(error))?.[1];
+    if (!elementPath) return true;
+    let node: XmlNode = root;
+    for (const [, name, index] of elementPath.matchAll(
+      /\/w:(\w+)\[(\d+)\]/gu,
+    )) {
+      if (!name) return true;
+      const next: XmlNode | undefined = node.kids.filter((child) =>
+        isW(child, name),
+      )[Number(index) - 1];
+      if (!next || (width && next.namespaceUri !== strict)) return true;
+      node = next;
+    }
+    // Strict ST_TextScalePercent requires the suffix the SDK integer check rejects.
+    if (width) return wAttr(node, "val") !== width[2];
+    // EG_ContentRunContent permits a smart tag directly in a deleted run group.
+    return !node.kids.some((child) => isW(child, "smartTag"));
+  });
+};
+
+const sdkErrors = (bytes: Uint8Array): Promise<string[]> => {
   const directory = mkdtempSync(path.join(tmpdir(), "folio-edit-fuzz-"));
   try {
     const file = path.join(directory, "document.docx");
@@ -83,8 +129,11 @@ const sdkErrors = (bytes: Uint8Array): string[] => {
     ) {
       throw new Error("Open XML SDK validator returned an invalid report");
     }
-    return report.errors.filter(
-      (error): error is string => typeof error === "string",
+    return checkedSdkErrors(
+      bytes,
+      report.errors.filter(
+        (error): error is string => typeof error === "string",
+      ),
     );
   } finally {
     rmSync(directory, { recursive: true, force: true });
@@ -201,6 +250,28 @@ export const runSteps = async (
   for (const [index, { mode, operation }] of steps.entries()) {
     try {
       const pre = await capture(reviewer, mode);
+      if (
+        operation.type === "replaceInBlock" &&
+        pre.numberingSource.type === "package" &&
+        pre.rows.some(
+          (row) =>
+            row.id !== operation["blockId"] &&
+            row.text.includes(String(operation["find"])),
+        )
+      ) {
+        const updates = repeatedDisplays(
+          (await readStories(pre.numberingSource.bytes)).document,
+          operation,
+        );
+        pre.rows = pre.rows.map((row) => {
+          const update = updates.get(row.id);
+          if (!update || row.text.split(update.before).length !== 2) return row;
+          return {
+            ...row,
+            text: row.text.replace(update.before, () => update.after),
+          };
+        });
+      }
       const batch = coreBatch([operation], mode);
       const normalizedOperation = batch.operations.at(0);
       if (normalizedOperation === undefined)
@@ -328,7 +399,7 @@ export const runSteps = async (
         }
       }
       if (originalSdk) {
-        const newErrors = compareSdk(originalSdk, sdkErrors(saved));
+        const newErrors = compareSdk(originalSdk, await sdkErrors(saved));
         if (newErrors.length > 0) {
           return stop(
             failure(
@@ -371,18 +442,25 @@ export const rejectedStructureProblems = async (
   saved: Uint8Array,
   rejected: Uint8Array,
 ): Promise<string> => {
-  const options = { comments: false };
-  const want = await signatureOfPackage(original, "reject", options);
-  const edited = diffStructure(
-    want,
-    await signatureOfPackage(saved, "reject", options),
-  );
-  if (edited.length > 0) return `edited: ${describeMismatches(edited)}`;
-  const resolved = diffStructure(
-    want,
-    await signatureOfPackage(rejected, "reject", options),
-  );
-  return resolved.length > 0 ? `rejected: ${describeMismatches(resolved)}` : "";
+  const want = await rejectedEditSignature(original);
+  let source: Awaited<ReturnType<typeof partsOf>> | undefined;
+  for (const [label, bytes] of [
+    ["edited", saved],
+    ["rejected", rejected],
+  ] as const) {
+    const got = await rejectedEditSignature(bytes);
+    const problems = diffStructure(want, got);
+    if (!problems.length) continue;
+    source ??= await partsOf(original);
+    const updated = refreshedDisplay(source, await partsOf(bytes));
+    if (
+      updated &&
+      !diffStructure(await rejectedEditSignature(original, updated), got).length
+    )
+      continue;
+    return label + ": " + describeMismatches(problems);
+  }
+  return "";
 };
 
 const failure = (
@@ -458,7 +536,7 @@ export const runEditWorker = async (
   let originalSdk: string[] | null = null;
   if (!skipSdk) {
     try {
-      originalSdk = sdkErrors(original);
+      originalSdk = await sdkErrors(original);
     } catch (error) {
       failures.push(
         failure(
@@ -529,7 +607,7 @@ export const replayEditCase = async (
   if (skipSdk) return mostSevere(await runSteps(original, steps, null));
   let originalSdk: string[];
   try {
-    originalSdk = sdkErrors(original);
+    originalSdk = await sdkErrors(original);
   } catch (error) {
     return failure(
       "sdk-original",
