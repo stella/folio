@@ -148,6 +148,7 @@ const hashPassword = async (
   salt: Uint8Array,
   iterations: number,
   hashName: string,
+  checkBudget: (() => void) | undefined,
 ): Promise<Uint8Array> => {
   const algorithm = webHashName(hashName);
   const boundedIterations = Math.min(Math.max(iterations, 0), MAX_SPIN_COUNT);
@@ -156,6 +157,7 @@ const hashPassword = async (
     joinBytes([salt, passwordToUtf16Le(password)]),
   );
   for (let i = 0; i < boundedIterations; i++) {
+    if (i % 256 === 0) checkBudget?.();
     state = await digest(algorithm, joinBytes([writeUint32Le(i), state]));
   }
   return state;
@@ -202,13 +204,16 @@ const integrityIv = async (
 const unlockIntermediateKey = async (
   password: string,
   material: AgileKeyMaterial,
+  checkBudget: (() => void) | undefined,
 ): Promise<Uint8Array> => {
   const passwordHash = await hashPassword(
     password,
     material.passwordSalt,
     material.passwordIterations,
     material.passwordHash,
+    checkBudget,
   );
+  checkBudget?.();
 
   const verifierKey = await finalizeDerivedKey(
     passwordHash,
@@ -320,6 +325,7 @@ const decryptEncryptedPackage = async (
   intermediateKey: Uint8Array,
   material: AgileKeyMaterial,
   encryptedPackage: Uint8Array,
+  checkBudget: (() => void) | undefined,
 ): Promise<Uint8Array> => {
   if (encryptedPackage.length < PACKAGE_PLAINTEXT_SIZE_BYTES) {
     throw new DocxEncryptionError({
@@ -345,9 +351,11 @@ const decryptEncryptedPackage = async (
 
   const ciphertext = encryptedPackage.subarray(PACKAGE_PLAINTEXT_SIZE_BYTES);
   const segmentCount = Math.ceil(ciphertext.length / PACKAGE_SEGMENT_BYTES);
-  const segments: Uint8Array[] = [];
+  const plaintext = new Uint8Array(ciphertext.length);
+  let length = 0;
 
   for (let index = 0; index < segmentCount; index++) {
+    checkBudget?.();
     const start = index * PACKAGE_SEGMENT_BYTES;
     const end = Math.min(start + PACKAGE_SEGMENT_BYTES, ciphertext.length);
     const chunk = ciphertext.subarray(start, end);
@@ -357,11 +365,13 @@ const decryptEncryptedPackage = async (
       material.packageHash,
       material.cipherBlockBytes,
     );
-    segments.push(await decryptAesCbc(intermediateKey, iv, chunk));
+    const part = await decryptAesCbc(intermediateKey, iv, chunk);
+    plaintext.set(part, length);
+    length += part.length;
   }
 
-  const plaintext = joinBytes(segments);
-  if (plaintextSize > plaintext.length) {
+  checkBudget?.();
+  if (plaintextSize > length) {
     throw new DocxEncryptionError({
       code: DOCX_ENCRYPTION_ERROR_CODES.DECRYPTION_FAILED,
       message:
@@ -375,14 +385,22 @@ export const decryptAgileEncryptedPackage = async (
   password: string,
   material: AgileKeyMaterial,
   encryptedPackage: Uint8Array,
+  checkBudget?: () => void,
 ): Promise<Uint8Array> => {
   try {
-    const intermediateKey = await unlockIntermediateKey(password, material);
+    const intermediateKey = await unlockIntermediateKey(
+      password,
+      material,
+      checkBudget,
+    );
+    checkBudget?.();
     await assertPackageIntegrity(intermediateKey, material, encryptedPackage);
+    checkBudget?.();
     return await decryptEncryptedPackage(
       intermediateKey,
       material,
       encryptedPackage,
+      checkBudget,
     );
   } catch (error) {
     if (error instanceof DocxEncryptionError) {

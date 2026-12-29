@@ -28,6 +28,7 @@ import type {
   CanonicalSessionError,
 } from "../canonical/canonicalSession";
 import { withoutParagraphBindings } from "../docx/paragraphPropertySource";
+import { PROTECTED_READ_ONLY } from "../docx/protectedDocument";
 import { readModel } from "../types/documentModel";
 import { runEveryStep } from "../utils/runEveryStep";
 import {
@@ -244,6 +245,8 @@ export const connectCanonicalRoom = async (
   if (opened.isErr())
     return failure("sessionRefused", opened.error.message, opened.error);
   const { session, editor } = opened.value;
+  if (session.isProtected)
+    return failure("sessionRefused", PROTECTED_READ_ONLY);
   if (session.version !== 0)
     return failure("edited", "The session was edited before it joined.");
 

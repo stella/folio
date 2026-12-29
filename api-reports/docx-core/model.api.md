@@ -4,6 +4,8 @@
 
 ```ts
 
+import { TaggedErrorClass } from 'better-result';
+
 // @public
 export type AbstractNumbering = WritableRecord & {
     abstractNumId: number;
@@ -20,6 +22,9 @@ export type AbstractNumbering = WritableRecord & {
 
 // @public
 export const activeNestedTableRevisionHandoffs: (owner: Table, move: TableGeometryNestedMove) => readonly (readonly [number, number])[];
+
+// @public (undocumented)
+export const assertDocumentWritable: (document: Protection) => void;
 
 // @public
 export const BIDI_CONTROLS: {
@@ -360,6 +365,7 @@ export type DocDefaults = WritableRecord & {
 
 // @public
 type Document_2 = WritableRecord & {
+    editorProtection?: "password";
     package: DocxPackage;
     originalBuffer?: ArrayBuffer;
     templateVariables?: string[];
@@ -1022,6 +1028,9 @@ export const isOoxmlSymbolCharacter: (value: string) => boolean;
 
 // @public
 export const isPresetLineDashVal: (value: string) => value is PresetLineDashVal;
+
+// @public (undocumented)
+export const isProtectedDocument: (document: Protection) => boolean;
 
 // @public
 export const isRevisionId: (value: unknown) => value is number;
@@ -1800,6 +1809,15 @@ export type PropertyChangeInfo = WritableRecord & {
 
 // @public
 export type PropertyRevisionKind = PropertyChange["type"];
+
+// @public (undocumented)
+export const PROTECTED_READ_ONLY = "Password-protected documents open for reading only.";
+
+// @public (undocumented)
+export class ProtectedDocumentError extends ProtectedDocumentErrorBase<{
+    message: string;
+}> {
+}
 
 // @public
 export const readClrSchemeMappingSlot: (raw: string | null | undefined) => SchemeColorSlot | undefined;

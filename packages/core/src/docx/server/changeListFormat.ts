@@ -2,9 +2,11 @@ import { panic, Result } from "better-result";
 
 import {
   isNumberingLevel,
+  isProtectedDocument,
   MAX_REVISION_ID,
   NUMBER_FORMATS,
   type NumberFormat,
+  PROTECTED_READ_ONLY,
 } from "@stll/docx-core/model";
 import {
   type AppliedDocumentOp,
@@ -102,6 +104,11 @@ export const changeListFormat = (
     mode,
   }: ChangeListFormatOptions,
 ): Result<AppliedDocumentOp, DocumentOpRefusal> => {
+  if (isProtectedDocument(document))
+    return refuse(
+      DOCUMENT_OP_REFUSAL_REASONS.INVALID_OPERATION,
+      PROTECTED_READ_ONLY,
+    );
   if (
     !Number.isSafeInteger(sourceNumId) ||
     sourceNumId < 1 ||

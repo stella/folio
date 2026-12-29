@@ -12,6 +12,8 @@
  * - styles.ts      — Styles, theme, fonts, relationships, media
  */
 
+import { TaggedError, type TaggedErrorClass } from "better-result";
+
 export { getSingularRunPropertyChange } from "./runPropertyReview";
 export { activeNestedTableRevisionHandoffs } from "./nestedTableRevisionHandoffs";
 export {
@@ -738,6 +740,8 @@ export type DocxPackage = WritableRecord & {
  * Complete parsed DOCX document
  */
 export type Document = WritableRecord & {
+  /** Runtime editor policy. Never sourced from or serialized into OOXML. */
+  editorProtection?: "password";
   /** DOCX package with all parsed content */
   package: DocxPackage;
   /** Original ArrayBuffer for round-trip */
@@ -763,3 +767,18 @@ export const COMMENT_PART_RELATIONSHIPS = {
     target: "commentsExtended.xml",
   },
 } as const;
+
+export const PROTECTED_READ_ONLY =
+  "Password-protected documents open for reading only.";
+const ProtectedDocumentErrorBase: TaggedErrorClass<"ProtectedDocumentError"> =
+  TaggedError("ProtectedDocumentError");
+export class ProtectedDocumentError extends ProtectedDocumentErrorBase<{
+  message: string;
+}> {}
+type Protection = { readonly editorProtection?: Document["editorProtection"] };
+export const isProtectedDocument = (document: Protection): boolean =>
+  document.editorProtection === "password";
+export const assertDocumentWritable = (document: Protection): void => {
+  if (isProtectedDocument(document))
+    throw new ProtectedDocumentError({ message: PROTECTED_READ_ONLY });
+};

@@ -1,5 +1,6 @@
 import { borderStyleToken, statesNoBorder } from "../model/borderStyle";
 import type { BorderSpec } from "../model/colors";
+import { assertDocumentWritable } from "../model/document";
 import type {
   BlockContent,
   Document,
@@ -150,6 +151,7 @@ export const serializeDocumentToDocx = async (
   document: Document,
   options: SerializeDocumentOptions = {},
 ): Promise<ArrayBuffer> => {
+  assertDocumentWritable(document);
   const zip = new ZipArchive();
   const hasNumbering = hasNumberingDefinitions(document.package.numbering);
   zip.set("[Content_Types].xml", contentTypesXml(hasNumbering));

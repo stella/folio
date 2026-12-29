@@ -265,12 +265,13 @@ const resumeOpen = (scheduler: OpenScheduler) =>
 type OpenMode = {
   sourceBody: DocumentSourceBody;
   scheduler?: OpenScheduler | undefined;
+  checkBudget?: (() => void) | undefined;
 };
 
 const openCanonical = async (
   input: DocxInput,
   options: ParseOptions,
-  { sourceBody, scheduler }: OpenMode,
+  { sourceBody, scheduler, checkBudget }: OpenMode,
 ): Promise<Result<CanonicalDocx, CanonicalDocxInputFailure>> => {
   let started = scheduler?.now() ?? 0;
   const bytes = await Result.tryPromise({
@@ -302,6 +303,7 @@ const openCanonical = async (
   if (bytes.isErr()) return Result.err(bytes.error);
   const { source, borrowed } = bytes.value;
   const prepared = await prepareCanonicalDocxSource(source);
+  checkBudget?.();
   if (prepared.isErr()) return Result.err(prepared.error);
   if (
     !borrowed &&
@@ -374,12 +376,14 @@ export const openOwnedCanonicalDocx = async (
   input: DocxInput,
   options: ParseOptions = {},
   scheduler = browserOpenScheduler(),
+  checkBudget?: () => void,
 ): Promise<Result<CanonicalDocx, CanonicalDocxInputFailure>> => {
   // No one writes the document in place, so the save compares against the
   // parsed body itself rather than a copy of it.
   const opened = await openCanonical(input, options, {
     sourceBody: "itself",
     scheduler,
+    checkBudget,
   });
   if (opened.isErr()) return opened;
   ownedDocuments.add(opened.value.document);

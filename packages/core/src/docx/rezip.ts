@@ -11,6 +11,7 @@ import {
   validateDocxPackage,
 } from "@stll/docx-core";
 import {
+  assertDocumentWritable,
   mintRelationshipId,
   numberingInstanceResolves,
   sectionBreaks,
@@ -1164,6 +1165,7 @@ export const publishCanonicalImageResources = async ({
   compressionLevel,
   rebind,
 }: PublishCanonicalImageResourcesOptions): Promise<readonly string[]> => {
+  assertDocumentWritable(document);
   const rebindingParts: string[] = [];
   await publishCanonicalMediaReplacements({ document, zip, compressionLevel });
   const baseline = getDocumentSourceBaseline(document);
@@ -2201,6 +2203,7 @@ async function repackDocxWithSectionEndpointRemoval({
   sectionEndpointRemoval,
   sectionReferenceRemovals,
 }: RepackDocxInternalOptions): Promise<ArrayBuffer> {
+  assertDocumentWritable(doc);
   // Validate we have an original buffer to base on
   if (!doc.originalBuffer) {
     panic(
@@ -2281,6 +2284,7 @@ export async function repackDocxFromRaw(
   rawContent: RawDocxContent,
   options: RepackOptions = {},
 ): Promise<ArrayBuffer> {
+  assertDocumentWritable(doc);
   const {
     compressionLevel = 6,
     updateModifiedDate = true,
@@ -3262,6 +3266,7 @@ export async function collectHeaderFooterUpdates(
     refilledParagraphs,
   }: CollectHeaderFooterUpdatesOptions,
 ): Promise<Map<string, string>> {
+  assertDocumentWritable(doc);
   const updates = new Map<string, string>();
   const rels = doc.package.relationships;
   if (!rels) {
@@ -3465,6 +3470,7 @@ export const patchNotePartXml = ({
   originalXml,
   changedParaIds,
 }: PatchNotePartXmlOptions): NotePartPatch => {
+  assertDocumentWritable(doc);
   const { fromOriginal } = notePartSerializations(doc, elementName);
   const { currentXml, baselineXml, replacementXml } = fromOriginal(originalXml);
   return buildPatchedNotePartXml({
@@ -4574,6 +4580,7 @@ export const withNotePartsFromSource = async ({
   changedNoteParaIds,
   compressionLevel = 6,
 }: WithNotePartsFromSourceOptions): Promise<ArrayBuffer> => {
+  assertDocumentWritable(document);
   const [sourceZip, savedZip] = await Promise.all([
     readPackageForSave(source),
     readPackageForSave(saved),
@@ -4873,6 +4880,7 @@ export async function createDocx(
   doc: Document,
   properties: DocumentPropertiesOptions = {},
 ): Promise<ArrayBuffer> {
+  assertDocumentWritable(doc);
   if (doc.originalBuffer) {
     const source = await loadParsedZipSource(doc, doc.originalBuffer);
     return finishRepack({

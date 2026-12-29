@@ -23,6 +23,7 @@ import {
   DocxEncryptionError,
   LEGACY_CONTAINER_MESSAGE,
 } from "./errors";
+import { openingError } from "./openingError";
 
 export type DecryptDocxOptions = {
   /** Password for Agile-encrypted .docx files (Office 2010+). */
@@ -54,9 +55,19 @@ const assertZipPayload = (bytes: Uint8Array): void => {
  *
  * Save produces a standard unencrypted OOXML ZIP; folio does not re-encrypt on export.
  */
-export const decryptDocxIfNeeded = async (
+export const decryptDocxIfNeeded = (
   data: ArrayBuffer | Uint8Array,
   options: DecryptDocxOptions = {},
+): Promise<DecryptDocxResult> => decryptPackage(data, options);
+
+const MAX_DESCRIPTOR_BYTES = 1024 * 1024;
+const MAX_PASSWORD_UNITS = 32768;
+const LENGTH_BYTES = 8;
+
+/** The editor can bound work without changing the general reader's API. */
+export const decryptPackage = async (
+  data: ArrayBuffer | Uint8Array,
+  options: DecryptDocxOptions & { checkBudget?: () => void },
 ): Promise<DecryptDocxResult> => {
   const bytes = data instanceof Uint8Array ? data : new Uint8Array(data);
   const container = detectDocxContainerType(bytes);
@@ -73,7 +84,13 @@ export const decryptDocxIfNeeded = async (
     });
   }
 
-  if (compoundFileContents(bytes) === COMPOUND_FILE_CONTENTS.otherFormat) {
+  const contents = compoundFileContents(bytes);
+  if (
+    contents === COMPOUND_FILE_CONTENTS.unreadable &&
+    options.checkBudget !== undefined
+  )
+    throw openingError(DOCX_ENCRYPTION_ERROR_CODES.DECRYPTION_FAILED);
+  if (contents === COMPOUND_FILE_CONTENTS.otherFormat) {
     throw new DocxEncryptionError({
       code: DOCX_ENCRYPTION_ERROR_CODES.LEGACY_FORMAT,
       message: LEGACY_CONTAINER_MESSAGE,
@@ -90,8 +107,12 @@ export const decryptDocxIfNeeded = async (
 
   let streams;
   try {
-    streams = readEncryptedPackageStreams(bytes);
+    streams = readEncryptedPackageStreams(
+      bytes,
+      options.checkBudget ? MAX_DESCRIPTOR_BYTES : undefined,
+    );
   } catch (cause) {
+    if (cause instanceof DocxEncryptionError) throw cause;
     throw new DocxEncryptionError({
       code: DOCX_ENCRYPTION_ERROR_CODES.DECRYPTION_FAILED,
       message: "Failed to read encrypted OOXML streams",
@@ -99,11 +120,29 @@ export const decryptDocxIfNeeded = async (
     });
   }
 
-  const descriptor = parseAgileEncryptionInfo(streams.encryptionInfo);
+  if (options.checkBudget !== undefined) {
+    const { encryptedPackage } = streams;
+    if (options.password.length > MAX_PASSWORD_UNITS)
+      throw openingError(DOCX_ENCRYPTION_ERROR_CODES.RESOURCE_LIMIT);
+    if (
+      encryptedPackage.length < LENGTH_BYTES ||
+      new DataView(
+        encryptedPackage.buffer,
+        encryptedPackage.byteOffset,
+        LENGTH_BYTES,
+      ).getBigUint64(0, true) > BigInt(encryptedPackage.length - LENGTH_BYTES)
+    )
+      throw openingError(DOCX_ENCRYPTION_ERROR_CODES.DECRYPTION_FAILED);
+  }
+  const descriptor = parseAgileEncryptionInfo(
+    streams.encryptionInfo,
+    options.checkBudget ? "editor" : "headless",
+  );
   const decryptedZip = await decryptAgileEncryptedPackage(
     options.password,
     descriptor.material,
     streams.encryptedPackage,
+    options.checkBudget,
   );
   assertZipPayload(decryptedZip);
 

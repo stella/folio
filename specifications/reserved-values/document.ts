@@ -191,6 +191,8 @@ export type ExhaustiveDocxPackagePropertiesReserved = ExhaustiveFields<
 >;
 
 export const DOCUMENT_RESERVED = {
+  // Runtime editor policy only. A protected document cannot be saved.
+  editorProtection: NO_RESERVED_VALUE,
   package: NO_RESERVED_VALUE,
   originalBuffer: NO_RESERVED_VALUE,
   templateVariables: NO_RESERVED_VALUE,

@@ -729,6 +729,8 @@ export const createHiddenEditorManager = (
       withOnePluginPerFamily(hostDeps.getExternalPlugins()),
     getReadOnly: () =>
       hostDeps.getReadOnly() ||
+      (editorSession.type === "canonical" &&
+        editorSession.session.isProtected) ||
       (hostDeps.getCanonicalRoom?.() !== undefined &&
         !(room?.editable ?? false)),
     onSelectionChange: (state) => {
@@ -820,7 +822,7 @@ export const createHiddenEditorManager = (
     collaboration: CanonicalRoomCollaboration | undefined,
   ): void => {
     leaveRoom();
-    if (collaboration === undefined) return;
+    if (collaboration === undefined || session.isProtected) return;
     const opened = openCanonicalRoomEditor({
       collaboration,
       session,
@@ -3180,10 +3182,15 @@ export const createHiddenEditorManager = (
         : null,
     isCanonicalSaveCurrent: (version) =>
       editorSession.type === "canonical" &&
+      !editorSession.session.isProtected &&
       !editorSession.session.isComposing &&
       editorSession.session.version === version,
     markCanonicalSaved: (version, saved) => {
-      if (editorSession.type !== "canonical") return;
+      if (
+        editorSession.type !== "canonical" ||
+        editorSession.session.isProtected
+      )
+        return;
       const { session } = editorSession;
       canonicalSaved = { session, version };
       // A patched package becomes the baseline later saves patch, read from a
@@ -3212,7 +3219,8 @@ export const createHiddenEditorManager = (
         !view ||
         viewPhase.isHeld() ||
         editorSession.type !== "canonical" ||
-        editorSession.session.isComposing
+        editorSession.session.isComposing ||
+        editorSession.session.isProtected
       )
         return null;
       const { session } = editorSession;
@@ -3233,7 +3241,7 @@ export const createHiddenEditorManager = (
       });
     },
     captureCanonicalSave: () =>
-      editorSession.type === "canonical"
+      editorSession.type === "canonical" && !editorSession.session.isProtected
         ? editorSession.session.captureSaveSnapshot()
         : null,
     getCanonicalDocument: readCanonicalDocument,
@@ -3253,7 +3261,11 @@ export const createHiddenEditorManager = (
       return shown.isOk() ? shown.value : null;
     },
     setCanonicalMode: (mode) => {
-      if (editorSession.type !== "canonical") return false;
+      if (
+        editorSession.type !== "canonical" ||
+        editorSession.session.isProtected
+      )
+        return false;
       modeOverride = mode;
       syncCanonicalMode();
       return true;
