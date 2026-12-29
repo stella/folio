@@ -25,6 +25,8 @@
 
 import { expect, type Page, test } from "@playwright/test";
 
+import { cutOf, learnPageCanvasSizes } from "./canvasSizes";
+
 /**
  * How far a run's painted geometry may sit from its declared geometry.
  *
@@ -33,6 +35,10 @@ import { expect, type Page, test } from "@playwright/test";
  * run can miss by one quantum and no more. Two quanta bounds the observed
  * disagreement rather than hiding it; a run painted from inline flow, or one
  * whose spacing the backend did not reapply, misses by whole pixels.
+ *
+ * The list states widths of the exact font size, and Chromium paints a size cut
+ * to hundredths of a pixel. The painted letters are compared brought back by
+ * that cut, so it takes nothing of this tolerance.
  */
 const TOLERANCE_PX = 0.032;
 
@@ -51,8 +57,9 @@ type RunDrift = {
  * gave it. Both come from one layout pass; a resize between them would read as
  * drift.
  */
-const collectRunDrift = (page: Page): Promise<RunDrift[]> =>
-  page.evaluate(() => {
+const collectRunDrift = async (page: Page): Promise<RunDrift[]> => {
+  await learnPageCanvasSizes(page);
+  const runs = await page.evaluate(() => {
     /** A rotated page cannot be compared; a run's own horizontal scale can. */
     const comparable = (element: HTMLElement): boolean => {
       for (let node = element.parentElement; node; node = node.parentElement) {
@@ -65,7 +72,7 @@ const collectRunDrift = (page: Page): Promise<RunDrift[]> =>
       return own.b === 0 && own.c === 0;
     };
 
-    const drifts: RunDrift[] = [];
+    const measured = [];
     for (const run of document.querySelectorAll<HTMLElement>(
       "[data-advance-sum]",
     )) {
@@ -79,7 +86,6 @@ const collectRunDrift = (page: Page): Promise<RunDrift[]> =>
       const range = document.createRange();
       range.selectNodeContents(run);
       const paintedPx = range.getBoundingClientRect().width;
-      range.detach();
       if (paintedPx <= 0) {
         continue;
       }
@@ -92,23 +98,40 @@ const collectRunDrift = (page: Page): Promise<RunDrift[]> =>
       const trailingPx = Number.isFinite(letterSpacingPx)
         ? letterSpacingPx * scale
         : 0;
+      const { letterSpacing, wordSpacing } = run.style;
+      run.style.letterSpacing = "0";
+      run.style.wordSpacing = "0";
+      const lettersPx = range.getBoundingClientRect().width;
+      run.style.letterSpacing = letterSpacing;
+      run.style.wordSpacing = wordSpacing;
+      range.detach();
       const declaredLeft = Number.parseFloat(run.style.left);
       const parent = run.offsetParent;
       const paintedLeft =
         run.getBoundingClientRect().left -
         (parent === null ? 0 : parent.getBoundingClientRect().left);
-      drifts.push({
+      measured.push({
         text: run.textContent ?? "",
         declaredPx,
         paintedPx,
-        extentDeltaPx: Math.abs(paintedPx - (declaredPx + trailingPx)),
+        lettersPx,
+        trailingPx,
+        fontSizePx: Number.parseFloat(style.fontSize),
         originDeltaPx: Number.isFinite(declaredLeft)
           ? Math.abs(paintedLeft - declaredLeft)
           : 0,
       });
     }
-    return drifts;
+    return measured;
   });
+  return runs.map(({ lettersPx, trailingPx, fontSizePx, ...run }) => {
+    const exactPx = run.paintedPx + lettersPx * (cutOf(fontSizePx) - 1);
+    return {
+      ...run,
+      extentDeltaPx: Math.abs(exactPx - (run.declaredPx + trailingPx)),
+    };
+  });
+};
 
 const openWithDisplayListRenderer = async (
   page: Page,

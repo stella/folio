@@ -18,6 +18,7 @@ import {
   automaticRunGap,
   automaticTextSpacingGaps,
 } from "../layout-engine/measure/automaticTextSpacing";
+import { canvasFontSize } from "../layout-engine/measure/canvasFontSize";
 import {
   applyComplexScriptFormatting,
   hasComplexScriptFormatting,
@@ -40,6 +41,7 @@ import {
   DEFAULT_FONT_SIZE,
   docxScriptFontSize,
   getResolvedData,
+  ptToPx,
 } from "../layout-engine/measure/measureHelpers";
 import type { AutomaticTextSpacingPolicy } from "../layout-engine/measure/measureTypes";
 import {
@@ -2768,13 +2770,13 @@ function createTextMeasurer(
     ctx.fontKerning = getFontKerningMode(style);
     // Use font resolver for category-appropriate fallback stacks,
     // matching measureContainer.ts
-    const fontString = (
+    const measuringFont = (
       family: string,
       size: number,
       bold: boolean | undefined,
       italic: boolean | undefined,
       alternateFamily?: string,
-    ): string => {
+    ) => {
       const fontPrefixParts: string[] = [];
       if (italic) {
         fontPrefixParts.push("italic");
@@ -2785,7 +2787,8 @@ function createTextMeasurer(
       if (bold) {
         fontPrefixParts.push(DOCX_BOLD_FONT_WEIGHT);
       }
-      fontPrefixParts.push(`${(size * 96) / 72}px`);
+      const { sizePx, scale } = canvasFontSize(ptToPx(size));
+      fontPrefixParts.push(`${sizePx}px`);
       // `getResolvedData` also records the family as measured, so that a face
       // of it loading later is heard.
       const { cssFallback } = getResolvedData(family, {
@@ -2793,9 +2796,16 @@ function createTextMeasurer(
         embeddedFontFamilyMap: style.embeddedFontFamilyMap,
         documentFontFacts: style.documentFontFacts,
       });
-      return `${fontPrefixParts.join(" ")} ${cssFallback}`;
+      return { font: `${fontPrefixParts.join(" ")} ${cssFallback}`, scale };
     };
-    const baseFont = fontString(
+    const advanceIn = (
+      { font, scale }: ReturnType<typeof measuringFont>,
+      measured: string,
+    ): number => {
+      ctx.font = font;
+      return ctx.measureText(measured).width * scale;
+    };
+    const baseFont = measuringFont(
       fontFamily,
       fontSize,
       style.bold,
@@ -2803,7 +2813,7 @@ function createTextMeasurer(
       style.alternateFontFamily,
     );
     const complex = resolveComplexScriptFormatting(style);
-    const complexFont = fontString(
+    const complexFont = measuringFont(
       complex.fontFamily ?? fontFamily,
       complex.fontSize ?? fontSize,
       complex.bold ?? style.bold,
@@ -2812,9 +2822,8 @@ function createTextMeasurer(
     );
 
     if (style.forceComplexScript) {
-      ctx.font = complexFont;
       return applyLetterSpacingToMeasuredWidth(
-        ctx.measureText(text).width,
+        advanceIn(complexFont, text),
         text,
         style.letterSpacing,
       );
@@ -2829,6 +2838,7 @@ function createTextMeasurer(
         (hasComplexScriptFormatting(style) && hasComplexScript(text)))
     ) {
       let segmentedWidth = 0;
+      let segmentFont = baseFont;
       for (const segment of segmentByScript(text, {
         eastAsiaHint: style.eastAsiaHint,
         hasHAnsiFont: hasDistinctHAnsiFont(style),
@@ -2837,7 +2847,7 @@ function createTextMeasurer(
           segment.script === SCRIPT_CLASS.eastAsia &&
           style.eastAsiaFontFamily
         ) {
-          ctx.font = fontString(
+          segmentFont = measuringFont(
             style.eastAsiaFontFamily,
             fontSize,
             style.bold,
@@ -2848,7 +2858,7 @@ function createTextMeasurer(
           segment.script === SCRIPT_CLASS.hAnsi &&
           style.hAnsiFontFamily
         ) {
-          ctx.font = fontString(
+          segmentFont = measuringFont(
             style.hAnsiFontFamily,
             fontSize,
             style.bold,
@@ -2856,18 +2866,17 @@ function createTextMeasurer(
             style.hAnsiAlternateFontFamily,
           );
         } else if (segment.script === SCRIPT_CLASS.complex) {
-          ctx.font = complexFont;
+          segmentFont = complexFont;
         } else {
-          ctx.font = baseFont;
+          segmentFont = baseFont;
         }
-        segmentedWidth += ctx.measureText(segment.text).width;
+        segmentedWidth += advanceIn(segmentFont, segment.text);
       }
       return segmentedWidth;
     }
 
-    ctx.font = baseFont;
     return applyLetterSpacingToMeasuredWidth(
-      ctx.measureText(text).width,
+      advanceIn(baseFont, text),
       text,
       style.letterSpacing,
     );

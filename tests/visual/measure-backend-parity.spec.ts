@@ -28,8 +28,12 @@
  * browser's and the other is raw font units, so the rasteriser does NOT cancel:
  * Chromium on Linux hints advances to whole pixels, Chromium on macOS returns
  * fractional ones. Measured over this corpus, the same faces at the same sizes
- * disagree with `hmtx` by 0.046% on macOS and by up to 1.8 px PER GLYPH on
- * Linux.
+ * agree with `hmtx` on macOS, ligatures aside, and disagree by up to 1.8 px PER
+ * GLYPH on Linux.
+ *
+ * Chromium cuts a font size to hundredths of a pixel, so 11pt measures 0.046%
+ * narrow. The canvas side therefore measures as folio does: at the size
+ * `canvasFontSize` returns, brought back to the exact one by its scale.
  *
  * That is a finding about folio, not an artefact of this spec: folio's text
  * measurement is platform-dependent, so a document laid out by the headless
@@ -48,6 +52,9 @@
  */
 
 import { expect, type Page, test, type TestInfo } from "@playwright/test";
+
+import { canvasFontSize } from "../../packages/core/src/layout-engine/measure/canvasFontSize";
+import { learnPageCanvasSizes } from "./canvasSizes";
 
 /**
  * On a platform whose canvas returns fractional advances, how far the two
@@ -113,7 +120,13 @@ const SUBSTITUTED_FAMILIES = [
 const WEIGHTS = [400, 700] as const;
 
 /** Footnote, body and heading sizes, in points as a document authors them. */
-const SIZES_PT = [9, 11, 22] as const;
+const SIZES_PT = [8, 9, 10, 10.5, 11, 11.5, 12, 14, 16, 22] as const;
+
+/**
+ * How far the two backends may disagree on a string without a ligature where
+ * advances scale: what adding up single-precision advances leaves.
+ */
+const EXACT_TOLERANCE_PX = 0.01;
 
 const PT_TO_PX = 96 / 72;
 
@@ -122,6 +135,9 @@ const PT_TO_PX = 96 / 72;
  * them against the rest of the corpus rather than against `hmtx`.
  */
 const LIGATURE_STRINGS = ["fi fl ff ffi ffl", "office affair fluffy"] as const;
+
+/** The letters a bundled face draws as one glyph, wherever they stand. */
+const LIGATED_PAIR = /f[fil]|t[fit]/u;
 
 /** A string with no ligature and no shaping at all, for the unshaped floor. */
 const UNSHAPED_STRING = "          ";
@@ -185,6 +201,9 @@ type AdvanceSample = {
   weight: number;
   sizePx: number;
   text: string;
+  /** The width the canvas states for the size it was asked for. */
+  statedPx: number;
+  /** That width at the exact size. */
   canvasPx: number;
   headlessPx: number;
 };
@@ -256,8 +275,10 @@ const detectAdvanceMode = (samples: readonly AdvanceSample[]): AdvanceMode => {
       "no corpus string has a mid-pixel hmtx width, so the mode cannot be read",
     );
   }
+  // The width as the canvas states it: brought to the exact size, a whole one
+  // is whole no more.
   const whole = fractional.filter((sample) =>
-    Number.isInteger(sample.canvasPx),
+    Number.isInteger(sample.statedPx),
   );
   if (whole.length === fractional.length) return { mode: "quantized", witness };
   if (whole.length === 0) return { mode: "linear", witness };
@@ -283,7 +304,7 @@ const describeSample = (sample: AdvanceSample): string => {
 type SampleRequest = {
   families: readonly string[];
   weights: readonly number[];
-  sizesPx: readonly number[];
+  sizes: readonly { exactPx: number; canvasPx: number; scale: number }[];
   corpus: readonly string[];
 };
 
@@ -297,7 +318,7 @@ const collectAdvanceSamples = async (
   page: Page,
   request: SampleRequest,
 ): Promise<AdvanceSample[]> =>
-  page.evaluate(async ({ families, weights, sizesPx, corpus }) => {
+  page.evaluate(async ({ families, weights, sizes, corpus }) => {
     /**
      * The faces are registered under their own family name rather than the
      * bundled one, so the page's existing `@font-face` rules for that family
@@ -516,14 +537,7 @@ const collectAdvanceSamples = async (
       ranges.some(([low, high]) => codePoint >= low && codePoint <= high);
 
     const rules = fontFaceRules();
-    const samples: {
-      family: string;
-      weight: number;
-      sizePx: number;
-      text: string;
-      canvasPx: number;
-      headlessPx: number;
-    }[] = [];
+    const samples: AdvanceSample[] = [];
 
     const canvas = document.createElement("canvas");
     const context = canvas.getContext("2d");
@@ -634,20 +648,22 @@ const collectAdvanceSamples = async (
           return total;
         };
 
-        for (const sizePx of sizesPx) {
+        for (const { exactPx: sizePx, canvasPx, scale } of sizes) {
           // Kerning off on purpose: the comparison is about which metric SOURCE
           // is read, and leaving kerning on would mostly measure the browser's
           // pair table. Ligatures stay on, because canvas offers no switch for
           // them and folio's painted DOM text has them on too.
-          context.font = `${String(weight)} ${String(sizePx)}px "${parityFamily}"`;
+          context.font = `${String(weight)} ${String(canvasPx)}px "${parityFamily}"`;
           context.fontKerning = "none";
           for (const text of corpus) {
+            const statedPx = context.measureText(text).width;
             samples.push({
               family,
               weight,
               sizePx,
               text,
-              canvasPx: context.measureText(text).width,
+              statedPx,
+              canvasPx: statedPx * scale,
               headlessPx: emWidth(text) * sizePx,
             });
           }
@@ -740,7 +756,16 @@ const attachReport = async (
 };
 
 const BUNDLED_FAMILIES = SUBSTITUTED_FAMILIES.map((entry) => entry.bundled);
-const SIZES_PX = SIZES_PT.map((pt) => pt * PT_TO_PX);
+
+/** The sizes as folio asks this page's canvas for them. */
+const canvasSizesOf = async (page: Page) => {
+  await learnPageCanvasSizes(page);
+  return SIZES_PT.map((pt) => {
+    const exactPx = pt * PT_TO_PX;
+    const { sizePx, scale } = canvasFontSize(exactPx);
+    return { exactPx, canvasPx: sizePx, scale };
+  });
+};
 
 test.describe("measure-backend parity", () => {
   test("canvas advances and hmtx advances agree within the platform's budget", async ({
@@ -751,7 +776,7 @@ test.describe("measure-backend parity", () => {
     const samples = await collectAdvanceSamples(page, {
       families: BUNDLED_FAMILIES,
       weights: [...WEIGHTS],
-      sizesPx: SIZES_PX,
+      sizes: await canvasSizesOf(page),
       corpus: [...CORPUS],
     });
 
@@ -778,6 +803,32 @@ test.describe("measure-backend parity", () => {
     ).toEqual([]);
   });
 
+  test("a string without a ligature measures the same in both backends", async ({
+    page,
+  }, testInfo) => {
+    await openPlayground(page);
+    const samples = await collectAdvanceSamples(page, {
+      families: BUNDLED_FAMILIES,
+      weights: [...WEIGHTS],
+      sizes: await canvasSizesOf(page),
+      corpus: CORPUS.filter((text) => !LIGATED_PAIR.test(text)),
+    });
+    const advanceMode = detectAdvanceMode(samples);
+    await attachReport(testInfo, reportLines(summarise(samples), advanceMode));
+    test.skip(
+      advanceMode.mode === "quantized",
+      "the platform hints advances to whole pixels",
+    );
+    expect(
+      samples
+        .filter((sample) => Math.abs(deltaOf(sample)) > EXACT_TOLERANCE_PX)
+        .map(
+          (sample) =>
+            `${sample.family} ${String(sample.weight)} ${describeSample(sample)}`,
+        ),
+    ).toEqual([]);
+  });
+
   test("an unshaped run isolates the residue that is not shaping", async ({
     page,
   }, testInfo) => {
@@ -796,7 +847,7 @@ test.describe("measure-backend parity", () => {
     const samples = await collectAdvanceSamples(page, {
       families: BUNDLED_FAMILIES,
       weights: [...WEIGHTS],
-      sizesPx: SIZES_PX,
+      sizes: await canvasSizesOf(page),
       corpus: [UNSHAPED_STRING],
     });
 
@@ -859,7 +910,7 @@ test.describe("measure-backend parity", () => {
     const samples = await collectAdvanceSamples(page, {
       families: BUNDLED_FAMILIES,
       weights: [...WEIGHTS],
-      sizesPx: SIZES_PX,
+      sizes: await canvasSizesOf(page),
       corpus: [...LIGATURE_STRINGS],
     });
 

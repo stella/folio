@@ -20,6 +20,7 @@ import {
 } from "../../utils/horizontalScale";
 import { eastAsiaHintApplies } from "../../utils/scriptSegments";
 import type { RunFormatting } from "../types";
+import { canvasFontSize } from "./canvasFontSize";
 import type { FontStyle } from "./measureTypes";
 import {
   FONT_KERNING_MODE,
@@ -278,7 +279,12 @@ type MeasurementFont = Readonly<{
   italic: boolean;
   horizontalScale: number;
   fontKerning: ReturnType<typeof getFontKerningMode>;
+  /** The font the painter sets. */
   font: string;
+  /** The font to measure widths in: see {@link canvasFontSize}. */
+  canvasFont: string;
+  /** What a width measured in `canvasFont` is multiplied by. */
+  sizeScale: number;
   fontCacheKey: string;
 }>;
 
@@ -311,7 +317,10 @@ export function getMeasurementFont(style: FontStyle): MeasurementFont {
 
   // Small caps are scaled separately by both measurement and painting.
   const weight = bold ? `${DOCX_BOLD_FONT_WEIGHT} ` : "";
-  const font = `${italic ? "italic " : ""}${weight}${size}px ${stack}`;
+  const fontAt = (px: number) =>
+    `${italic ? "italic " : ""}${weight}${px}px ${stack}`;
+  const font = fontAt(size);
+  const canvasSize = canvasFontSize(size);
   const fontCacheKey =
     fontKerning === FONT_KERNING_MODE.enabled
       ? `${font}|kerning:normal|scale:${horizontalScale}`
@@ -324,6 +333,8 @@ export function getMeasurementFont(style: FontStyle): MeasurementFont {
     horizontalScale,
     fontKerning,
     font,
+    canvasFont: fontAt(canvasSize.sizePx),
+    sizeScale: canvasSize.scale,
     fontCacheKey,
   };
   return lastMeasurementFont;

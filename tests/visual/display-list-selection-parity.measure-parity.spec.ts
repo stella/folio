@@ -16,6 +16,7 @@
 import { expect, type Page, test } from "@playwright/test";
 
 import { ensureLiveView } from "../parity/parity-fixture";
+import { cutOf, learnPageCanvasSizes } from "./canvasSizes";
 
 // Two full editor sessions, each probed five times.
 test.setTimeout(120_000);
@@ -68,6 +69,8 @@ type Landing = {
   } | null;
   /** The caret's own box after the click, relative to the page. */
   readonly caret: Caret | null;
+  /** How far the widths declared for the runs before the caret exceed the painted. */
+  readonly cutPx: number;
 };
 
 const open = async (page: Page, renderer: string): Promise<void> => {
@@ -116,6 +119,40 @@ const caretBox = async (
     : { xPx: box.x - origin.x, yPx: box.y - origin.y, heightPx: box.height };
 };
 
+/**
+ * The painter lets a line's runs follow each other as wide as they are painted;
+ * the display list puts each where the exact widths of those before it end.
+ * Chromium paints a size cut to hundredths of a pixel, so the display list's
+ * caret stands right of the painter's by that cut of every run before its own:
+ * known exactly, each run having one size. No runs are marked in the painter.
+ */
+const cutBefore = async (page: Page): Promise<number> => {
+  const caret = await page.getByTestId("caret").first().boundingBox();
+  if (caret === null) return 0;
+  const before = await page.evaluate(
+    ({ x, y }) => {
+      const line = [
+        ...document.querySelectorAll<HTMLElement>("[data-advance-sum]"),
+      ]
+        .map((run) => {
+          const range = document.createRange();
+          range.selectNodeContents(run);
+          const { left, top, bottom, width } = range.getBoundingClientRect();
+          const fontSizePx = Number.parseFloat(getComputedStyle(run).fontSize);
+          return { left, top, bottom, width, fontSizePx };
+        })
+        .filter(({ left, top, bottom }) => top <= y && y <= bottom && left < x)
+        .toSorted((first, second) => first.left - second.left);
+      return line.slice(0, -1);
+    },
+    { x: caret.x, y: caret.y + caret.height / 2 },
+  );
+  return before.reduce(
+    (sum, { width, fontSizePx }) => sum + width * (cutOf(fontSizePx) - 1),
+    0,
+  );
+};
+
 const selectedText = (page: Page): Promise<string> =>
   page.evaluate(
     () =>
@@ -127,6 +164,7 @@ const probeAll = async (
   renderer: string,
 ): Promise<readonly Landing[]> => {
   await open(page, renderer);
+  await learnPageCanvasSizes(page);
   const box = await pageBox(page);
   const at = (probe: Probe) => ({
     x: box.x + box.width * probe.xRatio,
@@ -139,6 +177,7 @@ const probeAll = async (
     await page.mouse.click(point.x, point.y);
     const clicked = await selection(page);
     const caret = await caretBox(page, box);
+    const cutPx = await cutBefore(page);
 
     // A drag to the next probe, which is further along the same line or on a
     // later one: what matters is that both renderers select the same span.
@@ -159,6 +198,7 @@ const probeAll = async (
       dragTo: dragged === null ? null : { from: dragged.from, to: dragged.to },
       word: word === null ? null : { from: word.from, to: word.to, text },
       caret,
+      cutPx,
     });
   }
   return landings;
@@ -182,12 +222,16 @@ const CARET_TOLERANCE_PX = 0.05;
  */
 const CARET_VERTICAL_BUDGET_RATIO = 0.2;
 
-const sameCaret = (left: Caret | null, right: Caret | null): boolean => {
+const sameCaret = (
+  { caret: left, cutPx: leftCutPx }: Landing,
+  { caret: right, cutPx: rightCutPx }: Landing,
+): boolean => {
   if (left === null || right === null) {
     return left === right;
   }
   return (
-    Math.abs(left.xPx - right.xPx) <= CARET_TOLERANCE_PX &&
+    Math.abs(left.xPx - leftCutPx - (right.xPx - rightCutPx)) <=
+      CARET_TOLERANCE_PX &&
     Math.abs(left.heightPx - right.heightPx) <= CARET_TOLERANCE_PX &&
     Math.abs(left.yPx - right.yPx) <=
       left.heightPx * CARET_VERTICAL_BUDGET_RATIO
@@ -243,7 +287,7 @@ test.describe("selection parity between the renderers", () => {
           `${left.label}: double-click selected ${JSON.stringify(left.word)} and ${JSON.stringify(right.word)}`,
         );
       }
-      if (!sameCaret(left.caret, right.caret)) {
+      if (!sameCaret(left, right)) {
         notes.push(
           `${left.label}: caret at ${JSON.stringify(left.caret)} and ${JSON.stringify(right.caret)}`,
         );

@@ -1,4 +1,5 @@
 import { clearAllCaches } from "../cache";
+import { CANVAS_PROBE_TEXT, forgetCanvasSizes } from "../canvasFontSize";
 import {
   installCanvasMeasureProvider,
   resetCanvasContext,
@@ -82,7 +83,8 @@ export function withFakeTextMeasure(
               this: { font: string; fontKerning: CanvasFontKerning },
               text: string,
             ) {
-              measureCount += 1;
+              // A test counts what it measures, not what the canvas is asked.
+              if (text !== CANVAS_PROBE_TEXT) measureCount += 1;
               let width = 0;
               for (const char of text) {
                 width += charWidth(char, this.font, this.fontKerning);
@@ -107,6 +109,7 @@ export function withFakeTextMeasure(
   resetCanvasContext();
   installCanvasMeasureProvider();
   const restore = () => {
+    forgetCanvasSizes();
     setMeasureProvider(originalMeasureProvider);
     resetCanvasContext();
     clearAllCaches();
