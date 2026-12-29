@@ -43,7 +43,7 @@ const openRefused = async ({
   reason,
   options = { document: paragraphDocument(TEXT) },
 }: {
-  letters: string;
+  letters: string | readonly string[];
   options?: CrossingRoomOptions;
   mode?: PeerMode;
   times?: number;
@@ -176,6 +176,69 @@ describe("one person's letters keep their order", () => {
     const text = itemAt(opened.room.texts(), 0);
     expectText(opened, text);
     expect(text.replace("X", "")).toBe("..abc..");
+  });
+});
+
+describe("selection in text typed again", () => {
+  for (const [from, to] of [
+    [1, 1],
+    [2, 2],
+    [3, 3],
+    [5, 5],
+    [6, 6],
+    [4, 2],
+    [3, 6],
+  ] as const)
+    test(`two refusals with selection ${from} to ${to}`, async () => {
+      const opened = await openRefused({ letters: ["aba"], times: 2 });
+      const { room, writer, settleAll, refusing } = opened;
+      room.input(writer, { type: "select", from: 2 });
+      room.input(writer, { type: "text", text: "aba" });
+      room.input(writer, { type: "select", from, to });
+      await settleAll();
+      expect(refusing.refused).toBe(2);
+      expectText(opened, "..aba..");
+      const { anchor, head } = room.selectionOf(writer);
+      expect([anchor.offset, head.offset]).toEqual([from, to]);
+    });
+
+  test("identical pieces in different places keep their own ends", async () => {
+    const opened = await openRefused({ letters: ["aba"], times: 2 });
+    const { room, writer, other, type, settleAll, refusing } = opened;
+    for (const from of [1, 6]) {
+      room.input(writer, { type: "select", from });
+      room.input(writer, { type: "text", text: "aba" });
+    }
+    room.input(writer, { type: "select", from: 8, to: 2 });
+    type(other, "X", 2);
+    await settleAll();
+    expect(refusing.refused).toBe(2);
+    expectText(opened, ".aba.X.aba.");
+    const { anchor, head } = room.selectionOf(writer);
+    expect([anchor.offset, head.offset]).toEqual([9, 2]);
+  });
+
+  test("a click between answers replaces the old caret, including on redo", async () => {
+    const opened = await openRefused({ letters: ["aba"], times: 2 });
+    const { room, writer, settleAll, refusing } = opened;
+    room.input(writer, { type: "select", from: 2 });
+    room.input(writer, { type: "text", text: "aba" });
+    room.input(writer, { type: "select", from: 3 });
+    await room.deliver();
+    refusing.answer();
+    await room.deliver();
+    expect(refusing.refused).toBe(2);
+    expect(room.textBeforeCaret(writer)).toBe("..a");
+    room.input(writer, { type: "select", from: 4 });
+    await settleAll();
+    expect(room.textBeforeCaret(writer)).toBe("..ab");
+    room.input(writer, { type: "undo" });
+    await settleAll();
+    expectText(opened, TEXT);
+    room.input(writer, { type: "redo" });
+    await settleAll();
+    expectText(opened, "..aba..");
+    expect(room.textBeforeCaret(writer)).toBe("..ab");
   });
 });
 
@@ -419,14 +482,18 @@ describe("the text is not typed again", () => {
     const { room, writer, type, refusing, settleAll } = opened;
     type(writer, "b", 2);
     await room.deliver();
+    room.input(writer, { type: "select", from: 2 });
+    const composing = writer.state;
     expect(writer.session.beginComposition()).toEqual(Result.ok(undefined));
     refusing.answer();
     await room.deliver();
     expect(refusing.sent).toHaveLength(1);
     expect(room.refusals()).toEqual([]);
+    expect(writer.state).toBe(composing);
     writer.session.endComposition();
     writer.collaboration.flush();
     await settleAll();
+    expect(room.textBeforeCaret(writer)).toBe("..");
     expectText(opened, "..b..");
     expect(reports(opened)).toEqual([{ actor: "writer", textReturned: true }]);
   });

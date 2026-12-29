@@ -4683,13 +4683,15 @@ class CanonicalSession {
    * Type again text a refused edit took with it, where the client followed
    * its place to: as its author typed it, directly or as their suggestion,
    * in the formatting it had, as a local edit and an undo step of its own.
-   * Every selection moves over it as over text put in before it. What it
+   * Ends inside the returning pieces follow their offsets. Other ends
+   * move over it as over text put in before them. What it
    * struck is struck again in the same batch, with ids of its own, so the room
    * takes both or neither.
    */
   prepareReturnedText(
     state: EditorState,
     { at, runs, author, struck = [] }: ReturningText,
+    offsets?: { anchor: number | undefined; head: number | undefined },
   ): Result<CanonicalCommit, CanonicalSessionError> {
     const projected = this.projectStory(OP_STORIES.MAIN);
     if (projected.isErr()) return projected;
@@ -4792,6 +4794,14 @@ class CanonicalSession {
         affinity: "after",
       });
     const selection = moved(shown.value);
+    for (const end of ["anchor", "head"] as const) {
+      const offset = offsets?.[end];
+      if (offset !== undefined)
+        selection[end] = {
+          ...at,
+          offset: Math.min(at.offset + offset, point.offset),
+        };
+    }
     const storySelections = [...this.storySelections].map(
       ([key, held]) => [key, moved(held)] as const,
     );

@@ -85,6 +85,8 @@ export const createClient = (
   receiveBroadcast: (
     batch: SequencedBatch,
   ) => Result<readonly ClientDocumentChange[], BatchRejection>;
+  /** Pieces in the document before this change, by identity in returnText. */
+  takenText: (change: ClientDocumentChange) => readonly ReturningText[];
   /**
    * Type again the text of `typed` batches that no longer stand, in document
    * order. `type` enqueues it as new edits, with ids of its own, and says
@@ -93,7 +95,9 @@ export const createClient = (
    * the document stopped showing, and stops offering text that was refused
    * several times.
    */
-  returnText: (type: (text: ReturningText) => boolean) => void;
+  returnText: (
+    type: (text: ReturningText, pieces: readonly ReturningText[]) => boolean,
+  ) => void;
   readonly document: Document;
   readonly headRev: number;
   readonly pending: readonly DocumentBatch[];
