@@ -1,19 +1,20 @@
+import { Result } from "better-result";
 import { expect, test } from "bun:test";
 import { EditorState } from "prosemirror-state";
 
 import { createFolioAIEditSnapshot } from "../ai-edits/snapshot";
-import { joinCanonicalRoom } from "../controller/canonicalCollaboration";
-import { createCanonicalMemoryRoom } from "../controller/canonicalRoomTransport";
-import { parseDocx } from "../docx/parser";
-import { createDocx } from "../docx/rezip";
-import { fromMarkdown } from "../markdown/fromMarkdown";
-import { readModel } from "../types/documentModel";
-import { CanonicalPublicOperations } from "./canonicalPublicOperations";
+import { CanonicalPublicOperations } from "../canonical/canonicalPublicOperations";
 import {
   type CanonicalCommit,
   createCanonicalSession,
   publishCanonicalProjection,
-} from "./canonicalSession";
+} from "../canonical/canonicalSession";
+import { parseDocx } from "../docx/parser";
+import { createDocx } from "../docx/rezip";
+import { fromMarkdown } from "../markdown/fromMarkdown";
+import { readModel } from "../types/documentModel";
+import { joinCanonicalRoom } from "./canonicalCollaboration";
+import { createCanonicalMemoryRoom } from "./canonicalRoomTransport";
 
 const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
 
@@ -41,12 +42,16 @@ test("a reviewer follows a numbered merge and the next edit in the room", async 
                 session,
                 editor: {
                   state: () => state,
-                  publish: (commit) =>
-                    publishCanonicalProjection({ session, state, commit }).map(
-                      (next) => {
-                        state = next.state;
-                      },
-                    ),
+                  publish: (commit) => {
+                    const result = publishCanonicalProjection({
+                      session,
+                      state,
+                      commit,
+                    });
+                    if (result.isErr()) return Result.err(result.error);
+                    state = result.value.state;
+                    return Result.ok(undefined);
+                  },
                 },
               };
             },
