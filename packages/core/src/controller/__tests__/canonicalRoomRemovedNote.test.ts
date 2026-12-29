@@ -16,6 +16,7 @@ import {
   openCanonicalYjsRoom,
   serveCanonicalYjsRoom,
 } from "../canonicalYjsRoom";
+import { expectSubmissionRefusal } from "./submissionFailure";
 
 const story = { kind: "footnote", id: 1 } as const;
 const blockId = "00000004";
@@ -202,3 +203,9 @@ for (const tracked of [false, true]) {
     }
   });
 }
+
+test("a refusal while preparing Enter in a removed note leaves the room available", async () => {
+  const room = createSequencer(documentWithNote(false));
+  expect(room.submit(remove(false)).type).toBe("ack");
+  await expectSubmissionRefusal(room.document, split("00000006"), "00000002");
+});

@@ -100,7 +100,7 @@ const CanonicalTabRoomErrorBase: TaggedErrorClass<"CanonicalTabRoomError"> =
  * without answering. `restoreFailed`: the stored records do not rebuild the
  * room's sequencer. `lockUnavailable`: the tab could not ask for the room's
  * lock. `invalidMessage`: a message on the room's channel was malformed and
- * was ignored.
+ * was ignored. On `submissionFailed` the request was refused and the tab can keep serving.
  */
 export class CanonicalTabRoomError extends CanonicalTabRoomErrorBase<{
   message: string;
@@ -108,6 +108,7 @@ export class CanonicalTabRoomError extends CanonicalTabRoomErrorBase<{
     | "journalUnavailable"
     | "restoreFailed"
     | "lockUnavailable"
+    | "submissionFailed"
     | "invalidMessage";
   cause?: unknown;
 }> {}
@@ -149,6 +150,7 @@ const TAB_ROOM_REASONS = {
   seqConflict: "journalUnavailable",
   restoreFailed: "restoreFailed",
   invalidRequest: "invalidMessage",
+  submissionFailed: "submissionFailed",
   taskFailed: "journalUnavailable",
   socketUnavailable: "invalidMessage",
 } as const satisfies Record<

@@ -11,6 +11,7 @@ import { createDocx } from "../../docx/rezip";
 import { paragraph, run } from "../../docx/server/build";
 import { fromMarkdown } from "../../markdown/fromMarkdown";
 import type { Hyperlink } from "../../types/document";
+import { expectSubmissionRefusal } from "./submissionFailure";
 
 const link = (children: Hyperlink["children"]): Hyperlink => ({
   type: "hyperlink",
@@ -95,6 +96,7 @@ const bookmarkedRoom = async () => {
   ).toBe("ack");
   return {
     room,
+    blockId,
     buffer,
     submit,
     ids: insertions().map((node) => node.info.id),
@@ -139,5 +141,27 @@ test("a room sequences a single rejection across the bookmarked link", async () 
   expect(reader.getChanges()).toEqual([]);
   expect(reader.toDocument().package.document.content).toEqual(
     room.document.package.document.content,
+  );
+});
+
+test("a refusal while preparing the grouped decision leaves the room available", async () => {
+  const { room, ids, blockId } = await bookmarkedRoom();
+  await expectSubmissionRefusal(
+    room.document,
+    {
+      actor: "editor",
+      opId: "review",
+      schema: DOCUMENT_OP_SCHEMA_VERSION,
+      baseRev: 0,
+      ops: [
+        {
+          type: "resolveRevision",
+          story: "main",
+          revisionIds: ids,
+          decision: "reject",
+        },
+      ],
+    },
+    blockId,
   );
 });

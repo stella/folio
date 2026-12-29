@@ -1,3 +1,5 @@
+import { Result } from "better-result";
+
 import type { Document } from "../../model/document";
 import { validateOpsDocument } from "../contract";
 import { DOCUMENT_OP_TYPES, type DocumentOp } from "../types";
@@ -52,8 +54,13 @@ export const sequencerOver = (
     { actor: unknown; outcome: BatchSubmission }
   >();
 
-  const submit = (batch: DocumentBatch): BatchSubmission => {
-    const previous = results.get(batch.opId);
+  const prepare = (
+    batch: DocumentBatch,
+    step: { stage: string; opId: string; actor: string },
+  ): BatchSubmission | (() => BatchAck) => {
+    step.opId = batch.opId;
+    step.actor = batch.actor;
+    const previous = results.get(step.opId);
     if (previous !== undefined) {
       if (previous.actor === batch.actor) return previous.outcome;
       return {
@@ -104,6 +111,7 @@ export const sequencerOver = (
         }),
       );
     }
+    step.stage = "transform";
     const transformed = options.kernel.transformBatch(
       validated.value,
       journal.slice(batch.baseRev),
@@ -115,6 +123,7 @@ export const sequencerOver = (
     if (transformed.isErr()) {
       return reject(transformed.error);
     }
+    step.stage = "apply";
     const settled = applyRebasedBatch(
       current,
       transformed.value.ops,
@@ -129,7 +138,8 @@ export const sequencerOver = (
       );
     }
     const { ops: settledOps, applied } = settled.value;
-    const leased = leases.check(batch.actor, applied.document);
+    step.stage = "leases";
+    const leased = leases.prepare(batch.actor, applied.document);
     if (leased.isErr()) {
       return reject(
         new BatchRejection({
@@ -139,6 +149,7 @@ export const sequencerOver = (
         }),
       );
     }
+    step.stage = "wire";
     const revision = journal.length + 1;
     const normalizedOps: DocumentOp[] = [];
     for (const [index, op] of settledOps.entries()) {
@@ -171,18 +182,53 @@ export const sequencerOver = (
     };
     const wire = validateSequencedBatch(sequenced);
     if (wire.isErr()) return reject(wire.error);
-    journal.push(wire.value);
-    absorbed.push(applied.absorbedRevisions);
-    splitLengths.push(applied.splitLengths);
-    current = applied.document;
-    leases.record(batch.actor, current, leased.value);
     const ack: BatchAck = {
       type: SUBMISSION_TYPES.ACK,
       opId: batch.opId,
       rev: revision,
     };
-    results.set(batch.opId, { actor: batch.actor, outcome: ack });
-    return ack;
+    const {
+      absorbedRevisions,
+      splitLengths: lengths,
+      document: after,
+    } = applied;
+    return () => {
+      leased.value();
+      journal.push(wire.value);
+      absorbed.push(absorbedRevisions);
+      splitLengths.push(lengths);
+      current = after;
+      results.set(batch.opId, { actor: batch.actor, outcome: ack });
+      return ack;
+    };
+  };
+
+  const submit = (batch: DocumentBatch): BatchSubmission => {
+    const step = { stage: "validate", opId: "", actor: "" };
+    const prepared = Result.try({
+      try: () => prepare(batch, step),
+      catch: (error: unknown) => error,
+    });
+    if (prepared.isErr()) {
+      const reason = new BatchRejection({
+        reason: BATCH_REJECTION_REASONS.INVALID_OPERATION,
+        message: `Submission failed during ${step.stage}.`,
+      });
+      // The exception is local. The wire carries just the refusal and stage.
+      Object.defineProperty(reason, "cause", { value: prepared.error });
+      const outcome: BatchReject = {
+        type: SUBMISSION_TYPES.REJECT,
+        opId: step.opId,
+        reason,
+        headRev: journal.length,
+      };
+      if (step.opId && step.actor)
+        results.set(step.opId, { actor: step.actor, outcome });
+      return outcome;
+    }
+    return typeof prepared.value === "function"
+      ? prepared.value()
+      : prepared.value;
   };
 
   return {

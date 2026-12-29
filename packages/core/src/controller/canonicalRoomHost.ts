@@ -29,6 +29,7 @@ import {
   encodeRoomFrame,
   encodeRoomSubmission,
 } from "./canonicalRoomWire";
+import { reportRoomError } from "./reportRoomError";
 
 /*
  * A room's authority, served by whoever holds the room's store: a server
@@ -97,6 +98,7 @@ const CanonicalRoomHostErrorBase: TaggedErrorClass<"CanonicalRoomHostError"> =
  * rebuild the room's sequencer). `invalidRequest`: a peer's frame or batch
  * is malformed and was dropped unanswered. `taskFailed`: request handling
  * failed unexpectedly. `socketUnavailable`: a peer socket failed.
+ * On `submissionFailed` the request was refused and the host can keep serving.
  */
 export class CanonicalRoomHostError extends CanonicalRoomHostErrorBase<{
   message: string;
@@ -106,6 +108,7 @@ export class CanonicalRoomHostError extends CanonicalRoomHostErrorBase<{
     | "staleTerm"
     | "seqConflict"
     | "invalidRequest"
+    | "submissionFailed"
     | "taskFailed"
     | "socketUnavailable";
   cause?: unknown;
@@ -334,7 +337,7 @@ export type LeadCanonicalRoomOptions = {
   ) => CanonicalRoomAdmission;
   /** The host stopped serving on its own: the store refused an append or failed. */
   onStop?: (error: CanonicalRoomHostError) => void;
-  /** A request was dropped unanswered. */
+  /** A request was dropped or its preparation failed. */
   onError?: (error: CanonicalRoomHostError) => void;
 };
 
@@ -468,10 +471,13 @@ export const leadCanonicalRoom = async ({
     return true;
   };
 
+  const report = (error: CanonicalRoomHostError) => {
+    reportRoomError(() => onError(error));
+  };
   const submit = async (from: string, value: unknown): Promise<void> => {
     const batch = validateDocumentBatch(value);
     if (batch.isErr()) {
-      onError(hostError("invalidRequest", batch.error.message, batch.error));
+      report(hostError("invalidRequest", batch.error.message, batch.error));
       return;
     }
     const admission = admit(from, { type: "submit", batch: batch.value });
@@ -506,6 +512,8 @@ export const leadCanonicalRoom = async ({
       to: from,
       outcome: encodeRoomSubmission(answer),
     });
+    if (answer.type === "reject" && answer.reason.cause !== undefined)
+      report(hostError("submissionFailed", answer.reason.message));
   };
 
   const lease = async (
@@ -513,7 +521,7 @@ export const leadCanonicalRoom = async ({
   ): Promise<void> => {
     const { from, request, actor, kind } = frame;
     if (actor.length === 0 || request.length === 0) {
-      onError(
+      report(
         hostError(
           "invalidRequest",
           "A lease request requires an actor and id.",

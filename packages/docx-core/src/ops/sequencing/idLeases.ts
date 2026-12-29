@@ -109,16 +109,10 @@ export type IdLeaseTable = {
    * lease above what the actor already minted, or when it lies at or below
    * what its lessee already minted (a restoration nobody can mint again).
    */
-  check: (
+  prepare: (
     actor: string,
     after: Document,
-  ) => Result<readonly LeasedId[], IdLeaseViolation>;
-  /** Record a sequenced batch's introduced ids and its document. */
-  record: (
-    actor: string,
-    after: Document,
-    introduced: readonly LeasedId[],
-  ) => void;
+  ) => Result<() => void, IdLeaseViolation>;
   readonly state: IdLeaseState;
 };
 
@@ -305,11 +299,12 @@ export const createIdLeaseTable = (
     return Result.ok(block);
   };
 
-  const check = (
+  const prepare = (
     actor: string,
     after: Document,
-  ): Result<readonly LeasedId[], IdLeaseViolation> => {
-    const introduced = introducedIds(census, leasedIdCensus(after));
+  ): Result<() => void, IdLeaseViolation> => {
+    const next = leasedIdCensus(after);
+    const introduced = introducedIds(census, next);
     for (const entry of introduced) {
       if (seen[entry.kind].has(entry.id)) continue;
       const lessee = lesseeOf(entry.kind, entry.id);
@@ -318,27 +313,20 @@ export const createIdLeaseTable = (
         continue;
       return Result.err({ ...entry, actor });
     }
-    return Result.ok(introduced);
-  };
-
-  const record = (
-    actor: string,
-    after: Document,
-    introduced: readonly LeasedId[],
-  ): void => {
-    census = leasedIdCensus(after);
-    for (const { kind, id } of introduced) {
-      seen[kind].add(id);
-      if (lesseeOf(kind, id) === actor && id > highestOf(actor, kind))
-        setMinted(actor, kind, id);
-    }
+    return Result.ok(() => {
+      census = next;
+      for (const { kind, id } of introduced) {
+        seen[kind].add(id);
+        if (lesseeOf(kind, id) === actor && id > highestOf(actor, kind))
+          setMinted(actor, kind, id);
+      }
+    });
   };
 
   return Result.ok({
     grant,
     renew,
-    check,
-    record,
+    prepare,
     get state(): IdLeaseState {
       return {
         blockSizes: { ...blockSizes },
