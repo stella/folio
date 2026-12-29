@@ -676,13 +676,14 @@ export const openCanonicalYjsRoom = ({
       }),
     );
   };
-  const watchRoom = () => checkSnapshot(false);
+  const watchRoom = () => reportRoomError(() => checkSnapshot(false));
 
   const mayWrite = () => {
     if (closed || failure) return false;
     const legacy = legacyRoomError(doc, room.get(SNAPSHOT_KEY), journal.length);
     if (legacy && !provisional) {
       provisional = legacy;
+      abandonLeases();
       reportRoomError(() => onError(legacy));
     }
     return !legacy;

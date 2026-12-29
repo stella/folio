@@ -1,10 +1,17 @@
+import { Result } from "better-result";
 import { expect, test } from "bun:test";
+import { EditorState } from "prosemirror-state";
 import { Awareness } from "y-protocols/awareness";
 import * as Y from "yjs";
 
 import { NO_READER_CAPTURES } from "@stll/docx-core/model";
 
+import {
+  createCanonicalSession,
+  publishCanonicalProjection,
+} from "../../canonical/canonicalSession";
 import type { Document } from "../../types/document";
+import { connectCanonicalRoom } from "../canonicalCollaboration";
 import {
   openCanonicalYjsRoom,
   readCanonicalYjsJournal,
@@ -330,3 +337,88 @@ test("a cached fragment reports immediately and follows the later journal", asyn
   expect(tab.connected).toBe(true);
   tab.close();
 });
+
+test("provisional refusal settles a join requested before the fragment", async () => {
+  const doc = new Y.Doc();
+  const reasons: string[] = [];
+  const tab = openCanonicalYjsRoom({
+    doc,
+    snapshot,
+    onError: (e) => reasons.push(e.reason),
+  });
+  const join = () =>
+    connectCanonicalRoom({
+      transport: tab,
+      snapshot,
+      actor: "early",
+      open: (idLease) =>
+        createCanonicalSession(document, undefined, { idLease }).map(
+          (session) => {
+            let state = EditorState.create({ doc: session.projection.doc });
+            return {
+              session,
+              editor: {
+                state: () => state,
+                publish: (commit) => {
+                  const next = publishCanonicalProjection({
+                    session,
+                    state,
+                    commit,
+                  });
+                  if (next.isErr()) return next;
+                  state = next.value.state;
+                  return Result.ok(undefined);
+                },
+              },
+            };
+          },
+        ),
+    });
+  const joining = join();
+  const inbox = doc.getArray("folio.canonical.inbox");
+  expect(inbox.length).toBe(1);
+  Y.applyUpdate(doc, original);
+  const before = Y.encodeStateAsUpdate(doc);
+  expect((await tab.grantIdLease("later")).isErr()).toBe(true);
+  expect(reasons).toEqual(["legacyProseMirrorRoom"]);
+  expect(tab.error?.reason).toBe("legacyProseMirrorRoom");
+  expect(Y.encodeStateAsUpdate(doc)).toEqual(before);
+  expect(
+    await Promise.race([joining, Bun.sleep(0).then(() => ({ pending: true }))]),
+  ).toMatchObject({ error: { reason: "leaseRefused" } });
+  Y.applyUpdate(doc, await seededJournal());
+  expect(tab.error).toBeUndefined();
+  expect(tab.headRev).toBe(1);
+  expect(inbox.length).toBe(1);
+  const server = serveCanonicalYjsRoom({ doc, snapshot, document }).unwrap();
+  const joined = (await join()).unwrap();
+  expect(joined.stopped).toBe(false);
+  expect(joined.headRev).toBe(1);
+  joined.leave();
+  server.stop();
+  tab.close();
+});
+
+test("a throwing snapshot mismatch callback leaves the other reader current", () =>
+  withHostReports(async (reports) => {
+    const doc = new Y.Doc();
+    const thrown = new Error("host callback");
+    const first = openCanonicalYjsRoom({
+      doc,
+      snapshot: "different",
+      onError: () => {
+        throw thrown;
+      },
+    });
+    const second = openCanonicalYjsRoom({ doc, snapshot });
+    const revisions: number[] = [];
+    second.subscribe(0, (b) => revisions.push(b.revision));
+    const update = await seededJournal();
+    Y.applyUpdate(doc, update);
+    expect(first.error?.reason).toBe("snapshotMismatch");
+    expect(first.connected).toBe(false);
+    expect(revisions).toEqual([1]);
+    expect(reports).toEqual([thrown]);
+    first.close();
+    second.close();
+  }));
