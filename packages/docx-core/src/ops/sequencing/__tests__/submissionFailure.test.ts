@@ -41,12 +41,7 @@ for (const stage of ["validate", "transform", "apply", "leases", "wire"]) {
           if (enabled && stage === "apply") fail();
           return SEQUENCING_KERNEL.applyBatch(d, ops).map((applied) => {
             if (!enabled || stage !== "leases") return applied;
-            return {
-              ...applied,
-              get document(): Document {
-                return fail();
-              },
-            };
+            return Object.defineProperty(applied, "document", { get: fail });
           });
         },
       },
