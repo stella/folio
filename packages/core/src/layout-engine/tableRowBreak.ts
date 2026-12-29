@@ -1475,8 +1475,9 @@ export const bandResumesPerCell = ({
   shown.some((cells, index) =>
     cells.some(
       (through) =>
-        through > 0 &&
-        (rows[index]?.top ?? 0) + through > bandTop + BREAK_OFFSET_EPSILON,
+        // Preserve the actual clip even when two breaks are close enough
+        // to count as one for pagination. A sliver can still take a click.
+        through > 0 && (rows[index]?.top ?? 0) + through > bandTop,
     ),
   );
 
