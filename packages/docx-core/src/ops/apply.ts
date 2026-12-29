@@ -6,9 +6,11 @@ import {
   type Document,
   finalizeParagraphFormatting,
   type Insertion,
+  isProtectedDocument,
   type Paragraph,
   type ParagraphContent,
   type ParagraphFormatting,
+  PROTECTED_READ_ONLY,
   type Run,
   type RunPropertyChange,
 } from "../model/document";
@@ -3960,6 +3962,14 @@ const applyDocumentOpForPurpose = ({
   input,
   purpose,
 }: ApplyDocumentOpOptions): Result<AppliedDocumentOp, DocumentOpRefusal> => {
+  if (isProtectedDocument(document))
+    return Result.err(
+      refusal(
+        input,
+        DOCUMENT_OP_REFUSAL_REASONS.INVALID_OPERATION,
+        PROTECTED_READ_ONLY,
+      ),
+    );
   const restored = restoreDocumentOp(input);
   if (restored.isErr()) return restored;
   const admitted = admitForeignNamespaces(document, restored.value);

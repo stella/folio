@@ -1,4 +1,7 @@
-import { DOCX_CONFORMANCE_CLASSES } from "@stll/docx-core/model";
+import {
+  assertDocumentWritable,
+  DOCX_CONFORMANCE_CLASSES,
+} from "@stll/docx-core/model";
 import type { ZipArchive, ZipEntry } from "@stll/docx-core/zip";
 /**
  * Selective Save Module
@@ -470,6 +473,7 @@ export async function attemptSelectiveSave(
   originalBuffer: ArrayBuffer,
   options: SelectiveSaveOptions,
 ): Promise<ArrayBuffer | null> {
+  assertDocumentWritable(doc);
   const { onDiagnostic, onSelectiveDecline, ...writeOptions } = options;
   const diagnostics: SaveDiagnostic[] = [];
   const result = await writeChangedParts({

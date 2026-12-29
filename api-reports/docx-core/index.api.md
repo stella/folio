@@ -63,6 +63,7 @@ export const compileMarkdownToContent: (markdown: string, options?: {
 
 // @public
 type Document_2 = WritableRecord & {
+    editorProtection?: "password";
     package: DocxPackage;
     originalBuffer?: ArrayBuffer;
     templateVariables?: string[];

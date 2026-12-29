@@ -1,6 +1,7 @@
 import { Result, TaggedError, type TaggedErrorClass } from "better-result";
 
 import type { Document } from "@stll/docx-core";
+import { assertDocumentWritable } from "@stll/docx-core/model";
 import {
   idKey,
   packageParagraphIds,
@@ -189,6 +190,7 @@ export const serializeCanonicalSave = async ({
   diagnostics: SaveDiagnostic[];
   tripwireResult: TripwireResult | null;
 }> => {
+  assertDocumentWritable(snapshot.document);
   // A pending suggestion is the host's proposal, not a change in the file:
   // the file is written as if every one were rejected. A suggestion the
   // engine cannot reject refuses the save rather than reach the file as an

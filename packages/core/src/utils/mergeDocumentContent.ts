@@ -12,6 +12,10 @@ import {
 } from "../docx/numberingIds";
 import { paragraphNumberingReferenceId } from "../docx/numberingReference";
 import { cloneParagraphWithoutPropertySource } from "../docx/paragraphPropertySource";
+import {
+  isProtectedDocument,
+  protectDocument,
+} from "../docx/protectedDocument";
 import type {
   AbstractNumbering,
   BlockContent,
@@ -50,6 +54,10 @@ export function mergeDocumentContent(
   target: Document,
   source: Document,
 ): Document {
+  if (isProtectedDocument(source)) {
+    target = { ...target };
+    protectDocument(target);
+  }
   const targetNumbering = target.package.numbering;
   const sourceNumbering = source.package.numbering;
 

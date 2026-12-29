@@ -1,8 +1,8 @@
+import { isProtectedDocument } from "../model/document";
 /**
  * Operations applied one after another, told as one edit: the document the
  * last produced, the inverses in reverse order, and each block's net change.
  */
-
 import type { Document } from "../model/document";
 import {
   IDENTITY_SPACES,
@@ -122,8 +122,18 @@ const combinedRevisionAbsorptions = (
 export const combineEdits = (
   document: Document,
   edits: readonly DocumentEdit[],
-): DocumentEdit =>
-  combineEditEffects(edits.at(-1)?.document ?? document, edits);
+): DocumentEdit => {
+  let final = edits.at(-1)?.document ?? document;
+  if (
+    !isProtectedDocument(final) &&
+    (isProtectedDocument(document) ||
+      edits.some((edit) => isProtectedDocument(edit.document)))
+  ) {
+    final = { ...final, editorProtection: "password" };
+    delete final.originalBuffer;
+  }
+  return combineEditEffects(final, edits);
+};
 
 /**
  * Absorptions made in turn, as one: a paragraph joined into one that a later

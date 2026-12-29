@@ -10,6 +10,7 @@ import { Result } from "better-result";
 
 import { decodeText } from "../../utils/textEncoding";
 import { joinBytes } from "./cryptoBytes";
+import { DOCX_ENCRYPTION_ERROR_CODES, DocxEncryptionError } from "./errors";
 
 const HEADER_BYTES = 512;
 const DIRECTORY_RECORD_BYTES = 128;
@@ -214,11 +215,20 @@ const loadFat = (file: Uint8Array, header: CompoundHeader): number[] => {
   return table;
 };
 
+const checkStreamSize = (bytes: number, limit?: number) => {
+  if (limit !== undefined && bytes > limit)
+    throw new DocxEncryptionError({
+      code: DOCX_ENCRYPTION_ERROR_CODES.RESOURCE_LIMIT,
+      message: "Descriptor exceeds the opening limit.",
+    });
+};
+
 const followSectorChain = (
   file: Uint8Array,
   header: CompoundHeader,
   fat: number[],
   start: number,
+  limit?: number,
 ): Uint8Array => {
   if (start === SECTOR_END || start === SECTOR_FREE) {
     return new Uint8Array(0);
@@ -236,6 +246,7 @@ const followSectorChain = (
       throw new Error(`Sector ${sectorId} outside FAT`);
     }
     seen.add(sectorId);
+    checkStreamSize((parts.length + 1) * header.sectorBytes, limit);
     parts.push(loadSector(file, header, sectorId));
     const next = fat[sectorId];
     if (next === undefined) {
@@ -379,6 +390,7 @@ const followMiniChain = (
   miniFat: number[],
   miniSectorBytes: number,
   start: number,
+  limit?: number,
 ): Uint8Array => {
   if (start === SECTOR_END || start === SECTOR_FREE) {
     return new Uint8Array(0);
@@ -398,6 +410,7 @@ const followMiniChain = (
     if (offset + miniSectorBytes > container.length) {
       throw new Error(`Mini sector ${sectorId} extends past mini stream`);
     }
+    checkStreamSize((parts.length + 1) * miniSectorBytes, limit);
     parts.push(container.subarray(offset, offset + miniSectorBytes));
     const next = miniFat[sectorId];
     if (next === undefined) {
@@ -411,7 +424,7 @@ const followMiniChain = (
 export type CompoundFileReader = {
   /** Whether a stream exists at the path, without reading it. */
   hasStream: (absolutePath: string) => boolean;
-  readStream: (absolutePath: string) => Uint8Array | null;
+  readStream: (absolutePath: string, limit?: number) => Uint8Array | null;
 };
 
 export const openCompoundFile = (
@@ -439,23 +452,28 @@ export const openCompoundFile = (
     hasStream(absolutePath: string): boolean {
       return resolvePath(directory, absolutePath)?.kind === ENTRY_KIND.STREAM;
     },
-    readStream(absolutePath: string): Uint8Array | null {
+    readStream(absolutePath: string, limit?: number): Uint8Array | null {
       const entry = resolvePath(directory, absolutePath);
       if (!entry || entry.kind !== ENTRY_KIND.STREAM) {
         return null;
       }
+      checkStreamSize(entry.byteLength, limit);
       if (entry.byteLength < header.miniCutoff) {
         return followMiniChain(
           miniContainer,
           miniFat,
           header.miniSectorBytes,
           entry.firstSector,
+          limit,
         ).subarray(0, entry.byteLength);
       }
-      return followSectorChain(file, header, fat, entry.firstSector).subarray(
-        0,
-        entry.byteLength,
-      );
+      return followSectorChain(
+        file,
+        header,
+        fat,
+        entry.firstSector,
+        limit,
+      ).subarray(0, entry.byteLength);
     },
   };
 };
@@ -467,6 +485,7 @@ export type EncryptedPackageStreams = {
 
 export const readEncryptedPackageStreams = (
   data: ArrayBuffer | Uint8Array,
+  descriptorLimit?: number,
 ): EncryptedPackageStreams => {
   const file = data instanceof Uint8Array ? data : new Uint8Array(data);
   let reader: CompoundFileReader;
@@ -476,7 +495,7 @@ export const readEncryptedPackageStreams = (
     throw new Error("Failed to parse encrypted OOXML compound file", { cause });
   }
 
-  const encryptionInfo = reader.readStream("/EncryptionInfo");
+  const encryptionInfo = reader.readStream("/EncryptionInfo", descriptorLimit);
   const encryptedPackage = reader.readStream("/EncryptedPackage");
   if (!encryptionInfo) {
     throw new Error("Compound file missing EncryptionInfo stream");

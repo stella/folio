@@ -9,6 +9,7 @@
  */
 
 import { sanitizeXmlCharacters } from "@stll/docx-core";
+import { assertDocumentWritable } from "@stll/docx-core/model";
 
 import { cloneParagraphWithPropertySource } from "../docx/paragraphPropertySource";
 import {
@@ -1153,6 +1154,7 @@ export function setContentControlContent(
   input: SetContentControlContentInput,
   options: ForceOption = {},
 ): Document {
+  assertDocumentWritable(doc);
   const match = (control: BlockSdt): SdtMatchResult => {
     if (!controlMatchesFilter(control, filter)) {
       return undefined;
@@ -1192,6 +1194,7 @@ export function setContentControlValue(
   input: SetContentControlValueInput,
   options: ForceOption = {},
 ): Document {
+  assertDocumentWritable(doc);
   const match = (control: BlockSdt): SdtMatchResult => {
     if (!controlMatchesFilter(control, filter)) {
       return undefined;
@@ -1307,6 +1310,7 @@ export function removeContentControl(
   filter: ContentControlFilter,
   options: ForceOption & { keepContent?: boolean } = {},
 ): Document {
+  assertDocumentWritable(doc);
   const match = (control: BlockSdt): SdtMatchResult => {
     if (!controlMatchesFilter(control, filter)) {
       return undefined;

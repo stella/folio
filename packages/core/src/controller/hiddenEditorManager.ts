@@ -3261,7 +3261,11 @@ export const createHiddenEditorManager = (
       return shown.isOk() ? shown.value : null;
     },
     setCanonicalMode: (mode) => {
-      if (editorSession.type !== "canonical") return false;
+      if (
+        editorSession.type !== "canonical" ||
+        editorSession.session.isProtected
+      )
+        return false;
       modeOverride = mode;
       syncCanonicalMode();
       return true;

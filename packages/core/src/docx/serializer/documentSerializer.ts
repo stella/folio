@@ -1,5 +1,6 @@
 import { escapeXmlAttribute } from "@stll/docx-core";
 import {
+  assertDocumentWritable,
   foreignAttributesOf,
   NO_READER_CAPTURES,
   themeColorToken,
@@ -249,6 +250,7 @@ export function serializeDocumentPart(
   sourceBindings?: ReadonlyMap<string, string>,
   source?: DocumentSourceOptions,
 ): SerializedDocumentPart {
+  assertDocumentWritable(doc);
   // Reset for every pass, including complete source replay.
   resetAutoIdCounter();
   const baseline =

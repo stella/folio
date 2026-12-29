@@ -66,7 +66,7 @@ const LENGTH_BYTES = 8;
 /** The editor can bound work without changing the general reader's API. */
 export const decryptPackage = async (
   data: ArrayBuffer | Uint8Array,
-  options: DecryptDocxOptions & { deadline?: number },
+  options: DecryptDocxOptions & { checkBudget?: () => void },
 ): Promise<DecryptDocxResult> => {
   const bytes = data instanceof Uint8Array ? data : new Uint8Array(data);
   const container = detectDocxContainerType(bytes);
@@ -86,7 +86,7 @@ export const decryptPackage = async (
   const contents = compoundFileContents(bytes);
   if (
     contents === COMPOUND_FILE_CONTENTS.unreadable &&
-    options.deadline !== undefined
+    options.checkBudget !== undefined
   )
     throw new DocxEncryptionError({
       code: DOCX_ENCRYPTION_ERROR_CODES.DECRYPTION_FAILED,
@@ -109,8 +109,12 @@ export const decryptPackage = async (
 
   let streams;
   try {
-    streams = readEncryptedPackageStreams(bytes);
+    streams = readEncryptedPackageStreams(
+      bytes,
+      options.checkBudget ? MAX_DESCRIPTOR_BYTES : undefined,
+    );
   } catch (cause) {
+    if (cause instanceof DocxEncryptionError) throw cause;
     throw new DocxEncryptionError({
       code: DOCX_ENCRYPTION_ERROR_CODES.DECRYPTION_FAILED,
       message: "Failed to read encrypted OOXML streams",
@@ -118,12 +122,9 @@ export const decryptPackage = async (
     });
   }
 
-  if (options.deadline !== undefined) {
-    const { encryptedPackage, encryptionInfo } = streams;
-    if (
-      encryptionInfo.length > MAX_DESCRIPTOR_BYTES ||
-      options.password.length > MAX_PASSWORD_UNITS
-    )
+  if (options.checkBudget !== undefined) {
+    const { encryptedPackage } = streams;
+    if (options.password.length > MAX_PASSWORD_UNITS)
       throw new DocxEncryptionError({
         code: DOCX_ENCRYPTION_ERROR_CODES.RESOURCE_LIMIT,
         message: "Protected document exceeds opening limits.",
@@ -146,7 +147,7 @@ export const decryptPackage = async (
     options.password,
     descriptor.material,
     streams.encryptedPackage,
-    options.deadline,
+    options.checkBudget,
   );
   assertZipPayload(decryptedZip);
 

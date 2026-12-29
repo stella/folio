@@ -8,7 +8,11 @@
  * to every header part so all sections render it.
  */
 
-import { sectionBreaks, updateSectionBreaks } from "@stll/docx-core/model";
+import {
+  assertDocumentWritable,
+  sectionBreaks,
+  updateSectionBreaks,
+} from "@stll/docx-core/model";
 
 import { isEmptyParagraph } from "../docx/paragraphParser";
 import { cloneParagraphWithPropertySource } from "../docx/paragraphPropertySource";
@@ -85,6 +89,7 @@ export function setDocumentWatermark(
   doc: Document,
   watermark: Watermark | undefined,
 ): Document {
+  assertDocumentWritable(doc);
   const headers = doc.package.headers;
   const nextHeaders = new Map<string, HeaderFooter>();
   if (headers) {
@@ -156,6 +161,7 @@ export function ensureWatermarkHeaderCoverage(
   doc: Document,
   watermark: Watermark,
 ): Document {
+  assertDocumentWritable(doc);
   const body = doc.package.document;
   const headers = new Map<string, HeaderFooter>(doc.package.headers);
   const evenOddMode = doc.package.settings?.evenAndOddHeaders === true;

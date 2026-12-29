@@ -2718,6 +2718,7 @@ class CanonicalSession {
   }
 
   setMode(mode: CanonicalSessionMode): void {
+    if (this.isProtected) return;
     if (
       this.mode.type !== mode.type ||
       (this.mode.type === "suggesting" &&

@@ -1,32 +1,62 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { EditorState } from "prosemirror-state";
 
+import { serializeDocumentToDocx } from "@stll/docx-core";
+import { ProtectedDocumentError } from "@stll/docx-core/model";
+import * as ops from "@stll/docx-core/ops";
 import { DOCX_MAX_INPUT_BYTES } from "@stll/docx-core/zip";
 
 import {
   editorAccess,
   sessionAccess,
+  standaloneAccess,
 } from "../../typecheck/protectedAccess.typecheck";
 import {
   createCanonicalSession,
   createCanonicalSessionTaking,
 } from "../canonical/canonicalSession";
 import {
+  removeContentControl,
+  setContentControlContent,
+  setContentControlValue,
+} from "../content-controls/index";
+import { serializeCanonicalSave } from "../docx/canonicalSave";
+import {
   CANONICAL_DOCX_PARSE_OPTIONS,
   openCanonicalDocx,
   openOwnedCanonicalDocx,
 } from "../docx/canonicalSessionInput";
 import { compoundFileWithoutPackage } from "../docx/encryption/__tests__/compoundFiles";
+import { openCompoundFile } from "../docx/encryption/compoundFile";
 import { DOCX_ENCRYPTION_ERROR_CODES as codes } from "../docx/encryption/errors";
 import { decryptPackage } from "../docx/encryption/openEncryptedDocx";
-import { openEditorDocx } from "../docx/openEditorDocx";
+import { openEditorDocx, openingBudget } from "../docx/openEditorDocx";
 import {
   isProtectedDocument,
+  protectDocument,
   PROTECTED_READ_ONLY,
 } from "../docx/protectedDocument";
-import { createDocx, createEmptyDocx, repackDocx } from "../docx/rezip";
+import {
+  createDocx,
+  createEmptyDocx,
+  repackDocx,
+  repackDocxFromRaw,
+} from "../docx/rezip";
+import { attemptSelectiveSave } from "../docx/selectiveSave";
+import {
+  serializeDocument,
+  serializeDocumentPart,
+} from "../docx/serializer/documentSerializer";
+import { changeListFormat } from "../docx/server/changeListFormat";
+import { createBilingualDocument } from "../docx/server/createBilingualDocument";
+import { unzipDocx } from "../docx/unzip";
 import { readModel } from "../types/documentModel";
+import { mergeDocumentContent } from "../utils/mergeDocumentContent";
+import {
+  ensureWatermarkHeaderCoverage,
+  setDocumentWatermark,
+} from "../watermark/index";
 import { createFolioEditor } from "./folioEditor";
 import { createFolioEditorEmitter } from "./folioEditorEvents";
 import { createHiddenEditorApi } from "./hiddenEditorApi";
@@ -132,10 +162,349 @@ test("opening budgets are distinct from a wrong password", async () => {
       return expect.unreachable("Must check length before reading");
     }
   }
-  const opened = await openEditorDocx(new Large(), options);
+  const opened = await openEditorDocx(
+    new Large([new Uint8Array(fixture())]),
+    options,
+  );
   if (opened.isOk()) expect.unreachable("Expected a size refusal");
   expect(opened.error).toMatchObject({ code: codes.RESOURCE_LIMIT });
-  await expect(
-    decryptPackage(fixture(), { password: options.password, deadline: 0 }),
-  ).rejects.toMatchObject({ code: codes.RESOURCE_LIMIT });
+  let now = 0;
+  const check = openingBudget(() => now);
+  now += 60000;
+  check();
+  for (let i = 0; i < 59; i++) {
+    now += 500;
+    check();
+  }
+  now += 500;
+  expect(check).toThrow(expect.objectContaining({ code: codes.TIME_LIMIT }));
+});
+
+const failure = (value: Awaited<ReturnType<typeof openEditorDocx>>) =>
+  value.isErr()
+    ? value.error
+    : expect.unreachable("Expected an opening refusal");
+
+test("encrypted byte views are owned before the first yield", async () => {
+  const bytes = new Uint8Array(fixture());
+  const pending = openEditorDocx(bytes);
+  bytes.fill(0);
+  expect(failure(await pending)).toMatchObject({
+    code: codes.PASSWORD_REQUIRED,
+  });
+});
+
+test("check the actual size after reading a protected Blob", async () => {
+  class Larger extends Blob {
+    override async arrayBuffer() {
+      return new ArrayBuffer(DOCX_MAX_INPUT_BYTES + 1);
+    }
+  }
+  const input = new Larger([new Uint8Array(fixture())]);
+  expect(failure(await openEditorDocx(input))).toMatchObject({
+    code: codes.RESOURCE_LIMIT,
+  });
+});
+
+test("descriptor bounds apply before joining the stream", () => {
+  const reader = openCompoundFile(fixture());
+  expect(() => reader.readStream("/EncryptionInfo", 1)).toThrow(
+    expect.objectContaining({ code: codes.RESOURCE_LIMIT }),
+  );
+});
+
+test("plain Blobs use the ordinary reader even with a password", async () => {
+  class Unreadable extends Blob {
+    override arrayBuffer(): Promise<ArrayBuffer> {
+      return Promise.reject(new TypeError("Unreadable"));
+    }
+  }
+  const input = new Unreadable(["plain"]);
+  const ordinary = failure(await openOwnedCanonicalDocx(input));
+  expect(failure(await openEditorDocx(input, options))).toMatchObject({
+    message: ordinary.message,
+    name: ordinary.name,
+  });
+});
+test("ordinary oversized input keeps its canonical refusal", async () => {
+  const input = new Uint8Array(DOCX_MAX_INPUT_BYTES + 1);
+  input.set([80, 75, 3, 4]);
+  const ordinary = failure(await openOwnedCanonicalDocx(input));
+  expect(failure(await openEditorDocx(input, options))).toMatchObject({
+    message: ordinary.message,
+    name: ordinary.name,
+  });
+});
+test("a plain Blob reaches the scheduler as owned input", async () => {
+  const yields: number[] = [];
+  const scheduler = {
+    now: () => performance.now() + 1000 * yields.length,
+    yield: async () => {
+      yields.push(1);
+    },
+  };
+  let time = 0;
+  scheduler.now = () => (time += 20);
+  const input = new Blob([await createEmptyDocx()]);
+  await openEditorDocx(input, options, scheduler);
+  expect(yields.length).toBeGreaterThan(0);
+});
+test("the budget is consulted before and after the integrity operation", async () => {
+  const signed = spyOn(crypto.subtle, "sign");
+  const checks: number[] = [];
+  try {
+    await decryptPackage(fixture(), {
+      password: options.password,
+      checkBudget: () => {
+        checks.push(signed.mock.calls.length);
+      },
+    });
+    expect(checks).toContain(0);
+    expect(checks.filter((n) => n === 1).length).toBeGreaterThan(1);
+  } finally {
+    signed.mockRestore();
+  }
+}, 40000);
+
+test("copies, combinations and direct writers retain the protected document policy", async () => {
+  const plain = (await openOwnedCanonicalDocx(await createEmptyDocx())).unwrap()
+    .document;
+  const locked = structuredClone(plain);
+  protectDocument(locked);
+  for (const model of [
+    { ...locked },
+    structuredClone(locked),
+    JSON.parse(JSON.stringify(locked)),
+    mergeDocumentContent(plain, locked),
+    mergeDocumentContent(locked, plain),
+    createBilingualDocument(locked, {
+      targetStyleSuffix: "de",
+      editableParagraphIds: new Set(),
+    }).document,
+  ]) {
+    expect(isProtectedDocument(model)).toBe(true);
+    await expect(serializeDocumentToDocx(model)).rejects.toThrow(
+      PROTECTED_READ_ONLY,
+    );
+  }
+});
+test("the portable writer declines a protected model", async () => {
+  const { document } = (
+    await openOwnedCanonicalDocx(await createEmptyDocx())
+  ).unwrap();
+  protectDocument(document);
+  await expect(serializeDocumentToDocx(document)).rejects.toThrow(
+    PROTECTED_READ_ONLY,
+  );
+});
+test("protected sessions keep their original mode", async () => {
+  const { document } = (
+    await openOwnedCanonicalDocx(await createEmptyDocx())
+  ).unwrap();
+  protectDocument(document);
+  const session = createCanonicalSession(document).unwrap();
+  session.setMode({ type: "suggesting", author: "Editor" });
+  expect(session.editingMode).toBe("editing");
+});
+
+const exercise = async (
+  access: Record<string, string>,
+  calls: Record<string, () => unknown>,
+) => {
+  const required = Object.keys(access).filter(
+    (key) => access[key] === "edit" || access[key] === "save",
+  );
+  expect(Object.keys(calls).sort()).toEqual(required.sort());
+  for (const key of required) await calls[key]();
+};
+test("classified standalone edits and output paths refuse protected models", async () => {
+  const bytes = await createEmptyDocx();
+  const raw = await unzipDocx(bytes);
+  const plain = (await openOwnedCanonicalDocx(bytes)).unwrap().document;
+  const snapshot = createCanonicalSession(plain).unwrap().captureSaveSnapshot();
+  const doc = ops.normalizeForOps(structuredClone(plain));
+  protectDocument(doc);
+  const paragraph = doc.package.document.content.at(0);
+  if (paragraph?.type !== "paragraph") expect.unreachable("Expected paragraph");
+  paragraph.paraId = "12345678";
+  const op = {
+    type: "insertText",
+    at: { story: "main", blockId: "12345678", offset: 0 },
+    text: "added",
+    runProps: {},
+  } as const;
+  const batch = { kind: "edit", ops: [op] } as const;
+  ops.applyDocumentOp({ ...plain, package: doc.package }, op).unwrap();
+  const blocked = (result: { isErr: () => boolean; error?: unknown }) => {
+    expect(result.isErr()).toBe(true);
+    expect(result.error).toMatchObject({ message: PROTECTED_READ_ONLY });
+  };
+  const writer = (output: Promise<unknown>) =>
+    expect(output).rejects.toBeInstanceOf(ProtectedDocumentError);
+  const sync = (write: () => unknown) =>
+    expect(write).toThrow(ProtectedDocumentError);
+  await exercise(standaloneAccess, {
+    applyBatch: () => blocked(ops.applyBatch(doc, [op])),
+    applyClientBatch: () => blocked(ops.applyClientBatch(doc, batch)),
+    applyClientBatches: () => blocked(ops.applyClientBatches(doc, [batch])),
+    applyDocumentOp: () => blocked(ops.applyDocumentOp(doc, op)),
+    applyDocumentOpEnvelope: () =>
+      blocked(
+        ops.applyDocumentOpEnvelope(doc, {
+          schema: ops.DOCUMENT_OP_SCHEMA_VERSION,
+          op,
+        }),
+      ),
+    applyDocumentOps: () => blocked(ops.applyDocumentOps(doc, [op])),
+    applyDocumentBatches: () => blocked(ops.applyDocumentBatches(doc, [[op]])),
+    changeListFormat: () =>
+      blocked(
+        changeListFormat(doc, {
+          sourceNumId: 1,
+          level: 0,
+          numFmt: "decimal",
+          mode: { type: "editing" },
+        }),
+      ),
+    removeContentControl: () =>
+      sync(() => removeContentControl(doc, { tag: "name" })),
+    setContentControlContent: () =>
+      sync(() => setContentControlContent(doc, { tag: "name" }, "updated")),
+    setContentControlValue: () =>
+      sync(() =>
+        setContentControlValue(
+          doc,
+          { tag: "name" },
+          { kind: "checkbox", checked: true },
+        ),
+      ),
+    ensureWatermarkHeaderCoverage: () =>
+      sync(() =>
+        ensureWatermarkHeaderCoverage(doc, { kind: "text", text: "Draft" }),
+      ),
+    setDocumentWatermark: () =>
+      sync(() => setDocumentWatermark(doc, undefined)),
+    createDocx: () => writer(createDocx(doc)),
+    repackDocx: () => writer(repackDocx(doc)),
+    repackDocxFromRaw: () => writer(repackDocxFromRaw(doc, raw)),
+    serializeDocumentToDocx: () => writer(serializeDocumentToDocx(doc)),
+    serializeCanonicalSave: () =>
+      writer(
+        serializeCanonicalSave({ snapshot: { ...snapshot, document: doc } }),
+      ),
+    attemptSelectiveSave: () =>
+      writer(
+        attemptSelectiveSave(doc, bytes, {
+          structuralChange: false,
+          changedParaIds: new Set(),
+          hasUntrackedChanges: false,
+        }),
+      ),
+    serializeDocument: () => sync(() => serializeDocument(doc)),
+    serializeDocumentPart: () => sync(() => serializeDocumentPart(doc)),
+  });
+});
+test("combined edits keep protection from any input", async () => {
+  const plain = (await openOwnedCanonicalDocx(await createEmptyDocx())).unwrap()
+    .document;
+  const locked = structuredClone(plain);
+  protectDocument(locked);
+  const edit = ops.combineEditEffects(plain, []);
+  const protectedEdit = ops.combineEditEffects(locked, []);
+  for (const combined of [
+    ops.combineEdits(locked, [edit]),
+    ops.combineEdits(plain, [protectedEdit, edit]),
+  ]) {
+    expect(isProtectedDocument(combined.document)).toBe(true);
+    expect(combined.document.originalBuffer).toBeUndefined();
+  }
+  expect(isProtectedDocument(plain)).toBe(false);
+});
+
+test("classified session operations cannot publish edits or capture a save", async () => {
+  const { document } = (
+    await openOwnedCanonicalDocx(await createEmptyDocx())
+  ).unwrap();
+  protectDocument(document);
+  const session = createCanonicalSession(document).unwrap();
+  const state = EditorState.create({ doc: session.projection.doc });
+  const selection = session.projection.selectionAt(state).unwrap();
+  const at = selection.head;
+  const insert = {
+    type: "insertText",
+    at,
+    text: "test",
+    runProps: {},
+  } as const;
+  const intent = {
+    type: "joinParagraphs",
+    story: at.story,
+    blockId: at.blockId,
+    nextBlockId: "11111111",
+  } as const;
+  const refused = (result: { isErr: () => boolean }) =>
+    expect(result.isErr()).toBe(true);
+  await exercise(sessionAccess, {
+    fork: () => refused(session.fork()),
+    captureSaveSnapshot: () =>
+      expect(() => session.captureSaveSnapshot()).toThrow(PROTECTED_READ_ONLY),
+    beginSaveBaseline: () => expect(session.beginSaveBaseline(0)).toBe(false),
+    completeSaveBaseline: () =>
+      expect(session.completeSaveBaseline(0, document)).toBe(false),
+    setMode: () => {
+      session.setMode({ type: "suggesting", author: "Editor" });
+      expect(session.editingMode).toBe("editing");
+    },
+    adoptIdLease: () => refused(session.adoptIdLease({ blocks: [] })),
+    extendIdLease: () => refused(session.extendIdLease({ blocks: [] })),
+    beginComposition: () => refused(session.beginComposition()),
+    prepareReplace: () =>
+      refused(session.prepareReplace(state, { from: 1, to: 1, text: "edit" })),
+    prepareCellSelectionStructure: () =>
+      refused(session.prepareCellSelectionStructure(state, () => intent)),
+    prepareIntent: () => refused(session.prepareIntent(state, intent)),
+    prepareIntents: () =>
+      refused(session.prepareIntents(state, { intents: [intent] })),
+    prepareOps: () => refused(session.prepareOps(state, [insert], selection)),
+    beginVerifiedOperationStaging: () =>
+      expect(() =>
+        session.beginVerifiedOperationStaging(Symbol(), "edit"),
+      ).toThrow("Only the public-operation compiler"),
+    prepareDerivedUpdate: () =>
+      refused(session.prepareDerivedUpdate(state, [insert])),
+    prepareSplit: () => refused(session.prepareSplit(state)),
+    prepareJoin: () => refused(session.prepareJoin(state, "forward")),
+    prepareResolve: () =>
+      refused(
+        session.prepareResolve(state, {
+          revisionIds: [1],
+          resolution: "accept",
+        }),
+      ),
+    prepareSuggestion: () =>
+      refused(
+        session.prepareSuggestion(state, {
+          suggestionId: "s",
+          author: "Editor",
+          date: "2026-01-01",
+          resolution: "reject",
+        }),
+      ),
+    prepareBatches: () => refused(session.prepareBatches(state, [[insert]])),
+    prepareOperations: () =>
+      refused(session.prepareOperations(state, [insert])),
+    prepareRemote: () =>
+      refused(session.prepareRemote(state, { type: "rebased", batches: [] })),
+    prepareReturnedText: () =>
+      refused(
+        session.prepareReturnedText(state, {
+          at,
+          runs: [{ text: "returned" }],
+        }),
+      ),
+    prepareUndo: () => refused(session.prepareUndo(state)),
+    prepareRedo: () => refused(session.prepareRedo(state)),
+  });
+  expect(session.version).toBe(0);
+  expect(session.isComposing).toBe(false);
 });

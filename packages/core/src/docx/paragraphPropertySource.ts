@@ -37,7 +37,6 @@ import {
 import { copyNormalizedSourceParts } from "./normalizedSourceParts";
 import { parseParagraphProperties } from "./paragraphProperties";
 import { visitDocxParagraphs } from "./paragraphTraversal";
-import { isProtectedDocument, protectDocument } from "./protectedDocument";
 import {
   copyPositionalParagraphId,
   copyProsePositionalParagraphId,
@@ -1071,7 +1070,6 @@ export const cloneDocumentWithParagraphPropertySources = (
   recordDocumentBuilt("copy");
   const document = readModel(model);
   const cloned = structuredClone(document);
-  if (isProtectedDocument(model)) protectDocument(cloned);
   const sources = paragraphsIn(document);
   const targets = paragraphsIn(cloned);
   if (sources.length !== targets.length) {

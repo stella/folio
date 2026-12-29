@@ -24,6 +24,7 @@ import {
   propertyTestTimeout,
 } from "../../../../test/property-testing";
 import { requireMarkType } from "../../../../test/schemaTypes";
+import { editorAccess } from "../../typecheck/protectedAccess.typecheck";
 import { createSuggestionModePlugin } from "../__tests__/reference-editor/suggestionMode";
 import { createFolioAIEditSnapshot } from "../ai-edits/snapshot";
 import type { FolioDocumentOperationStory } from "../document-operations";
@@ -76,6 +77,8 @@ import type { Document, Paragraph, ParagraphContent } from "../types/document";
 import { DOCUMENT_EDIT_KIND } from "../types/documentEditKind";
 import { createEmptyDocument } from "../utils/createDocument";
 import { resolveCanonicalReviewRange } from "./canonicalReview";
+import { createFolioEditor } from "./folioEditor";
+import { createFolioEditorEmitter } from "./folioEditorEvents";
 import { createHeaderFooterEditorManager } from "./headerFooterEditorManager";
 import {
   createHiddenEditorClipboardHandlers,
@@ -382,7 +385,7 @@ describe("createHiddenEditorClipboardHandlers", () => {
   });
 });
 
-test("a protected document keeps the mounted editor read-only even when editing is requested", () => {
+test("a protected document keeps the mounted editor read-only even when editing is requested", async () => {
   const releaseDom = acquireHarnessDom();
   const host = document.createElement("div");
   document.body.append(host);
@@ -395,6 +398,8 @@ test("a protected document keeps the mounted editor read-only even when editing 
     getHost: () => host,
     getDocument: () => source,
     getDocumentContext: () => source,
+    onSessionRefusal: (_reason, ground) =>
+      expect(ground.condition).toBe("notEditable"),
     getReadOnly: () => false,
   });
   const manager = createHiddenEditorManager(deps);
@@ -402,15 +407,137 @@ test("a protected document keeps the mounted editor read-only even when editing 
     manager.ensureView();
     const view = manager.getView() ?? panic("Expected body editor");
     expect(view.editable).toBe(false);
-    manager.api.setCanonicalMode({ type: "editing" });
-    manager.api.setSelection(1, 5);
+    const editor = createFolioEditor({
+      getEditorApi: () => manager.api,
+      getLayout: () => null,
+      runLayout: () => {},
+      emitter: createFolioEditorEmitter(),
+    });
+    editor.setSelection(1, 5);
     expect(view.state.selection.empty).toBe(false);
-    expect(
-      manager.api.executeCommand((state, dispatch) => {
-        dispatch?.(state.tr.insertText("changed"));
-        return true;
-      }),
-    ).toBe(false);
+    const story = { story: "main", view } as const;
+    const intent = { from: 1, to: 5, text: "Changed" };
+    const calls: Record<string, () => unknown> = {
+      getDocx: async () => expect(await editor.getDocx()).toBeNull(),
+      markCanonicalSaved: () => editor.markCanonicalSaved(0),
+      captureCanonicalSave: () =>
+        expect(editor.captureCanonicalSave()).toBeNull(),
+      isCanonicalSaveCurrent: () =>
+        expect(editor.isCanonicalSaveCurrent(0)).toBe(false),
+      observeCanonicalSaves: () =>
+        expect(
+          editor.observeCanonicalSaves({
+            onCommit: () => panic("Unexpected save"),
+            onError: () => panic("Unexpected save error"),
+          }),
+        ).toBeNull(),
+      setCanonicalMode: () =>
+        expect(
+          editor.setCanonicalMode({ type: "suggesting", author: "Reviewer" }),
+        ).toBe(false),
+      applyCanonicalStoryHistory: () =>
+        editor.applyCanonicalStoryHistory({ ...story, direction: "undo" }),
+      updateCanonicalInputLifecycle: () =>
+        expect(editor.updateCanonicalInputLifecycle("beginComposition")).toBe(
+          false,
+        ),
+      applyCanonicalComment: () =>
+        expect(
+          editor.applyCanonicalComment({ type: "delete", id: 1 })?.status,
+        ).toBe("refused"),
+      applyCanonicalSectionProperties: () =>
+        expect(editor.applyCanonicalSectionProperties({})?.status).toBe(
+          "refused",
+        ),
+      applyCanonicalOperations: () =>
+        expect(
+          editor.applyCanonicalOperations([
+            {
+              type: "insertText",
+              at: { story: "main", blockId: "12345678", offset: 0 },
+              text: "edit",
+              runProps: {},
+            },
+          ]),
+        ).toBe(false),
+      replaceCanonicalStoryText: () =>
+        expect(editor.replaceCanonicalStoryText({ ...story, intent })).toBe(
+          false,
+        ),
+      applyCanonicalStoryStructure: () =>
+        expect(
+          editor.applyCanonicalStoryStructure({ ...story, type: "split" }),
+        ).toBe(false),
+      cutCanonicalStory: () =>
+        editor.cutCanonicalStory({
+          ...story,
+          event: new ClipboardEvent("cut"),
+        }),
+      pasteCanonicalStory: () =>
+        editor.pasteCanonicalStory({
+          ...story,
+          event: new ClipboardEvent("paste"),
+          slice: view.state.selection.content(),
+        }),
+      applyCanonicalDocumentOperations: () =>
+        expect(
+          editor.applyCanonicalDocumentOperations({
+            undefinedReferences: "refuse",
+            snapshot: createFolioAIEditSnapshot(view.state.doc),
+            batch: {
+              version: 1,
+              mode: "direct",
+              operations: [
+                {
+                  id: "public",
+                  type: "replaceInBlock",
+                  blockId: "12345678",
+                  find: "Read",
+                  replace: "End",
+                },
+              ],
+            },
+          })?.applied ?? [],
+        ).toEqual([]),
+      undoCanonicalDocumentOperations: () =>
+        expect(
+          editor.undoCanonicalDocumentOperations({
+            type: "documentOperationUndo",
+            id: "missing",
+          })?.status,
+        ).not.toBe("undone"),
+      resolveCanonicalRevisions: () =>
+        expect(editor.resolveCanonicalRevisions([1], "accept")).toBe(false),
+      resolveCanonicalSuggestion: () =>
+        expect(
+          editor.resolveCanonicalSuggestion("s", "reject", "Reviewer"),
+        ).toBe(false),
+      executeCommand: () =>
+        expect(
+          editor.executeCommand((state, dispatch) => {
+            dispatch?.(state.tr.insertText("changed"));
+            return true;
+          }),
+        ).toBe(false),
+      undo: () => editor.undo(),
+      redo: () => editor.redo(),
+      insertField: () =>
+        expect(
+          editor.insertField({ instruction: "PAGE", displayText: "1" }),
+        ).toBe(false),
+      updateFields: async () => expect(await editor.updateFields()).toBe(false),
+      autocomplete: () => expect(editor.autocomplete.accept()).toBe(false),
+    };
+    const required = Object.entries(editorAccess)
+      .filter(([, kind]) => kind === "edit" || kind === "save")
+      .map(([key]) => key);
+    expect(Object.keys(calls).sort()).toEqual(required.sort());
+    const version = editor.getCanonicalCommittedVersion();
+    for (const key of required) {
+      await calls[key]();
+      expect(editor.getCanonicalCommittedVersion()).toEqual(version);
+      expect(view.state.doc.textContent).toBe("Read");
+    }
     expect(view.state.doc.textContent).toBe("Read");
     expect(manager.api.captureCanonicalSave()).toBeNull();
     expect(manager.api.isCanonicalSaveCurrent(0)).toBe(false);
