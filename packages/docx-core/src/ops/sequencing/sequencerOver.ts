@@ -1,9 +1,10 @@
 import type { Document } from "../../model/document";
 import { validateOpsDocument } from "../contract";
+import { itemBefore } from "../listItems";
 import { DOCUMENT_OP_TYPES, type DocumentOp } from "../types";
 import { captureDocumentOp, restoreDocumentOp } from "../wire";
 import { applyRebasedBatch } from "./continuedInsertion";
-import { removalConflict } from "./dependentContent";
+import { dependentChanges, removalConflict } from "./dependentContent";
 import {
   BATCH_REJECTION_REASONS,
   BatchRejection,
@@ -43,6 +44,7 @@ export const sequencerOver = (
   const leases = leaseTable.value;
   let current = document;
   const journal: SequencedBatch[] = [];
+  const changes: string[][] = [];
   // What each journaled batch joined, which its broadcast does not say.
   const absorbed: BatchAbsorptions[] = [];
   // The paragraph lengths its splits found, which it does not say either.
@@ -127,8 +129,21 @@ export const sequencerOver = (
       );
     }
     const { ops: settledOps, applied } = settled.value;
-    const conflict = removalConflict(current, applied.document, batch, over);
-    if (conflict) return reject(conflict);
+    const { changed, removed } = dependentChanges(
+      current,
+      applied.document,
+      settledOps,
+      applied.retired,
+    );
+    if (removed.size)
+      for (const earlier of over) {
+        if (earlier.actor === batch.actor) continue;
+        const conflict = removalConflict(
+          removed,
+          itemBefore(changes, earlier.revision) ?? ["*"],
+        );
+        if (conflict) return reject(conflict);
+      }
     const leased = leases.check(batch.actor, applied.document);
     if (leased.isErr()) {
       return reject(
@@ -171,6 +186,7 @@ export const sequencerOver = (
     };
     const wire = validateSequencedBatch(sequenced);
     if (wire.isErr()) return reject(wire.error);
+    changes.push(changed);
     journal.push(wire.value);
     absorbed.push(applied.absorbedRevisions);
     splitLengths.push(applied.splitLengths);

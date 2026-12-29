@@ -9,6 +9,8 @@ import {
   type Paragraph,
   type Run,
 } from "../../../model/document";
+import { paragraphNumberingReference } from "../../../model/paragraphNumbering";
+import { formatParaId } from "../../ids";
 import {
   DOCUMENT_OP_SCHEMA_VERSION,
   type DocumentOp,
@@ -16,6 +18,7 @@ import {
 } from "../../types";
 import { applyBatch } from "../applyBatch";
 import { createClient } from "../client";
+import { dependentChanges, removalConflict } from "../dependentContent";
 import type { DocumentBatch } from "../envelope";
 import { createSequencer } from "../sequencer";
 
@@ -376,3 +379,475 @@ test.each(["undo", "redo"] as const)(
     expect(room.document).toEqual(edited);
   },
 );
+
+test.each(["accept", "reject"] as const)(
+  "a note added inside a tracked row survives a late %s",
+  (action) => {
+    const { document, remove } = fixture("row", action);
+    const room = createSequencer(document);
+    room.grantIdLease("B").unwrap();
+    const add = batch("B", "note", {
+      type: "addNote",
+      at: at("00000004", 1),
+      note: {
+        type: "footnote",
+        id: 1,
+        content: [paragraph("00000006", "Important caveat")],
+      },
+    });
+    expect(room.submit(add).type).toBe("ack");
+    const before = room.document;
+    expect(room.submit(remove).type).toBe("reject");
+    expect(room.document).toBe(before);
+  },
+);
+
+test("accepting a deletion leaves an image added inside it for review", () => {
+  const { document, remove, change } = fixture("image", "accept");
+  const host = itemAt(document.package.document.content, 0);
+  const resize = itemAt(change.ops, 0);
+  if (host.type !== "paragraph" || resize.type !== "setDrawing")
+    throw new Error("Missing image");
+  const tracked = itemAt(host.content, 1);
+  if (tracked.type !== "deletion") throw new Error("Missing deletion");
+  tracked.content = [run("Pay")];
+  const room = createSequencer(document);
+  const edit = batch("B", "drawing", {
+    type: "insertContent",
+    at: at("00000001", 6),
+    slice: {
+      openStart: 1,
+      openEnd: 0,
+      content: [
+        {
+          type: "deletion",
+          info: stamp(7),
+          content: [
+            {
+              type: "run",
+              content: [{ type: "drawing", image: resize.expected }],
+            },
+          ],
+        },
+      ],
+    },
+  });
+  expect(room.submit(edit).type).toBe("ack");
+  const before = room.document;
+  expect(room.submit(remove).type).toBe("reject");
+  expect(room.document).toBe(before);
+});
+
+test("a reply on a note stays with its reference", () => {
+  const { document, remove } = fixture("footnote", "accept");
+  const reply = fixture("reply", "reject");
+  const body = document.package.footnotes?.at(0)?.content.at(0);
+  if (body?.type !== "paragraph") throw new Error("Missing note");
+  body.content.unshift({ type: "commentRangeStart", id: 1 });
+  body.content.push(
+    { type: "commentRangeEnd", id: 1 },
+    { type: "commentReference", id: 1 },
+  );
+  document.package.document.comments = [
+    {
+      id: 1,
+      author: "A",
+      anchorKind: "range",
+      content: [paragraph("00000006", "question")],
+    },
+  ];
+  const room = createSequencer(document);
+  room.grantIdLease("B").unwrap();
+  const op = itemAt(reply.change.ops, 0);
+  if (op.type !== "createComment") throw new Error("Missing reply");
+  expect(
+    room.submit(
+      batch("B", "reply", {
+        ...op,
+        comment: { ...op.comment, content: [paragraph("00000007", "answer")] },
+      }),
+    ).type,
+  ).toBe("ack");
+  expect(room.submit(remove).type).toBe("reject");
+});
+
+test("a colleague undoing their note edit still calls for a fresh decision", () => {
+  const { document, remove, change } = fixture("footnote", "accept");
+  const room = createSequencer(document);
+  room.grantIdLease("B").unwrap();
+  expect(room.submit(change).type).toBe("ack");
+  const inverse = applyBatch(document, change.ops).unwrap().inverse;
+  expect(
+    room.submit({ ...change, baseRev: 1, opId: "undo", ops: inverse }).type,
+  ).toBe("ack");
+  expect(room.document).toEqual(document);
+  expect(room.submit(remove).type).toBe("reject");
+});
+
+test("a second waiting decision still sees the edit after the first decision is refused", () => {
+  const { document, remove } = fixture("footnote", "reject");
+  const row = fixture("row", "reject");
+  const table = itemAt(row.document.package.document.content, 1);
+  if (table.type !== "table") throw new Error("Missing table");
+  const first = itemAt(table.rows, 0);
+  first.structuralChange = { type: "tableRowInsertion", info: stamp(9) };
+  itemAt(first.cells, 0).content = [
+    itemAt(document.package.document.content, 0),
+  ];
+  document.package.document.content[0] = table;
+  const room = createSequencer(document);
+  room.grantIdLease("B").unwrap();
+  const reviewer = createClient(document);
+  reviewer.enqueue(remove).unwrap();
+  expect(reviewer.nextSubmission()).toEqual(remove);
+  reviewer
+    .enqueue(
+      batch("A", "row", {
+        type: "resolveRevision",
+        story: "main",
+        decision: "reject",
+        revisionIds: [9],
+      }),
+    )
+    .unwrap();
+  expect(
+    room.submit(
+      batch("B", "typing", {
+        type: "insertText",
+        at: at("00000004", 3, { kind: "footnote", id: 1 }),
+        text: " 30",
+        runProps: "inherit",
+      }),
+    ).type,
+  ).toBe("ack");
+  reviewer.receiveBroadcast(itemAt(room.broadcasts, 0)).unwrap();
+  const answer = room.submit(remove);
+  if (answer.type !== "reject") throw new Error("Expected first refusal");
+  reviewer.receiveReject(answer);
+  expect(reviewer.nextSubmission()).toBeUndefined();
+  expect(reviewer.notices.map((n) => n.opId).toSorted()).toEqual([
+    "remove",
+    "row",
+  ]);
+  expect(reviewer.document).toEqual(room.document);
+});
+
+test.each(["footnote", "endnote"] as const)(
+  "pasting over a %s with a new note under its number stays guarded",
+  (kind) => {
+    const { document, change } = fixture(kind, "delete");
+    const room = createSequencer(document);
+    room.grantIdLease("A").unwrap();
+    const story = { kind, id: 1 } as const;
+    expect(
+      room.submit(
+        batch("B", "typing", {
+          type: "insertText",
+          at: at("00000004", 3, story),
+          text: " 30",
+          runProps: "inherit",
+        }),
+      ).type,
+    ).toBe("ack");
+    const request = {
+      ...change,
+      actor: "A",
+      opId: "paste",
+      ops: [
+        { type: "deleteRange", from: at("00000001", 0), to: at("00000001", 4) },
+        {
+          type: "insertText",
+          at: at("00000001", 0),
+          text: "Fee",
+          runProps: "inherit",
+        },
+        {
+          type: "addNote",
+          at: at("00000001", 3),
+          note: {
+            type: kind,
+            id: 1,
+            content: [paragraph("00000004", "gross")],
+          },
+        },
+      ] satisfies DocumentOp[],
+    };
+    expect(room.submit(request).type).toBe("reject");
+    expect(room.submit({ ...request, opId: "fresh", baseRev: 1 }).type).toBe(
+      "ack",
+    );
+  },
+);
+
+test.each(["header", "footer"] as const)(
+  "a section break keeps an edited %s visible",
+  (kind) => {
+    const host = paragraph("00000001", "Pay");
+    host.sectionProperties =
+      kind === "header"
+        ? { headerReferences: [{ type: "default", rId: "rId1" }] }
+        : { footerReferences: [{ type: "default", rId: "rId1" }] };
+    const document: Document = {
+      package: {
+        readerCaptures: NO_READER_CAPTURES,
+        document: { content: [host, paragraph("00000003", "Q")] },
+      },
+    };
+    document.package[kind === "header" ? "headers" : "footers"] = new Map([
+      [
+        "rId1",
+        {
+          type: kind,
+          hdrFtrType: "default",
+          content: [paragraph("00000004", "net")],
+        },
+      ],
+    ]);
+    const room = createSequencer(document);
+    room.grantIdLease("B").unwrap();
+    expect(
+      room.submit(batch("B", "edit", typed({ kind, rId: "rId1" }))).type,
+    ).toBe("ack");
+    expect(
+      room.submit(
+        batch("A", "join", {
+          type: "joinBlocks",
+          story: "main",
+          blockId: "00000001",
+          nextBlockId: "00000003",
+          sectionBoundary: "remove",
+        }),
+      ).type,
+    ).toBe("reject");
+  },
+);
+
+test.each(["box", "row"] as const)(
+  "joining paragraphs in a %s preserves typing in the retired paragraph",
+  (kind) => {
+    const { document } = fixture(kind, "reject");
+    const content = document.package.document.content;
+    const host = itemAt(content, 0);
+    const table = itemAt(content, 1);
+    let body;
+    if (table.type === "table") {
+      const row = itemAt(table.rows, 0);
+      delete row.structuralChange;
+      body = itemAt(row.cells, 0).content;
+    } else if (host.type === "paragraph") {
+      const wrapper = itemAt(host.content, 1);
+      if (wrapper.type !== "insertion") throw new Error("Missing box");
+      const node = itemAt(wrapper.content, 0);
+      if (node.type !== "run") throw new Error("Missing run");
+      const leaf = itemAt(node.content, 0);
+      if (leaf.type === "shape") body = leaf.shape.textBody?.content;
+      host.content = [node];
+    }
+    if (!body) throw new Error("Missing body");
+    body.push(paragraph("00000002", "due"));
+    const room = createSequencer(document);
+    expect(
+      room.submit(
+        batch("B", "typing", {
+          type: "insertText",
+          at: at("00000004", 2),
+          text: " 30",
+          runProps: "inherit",
+        }),
+      ).type,
+    ).toBe("ack");
+    const join = batch("A", "join", {
+      type: "joinBlocks",
+      story: "main",
+      blockId: "00000004",
+      nextBlockId: "00000002",
+    });
+    const joined = applyBatch(room.document, join.ops).unwrap();
+    expect(
+      dependentChanges(room.document, joined.document, join.ops).removed.size,
+    ).toBe(0);
+    // The box join has no sequenced effect yet. Check the guard above,
+    // independently of whether that effect can be broadcast.
+    if (kind === "row") expect(room.submit(join).type).toBe("ack");
+  },
+);
+
+test("an unknown nested node cannot be silently removed", () => {
+  const { document } = fixture("row", "reject");
+  const after = structuredClone(document);
+  const table = itemAt(document.package.document.content, 1);
+  if (table.type !== "table") throw new Error("Missing table");
+  Object.assign(itemAt(itemAt(itemAt(table.rows, 0).cells, 0).content, 0), {
+    type: "futureBlock",
+  });
+  after.package.document.content.splice(1, 1);
+  expect(
+    removalConflict(dependentChanges(document, after).removed, []),
+  ).toBeDefined();
+});
+
+test("reusing both comment and paragraph ids does not preserve the edited thread", () => {
+  const { document } = fixture("reply", "reject");
+  const room = createSequencer(document);
+  room.grantIdLease("A").unwrap();
+  expect(
+    room.submit(
+      batch("B", "edit", {
+        type: "updateCommentContent",
+        id: 1,
+        content: [paragraph("00000004", "net 30")],
+      }),
+    ).type,
+  ).toBe("ack");
+  const request = {
+    ...batch("A", "replace", { type: "deleteComment", scope: "thread", id: 1 }),
+    ops: [
+      { type: "deleteComment", scope: "thread", id: 1 },
+      {
+        type: "createComment",
+        anchor: {
+          kind: "range",
+          from: at("00000001", 0),
+          to: at("00000001", 2),
+        },
+        comment: {
+          id: 1,
+          author: "A",
+          content: [paragraph("00000004", "gross")],
+        },
+      },
+    ] satisfies DocumentOp[],
+  };
+  expect(room.submit(request).type).toBe("reject");
+  expect(room.submit({ ...request, baseRev: 1, opId: "fresh" })).toMatchObject({
+    type: "ack",
+  });
+});
+
+// Paired deletion and insertion as produced by replaceInBlock.
+test("forty numbered replacements stay reviewable while a colleague edits other parts", () => {
+  const terms = [
+    ["deliver the ordered goods within", "30", "20"],
+    ["acknowledge a complaint within", "10", "5"],
+    ["keep inspection records for", "365", "730"],
+    ["notify the buyer of a delay within", "4", "2"],
+    ["replace a defective item within", "14", "7"],
+    ["return loaned equipment within", "21", "14"],
+    ["send the final invoice within", "15", "10"],
+    ["submit a quarterly forecast at least", "10", "20"],
+    ["provide an audit report within", "60", "45"],
+    ["respond to a warranty claim within", "8", "3"],
+  ] as const;
+
+  const content = [
+    "Equipment",
+    "Spare parts",
+    "Consumables",
+    "Support",
+  ].flatMap((title, group) =>
+    terms.map(([obligation, old, next], index) => {
+      const i = group * 10 + index;
+      const clause = paragraph(
+        formatParaId(1001 + i),
+        title + " — The supplier shall " + obligation + " ",
+      );
+      clause.formatting = {
+        numPr: paragraphNumberingReference({ numId: 1, ilvl: 0 }),
+      };
+      clause.content.push(
+        { type: "deletion", info: stamp(2 * i + 1), content: [run(old)] },
+        { type: "insertion", info: stamp(2 * i + 2), content: [run(next)] },
+        run(" days of the relevant notice."),
+      );
+      return clause;
+    }),
+  );
+  const doc: Document = {
+    package: {
+      readerCaptures: NO_READER_CAPTURES,
+      document: { content },
+      numbering: {
+        abstractNums: [
+          {
+            abstractNumId: 1,
+            levels: [{ ilvl: 0, numFmt: "decimal", lvlText: "%1." }],
+          },
+        ],
+        nums: [{ numId: 1, abstractNumId: 1 }],
+      },
+    },
+  };
+  const p = (n: number, text: string) =>
+    paragraph(formatParaId(1000 + n), text);
+  const host = p(50, "General terms");
+  host.content.unshift({ type: "commentRangeStart", id: 2 });
+  host.content.push(
+    { type: "commentRangeEnd", id: 2 },
+    { type: "commentReference", id: 2 },
+    { type: "run", content: [{ type: "footnoteRef", id: 1 }] },
+  );
+  doc.package.document.content.push(
+    host,
+    {
+      type: "table",
+      columnWidths: [2400],
+      rows: [
+        {
+          type: "tableRow",
+          cells: [{ type: "tableCell", content: [p(53, "Schedule")] }],
+        },
+      ],
+    },
+    p(55, "Signatures"),
+  );
+  doc.package.document.comments = [
+    { id: 2, author: "B", anchorKind: "range", content: [p(51, "Draft")] },
+  ];
+  doc.package.footnotes = [
+    { type: "footnote", id: 1, content: [p(52, "Note")] },
+  ];
+  doc.package.headers = new Map([
+    [
+      "rIdH",
+      { type: "header", hdrFtrType: "default", content: [p(54, "Annex")] },
+    ],
+  ]);
+  doc.package.document.finalSectionProperties = {
+    headerReferences: [{ type: "default", rId: "rIdH" }],
+  };
+
+  const room = createSequencer(doc);
+  for (let i = 0; i < 40; i++) {
+    const baseRev = room.headRev;
+    const which = i % 4;
+    const story: OpStory =
+      which === 0
+        ? { kind: "footnote", id: 1 }
+        : which === 2
+          ? { kind: "header", rId: "rIdH" }
+          : "main";
+    const blockId = formatParaId(itemAt([1052, 1051, 1054, 1053], which));
+    const edit: DocumentOp =
+      which === 1
+        ? {
+            type: "updateCommentContent",
+            id: 2,
+            content: [p(51, "Revised " + i)],
+          }
+        : {
+            type: "insertText",
+            at: at(blockId, 1, story),
+            text: "!",
+            runProps: "inherit",
+          };
+    const request = batch("B", "edit" + i, edit);
+    expect(room.submit({ ...request, baseRev }).type).toBe("ack");
+    const decision = batch("A", "review" + i, {
+      type: "resolveRevision",
+      story: "main",
+      decision: "accept",
+      revisionIds: [2 * i + 1, 2 * i + 2],
+    });
+    expect(room.submit({ ...decision, baseRev }).type).toBe("ack");
+  }
+});

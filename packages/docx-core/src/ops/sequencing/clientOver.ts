@@ -25,7 +25,7 @@ import type {
 } from "./client";
 import { CLIENT_BATCH_KINDS, type ClientBatchOps } from "./clientBatchKinds";
 import { applyRebasedBatch } from "./continuedInsertion";
-import { removalConflict } from "./dependentContent";
+import { dependentChanges, removalConflict } from "./dependentContent";
 import {
   BATCH_REJECTION_REASONS,
   BatchRejection,
@@ -72,6 +72,7 @@ type PendingEntry = {
   status: (typeof PENDING_STATUSES)[keyof typeof PENDING_STATUSES];
   /** How often its text was typed again; absent unless its author typed it. */
   returns?: number;
+  unseen?: Set<string>;
 };
 
 /** How often one text is typed again before its refusal stands. */
@@ -348,14 +349,11 @@ export const clientOver = (
       ops: settled.value.ops,
     };
     const redone = settled.value.applied;
-    // A queued batch will be sent at the new head. Check the content
-    // it would remove before losing the evidence of the foreign edit.
-    if (entry.status === PENDING_STATUSES.QUEUED) {
+    if (entry.status === PENDING_STATUSES.QUEUED && entry.unseen) {
       const conflict = removalConflict(
-        fresh,
-        redone.document,
-        entry.batch,
-        leading,
+        dependentChanges(fresh, redone.document, moved.ops, redone.retired)
+          .removed,
+        [...entry.unseen],
       );
       if (conflict) return Result.err(conflict);
     }
@@ -1064,6 +1062,19 @@ export const clientOver = (
               "A broadcast reuses a pending operation id under another actor.",
           }),
         );
+      }
+      // Measure on confirmed documents: an earlier pending removal may
+      // temporarily hide this part, then expose it when refused.
+      let changed: string[] | undefined;
+      for (const entry of entries) {
+        if (
+          entry.status !== PENDING_STATUSES.QUEUED ||
+          entry.batch.actor === next.actor
+        )
+          continue;
+        changed ??= dependentChanges(confirmed, applied.value.document).changed;
+        entry.unseen ??= new Set();
+        for (const key of changed) entry.unseen.add(key);
       }
       const previous = current;
       const previousEntries = entries.slice();

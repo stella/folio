@@ -28,6 +28,13 @@ batch's base. The sequencer checks against the submitted base. Each
 connection should use a distinct actor. Two tabs of the same user count
 as different actors. A fresh decision can include the other tab’s changes.
 
+The authority keeps changed keys beside each journal entry and rebuilds
+them on replay. A removal checks those keys against what disappears from
+the complete batch, including nested content and section links. A change
+that was later undone still calls for a fresh decision. Two copies of the
+same picture can share a relationship, so editing one can also require a
+fresh decision on the other.
+
 When a refusal requires a `replaced` change, the affected session clears
 both Undo and Redo and reports the counts through `onHistoryDrop`. Fresh
 edits start a new history.

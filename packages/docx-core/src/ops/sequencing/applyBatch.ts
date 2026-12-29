@@ -35,6 +35,7 @@ import {
   type SetRunPropsOp,
 } from "../types";
 import type { ClientBatchOps } from "./clientBatchKinds";
+import { dependentChanges } from "./dependentContent";
 import {
   NO_SEQUENCED_EFFECT,
   type SequencedBatch,
@@ -44,6 +45,7 @@ import { blockScopedEffect, TOUCHED_BLOCKS_EFFECT } from "./scope";
 import type { BatchAbsorptions, BatchSplitLengths } from "./transform";
 
 type AppliedBatch = {
+  retired?: Set<string>;
   document: Document;
   inverse: readonly DocumentOp[];
   effects: NonNullable<SequencedBatch["effects"]>;
@@ -296,6 +298,7 @@ const batchWith = (
   ops: readonly DocumentOp[],
 ): Result<AppliedBatch, DocumentOpRefusal> => {
   let current = document;
+  const retired = ops.length > 1 ? new Set<string>() : undefined;
   const inverses: (readonly DocumentOp[])[] = [];
   const effects: NonNullable<SequencedBatch["effects"]>[number][] = [];
   const absorbedRevisions: (readonly RevisionAbsorption[])[] = [];
@@ -392,6 +395,11 @@ const batchWith = (
         applied.value.touched,
       );
     }
+    // A later operation can reuse a removed paragraph, note or thread id.
+    if (retired) {
+      const delta = dependentChanges(current, applied.value.document, [op]);
+      for (const key of delta.removed) retired.add(key);
+    }
     current = applied.value.document;
     inverses.push(applied.value.inverse);
     effects.push(effect);
@@ -400,6 +408,7 @@ const batchWith = (
   }
   return Result.ok({
     document: current,
+    ...(retired ? { retired } : {}),
     inverse: inverses.reverse().flat(),
     effects,
     absorbedRevisions,

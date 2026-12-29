@@ -1,104 +1,201 @@
-import type { Document } from "../../model/document";
-import { editableDrawings } from "../drawings";
-import { findStoryBody } from "../stories";
-import { locateThroughTextBoxes } from "../textBoxRouting";
-import { DOCUMENT_OP_TYPES, type DocumentOp, type OpStory } from "../types";
-import {
-  BATCH_REJECTION_REASONS,
-  BatchRejection,
-  type DocumentBatch,
-  type SequencedBatch,
-} from "./envelope";
-import { operationStory, operationTargets } from "./rebase";
+import type {
+  BlockContent,
+  Document,
+  Endnote,
+  Footnote,
+  SectionProperties,
+} from "../../model/document";
+import { equalForStaleness } from "../equality";
+import { idKey } from "../ids";
+import { childNodes, fieldResultOf, type InlineNode } from "../leaves";
+import { changedListBounds } from "../listSplice";
+import type { DocumentOp } from "../types";
+import { BATCH_REJECTION_REASONS, BatchRejection } from "./envelope";
 
-const losesParagraph = (
-  before: Document,
-  after: Document,
-  story: OpStory,
-  id: string,
-) => {
-  const part = locateThroughTextBoxes(before, story, id);
-  if (
-    !part ||
-    !(
-      (part.story !== "main" && part.story.kind === "textBox") ||
-      part.location.list.some((step) => step.kind === "tableCell")
-    )
-  )
-    return false;
-  return !locateThroughTextBoxes(after, story, id);
+type Parts = Map<string, unknown[]>;
+const UNKNOWN = "*";
+
+const add = (parts: Parts, key: string, value: unknown) => {
+  const values = parts.get(key) ?? [];
+  values.push(value);
+  parts.set(key, values);
 };
 
-const losesDrawing = (
-  before: Document,
-  after: Document,
-  op: Extract<DocumentOp, { type: "setDrawing" }>,
-) => {
-  const { story, blockId } = op.at;
-  const count = (doc: Document) => {
-    const host = locateThroughTextBoxes(doc, story, blockId);
-    return host
-      ? editableDrawings(host.location.paragraph.content).filter(
-          ({ image }) => image.rId === op.image.rId,
-        ).length
-      : 0;
-  };
-  return count(before) > count(after);
+const bindings = (parts: Parts, section?: SectionProperties) => {
+  for (const ref of section?.headerReferences ?? [])
+    add(parts, `headers:${ref.rId}`, ref);
+  for (const ref of section?.footerReferences ?? [])
+    add(parts, `footers:${ref.rId}`, ref);
 };
 
-// Look up only the parts addressed by the intervening edit. A comment
-// operation's effect names the new reply as well as an edited root.
-const losesEdit = (before: Document, after: Document, batch: SequencedBatch) =>
-  batch.ops.some((op, index) => {
-    const effect = batch.effects?.at(index);
-    const touched = effect?.type === "touchedBlocks" ? effect : undefined;
-    if (
-      touched?.comments?.ids.some(
-        (id) =>
-          before.package.document.comments?.some((c) => c.id === id) &&
-          !after.package.document.comments?.some((c) => c.id === id),
-      )
-    )
-      return true;
-    const story = operationStory(op);
-    if (story === undefined) return false;
-    if (
-      story !== "main" &&
-      findStoryBody(before, story) &&
-      !findStoryBody(after, story)
-    )
-      return true;
-    if (
-      op.type === DOCUMENT_OP_TYPES.SET_DRAWING &&
-      losesDrawing(before, after, op)
-    )
-      return true;
-    return (touched?.blockIds ?? operationTargets(op))?.some((id) =>
-      losesParagraph(before, after, story, id),
-    );
-  });
+// Inspect only changed roots. A nested paragraph identifies the contents of
+// a cell or text box even when a decision names only its outermost host.
+const collect = (
+  parts: Parts,
+  nodes: readonly (InlineNode | BlockContent)[],
+  nested = false,
+): void => {
+  for (const node of nodes) {
+    switch (node.type) {
+      case "paragraph":
+        bindings(parts, node.sectionProperties);
+        if (nested)
+          add(parts, node.paraId ? `p:${idKey(node.paraId)}` : UNKNOWN, node);
+        collect(parts, node.content);
+        break;
+      case "table":
+        for (const row of node.rows)
+          for (const cell of row.cells) collect(parts, cell.content, true);
+        break;
+      case "blockCustomXml":
+      case "blockSdt":
+        collect(parts, node.content, nested);
+        break;
+      case "shape":
+        if (node.shape.textBody)
+          collect(parts, node.shape.textBody.content, true);
+        else add(parts, "shape", node);
+        break;
+      case "drawing":
+        add(parts, `image:${node.image.rId ?? ""}`, node);
+        break;
+      case "commentReference":
+        add(parts, `comment:${node.id}`, node);
+        break;
+      case "simpleField":
+      case "complexField":
+      case "inlineWrapper":
+      case "inlineSdt":
+      case "run":
+      case "hyperlink":
+      case "moveFrom":
+      case "moveTo":
+      case "insertion":
+      case "deletion":
+        collect(parts, fieldResultOf(node) ?? childNodes(node) ?? []);
+        break;
+      // Notes are compared by their surviving stories, including shared references.
+      case "footnoteRef":
+      case "endnoteRef":
+      case "noteMarker":
+      case "text":
+      case "tab":
+      case "break":
+      case "symbol":
+      case "fieldChar":
+      case "instrText":
+      case "softHyphen":
+      case "noBreakHyphen":
+      case "renderedPageBreak":
+      case "bookmarkStart":
+      case "bookmarkEnd":
+      case "commentRangeStart":
+      case "commentRangeEnd":
+      case "moveFromRangeStart":
+      case "moveFromRangeEnd":
+      case "moveToRangeStart":
+      case "moveToRangeEnd":
+      case "mathEquation":
+      case "preservedBlock":
+      case "preservedInline":
+      case "preservedXml":
+        break;
+      default: {
+        const unknown: never = node;
+        add(parts, UNKNOWN, unknown);
+      }
+    }
+  }
+};
 
-/** Compare the whole batch so a reference moved within it can survive. */
+const changedRoots = <T>(
+  a: readonly T[],
+  b: readonly T[],
+  visit: (value: T) => void,
+) => {
+  if (a === b) return;
+  const { start, previousEnd } = changedListBounds(a, b);
+  for (let i = start; i < previousEnd; i++) {
+    const item = a.at(i);
+    if (item !== undefined && item !== b.at(i)) visit(item);
+  }
+};
+
+const partsIn = ({ package: a }: Document, { package: b }: Document) => {
+  const parts: Parts = new Map();
+  if (a.document.finalSectionProperties !== b.document.finalSectionProperties)
+    bindings(parts, a.document.finalSectionProperties);
+  changedRoots(a.document.content, b.document.content, (node) =>
+    collect(parts, [node]),
+  );
+  changedRoots(
+    a.document.comments ?? [],
+    b.document.comments ?? [],
+    (comment) => {
+      add(parts, `comment:${comment.parentId ?? comment.id}`, comment);
+      collect(parts, comment.content, true);
+    },
+  );
+  for (const kind of ["footnotes", "endnotes"] as const) {
+    changedRoots<Footnote | Endnote>(a[kind] ?? [], b[kind] ?? [], (note) => {
+      add(parts, `${kind}:${note.id}`, note);
+      collect(parts, note.content, true);
+    });
+  }
+  for (const kind of ["headers", "footers"] as const) {
+    if (a[kind] === b[kind]) continue;
+    for (const [id, body] of a[kind] ?? []) {
+      if (body === b[kind]?.get(id)) continue;
+      add(parts, `${kind}:${id}`, body);
+      collect(parts, body.content);
+    }
+  }
+  return parts;
+};
+
+/** Compare a complete batch. A reference can move without losing its story. */
+export const dependentChanges = (
+  before: Document,
+  after: Document,
+  ops: readonly DocumentOp[] = [],
+  retired?: ReadonlySet<string>,
+) => {
+  const old = partsIn(before, after);
+  const next = partsIn(after, before);
+  const changed: string[] = [];
+  const removed = new Set<string>();
+  for (const key of new Set([...old.keys(), ...next.keys()])) {
+    const previous = old.get(key) ?? [],
+      current = next.get(key) ?? [];
+    if (equalForStaleness(previous, current)) continue;
+    changed.push(key);
+    if (
+      key === UNKNOWN ||
+      retired?.has(key) ||
+      current.length < previous.length
+    )
+      removed.add(key);
+  }
+  // A paragraph join retires an identity but keeps the contents.
+  for (const op of ops) {
+    if (op.type !== "joinBlocks") continue;
+    const first = op.survivor === "first";
+    const kept = first ? op.blockId : op.nextBlockId;
+    const lost = `p:${idKey(first ? op.nextBlockId : op.blockId)}`;
+    if (!retired?.has(lost) && next.has(`p:${idKey(kept)}`))
+      removed.delete(lost);
+  }
+  return { changed, removed };
+};
+
 export const removalConflict = (
-  before: Document,
-  after: Document,
-  request: DocumentBatch,
-  over: readonly SequencedBatch[],
-): BatchRejection | undefined => {
+  removed: ReadonlySet<string>,
+  changed: readonly string[],
+) => {
   if (
-    request.ops.every(
-      (op) =>
-        op.type === DOCUMENT_OP_TYPES.INSERT_TEXT ||
-        op.type === DOCUMENT_OP_TYPES.INSERT_CONTENT ||
-        op.type === DOCUMENT_OP_TYPES.JOIN_INLINE,
-    )
-  )
-    return undefined;
-  if (
-    over.some(
-      (batch) =>
-        batch.actor !== request.actor && losesEdit(before, after, batch),
-    )
+    removed.has(UNKNOWN) ||
+    (removed.size > 0 &&
+      changed.some((key) => key === UNKNOWN || removed.has(key)))
   )
     return new BatchRejection({
       reason: BATCH_REJECTION_REASONS.CONFLICT,
