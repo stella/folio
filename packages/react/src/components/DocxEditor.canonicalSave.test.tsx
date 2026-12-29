@@ -9,6 +9,7 @@ import { createRoot } from "react-dom/client";
 
 import { panic } from "better-result";
 import { afterAll, expect, spyOn, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import { TextSelection } from "prosemirror-state";
 import { IntlProvider } from "use-intl";
 
@@ -23,6 +24,7 @@ import { parseDocx } from "@stll/folio-core/docx/parser";
 import { createDocx, validateDocx } from "@stll/folio-core/docx/rezip";
 import type { SaveDiagnostic } from "@stll/folio-core/docx/saveDiagnostics";
 import { getFolioMessages } from "@stll/folio-core/i18n/messages";
+import { AutoSaveManager } from "@stll/folio-core/managers/AutoSaveManager";
 import { toProseDoc } from "@stll/folio-core/prosemirror/conversion/toProseDoc";
 import { paragraphChangeTrackerKey } from "@stll/folio-core/prosemirror/paragraphChangeTrackerMeta";
 import type { Comment } from "@stll/folio-core/types/content";
@@ -77,6 +79,85 @@ const createHostMutationObserver = () => {
     },
   };
 };
+
+const createSaveObserver = () => {
+  const errors: Error[] = [];
+  let saves = 0;
+  return {
+    errors,
+    onError: (error: Error) => errors.push(error),
+    onSave: () => {
+      saves++;
+    },
+    get saves() {
+      return saves;
+    },
+  };
+};
+
+test("password input permits reading but no save, export or autosave", async () => {
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  const editor = createRef<DocxEditorRef>();
+  const observer = createSaveObserver();
+  const key = "protected-docx-test";
+  const auto = new AutoSaveManager({ storageKey: key });
+  try {
+    const bytes = readFileSync(
+      new URL(
+        "../../../core/src/docx/encryption/fixtures/encrypted-agile-example.docx",
+        import.meta.url,
+      ),
+    );
+    await act(async () =>
+      root.render(
+        <IntlProvider
+          locale="en"
+          timeZone="UTC"
+          messages={getFolioMessages("en")}
+        >
+          <DocxEditor
+            ref={editor}
+            accessibleName="Document editor"
+            mode="editing"
+            password="Password1234_"
+            onSave={observer.onSave}
+            onError={observer.onError}
+            showToolbar={false}
+          />
+        </IntlProvider>,
+      ),
+    );
+    await act(async () => editor.current?.loadDocumentBuffer(bytes));
+    await act(async () => editor.current?.ensureEditorView({ focus: false }));
+    const api = editor.current?.getEditor() ?? panic("Expected editor");
+    const view = api.getView() ?? panic("Expected view");
+    expect(view.editable).toBe(false);
+    expect(view.state.doc.textContent.length).toBeGreaterThan(0);
+    expect(await editor.current?.save()).toBeNull();
+    expect(await api.getDocx()).toBeNull();
+    expect(observer.saves).toBe(0);
+    const model = editor.current?.getDocument() ?? panic("Expected model");
+    auto.onDocumentChanged(model);
+    expect(auto.save()).toBe(false);
+    expect(localStorage.getItem(key)).toBeNull();
+    expect(observer.errors).toEqual([]);
+    const plain = await createDocx(
+      createEmptyDocument({ initialText: "Plain" }),
+    );
+    await act(async () => editor.current?.loadDocumentBuffer(plain));
+    await act(async () => editor.current?.ensureEditorView({ focus: false }));
+    expect(editor.current?.getEditor()?.getView()?.editable).toBe(true);
+    expect(await editor.current?.save()).not.toBeNull();
+    expect(observer.saves).toBe(1);
+  } finally {
+    auto.destroy();
+    localStorage.removeItem(key);
+    await act(async () => root.unmount());
+    container.remove();
+  }
+}, 40000);
 
 test("document history shortcuts leave canonical history to the editor", async () => {
   const container = document.createElement("div");

@@ -1,3 +1,4 @@
+import { isProtectedDocument } from "../docx/protectedDocument";
 import type { Document } from "../types/document";
 /**
  * AutoSaveManager
@@ -160,6 +161,10 @@ export class AutoSaveManager extends Subscribable<AutoSaveSnapshot> {
 
   /** Update the current document. Triggers a debounced save if enabled. */
   onDocumentChanged(document: Document | null): void {
+    if (document && isProtectedDocument(document)) {
+      this.currentDocument = null;
+      return;
+    }
     this.currentDocument = document;
 
     if (

@@ -98,6 +98,7 @@ import {
 import { commentThreads } from "@stll/folio-core/docx/commentThreads";
 import { cloneDocumentWithParagraphPropertySources } from "@stll/folio-core/docx/document-clone";
 import { getCachedNumberingMap } from "@stll/folio-core/docx/numberingParser";
+import { isProtectedDocument } from "@stll/folio-core/docx/protectedDocument";
 import {
   findHeaderFooterOnPage,
   headerFooterPageSelector,
@@ -621,7 +622,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
       enableWheelZoom = true,
       keyboardShortcuts = DEFAULT_KEYBOARD_SHORTCUT_SCOPE,
       hostShortcuts: hostShortcutsProp,
-      readOnly: readOnlyProp = false,
+      readOnly: hostReadOnly = false,
       reviewDisplayMode,
       showCommentHighlights = true,
       autoOpenReviewSidebar = true,
@@ -681,7 +682,20 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
     }: DocxEditorProps,
     ref,
   ) {
-    const canonicalRoom = collaboration;
+    // History hook for undo/redo - start with null document
+    const history = useDocumentHistory<ReadonlyDocument | null>(
+      initialDocument || null,
+      {
+        maxEntries: 100,
+        groupingInterval: 500,
+        enableKeyboardShortcuts: false,
+      },
+    );
+
+    const protectedView =
+      history.state !== null && isProtectedDocument(history.state);
+    const readOnlyProp = hostReadOnly || protectedView;
+    const canonicalRoom = protectedView ? undefined : collaboration;
     const pagedEditorRef = useRef<PagedEditorRef>(null);
     const [pagedEditorBinding] = useState(createPagedEditorBinding);
     const scrollContainerRef = useRef<HTMLDivElement>(null);
@@ -886,16 +900,6 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
     // Read once: the extension manager below binds the undo keys when it is built.
     const [hostShortcuts] = useState(() => hostShortcutsProp ?? []);
     const historyShortcuts = historyShortcutOwner(hostShortcuts);
-
-    // History hook for undo/redo - start with null document
-    const history = useDocumentHistory<ReadonlyDocument | null>(
-      initialDocument || null,
-      {
-        maxEntries: 100,
-        groupingInterval: 500,
-        enableKeyboardShortcuts: false,
-      },
-    );
 
     // Before the editor holds a session, a section change has nowhere to go.
     const refuseSectionChangeBeforeReady = useCallback(() => {
@@ -1793,11 +1797,16 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
         canonicalRoom !== undefined || state.documentLoad.status === "error",
     });
     const {
-      loadBuffer,
+      loadBuffer: loadWithOptions,
       loadParsedDocument,
       openedSource,
       loadedDocumentIdentity,
     } = documentLoader;
+    const loadBuffer = useCallback(
+      (input: Parameters<typeof loadWithOptions>[0]) =>
+        loadWithOptions(input, { password }),
+      [loadWithOptions, password],
+    );
     const handleUnreportedChange = useCallback(
       (model: ReadonlyDocument) => {
         const source = openedSource();

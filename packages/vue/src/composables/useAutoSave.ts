@@ -17,6 +17,7 @@ import {
   onBeforeUnmount,
   type Ref,
   ref,
+  toRaw,
   unref,
   watch,
 } from "vue";
@@ -142,7 +143,7 @@ export function useAutoSave(
 
   watch(
     () => unref(document),
-    (doc) => manager.onDocumentChanged(doc ?? null),
+    (doc) => manager.onDocumentChanged(toRaw(doc) ?? null),
     { immediate: true },
   );
 

@@ -52,7 +52,7 @@
       </DocxEditorMenuBar>
 
       <Toolbar
-        v-if="showToolbar"
+        v-if="showToolbar && !protectedView"
         :view="activeEditorView"
         :get-commands="getCommands"
         :state-tick="stateTick"
@@ -577,6 +577,7 @@ import { observePanelWidth } from "@stll/folio-core/controller/observePanelWidth
 import { isReadOnlySelectionKey } from "@stll/folio-core/controller/readOnlySelection";
 import { commentThreads } from "@stll/folio-core/docx/commentThreads";
 import { inspectDocxCompatibility } from "@stll/folio-core/docx/compatibility";
+import { isProtectedDocument } from "@stll/folio-core/docx/protectedDocument";
 import { findBodyPmAnchors } from "@stll/folio-core/layout-bridge/dom/findBodyPmSpans";
 import { HIDDEN_EDITOR_WRAPPER_CLASS } from "@stll/folio-core/layout-bridge/dom/imeCaretAnchor";
 import {
@@ -810,10 +811,11 @@ const displayMode = computed(() =>
     ? internalDisplayMode.value
     : reviewDisplayModeToDisplayMode(props.reviewDisplayMode),
 );
+const protectedView = ref(false);
 const readOnlyReason = computed(() =>
   getEditorReadOnlyReason({
     editingMode: editorMode.value,
-    readOnlyProp: props.readOnly,
+    readOnlyProp: props.readOnly || protectedView.value,
     displayMode: displayMode.value,
   }),
 );
@@ -1907,7 +1909,15 @@ function handleTablePropertiesApply(properties: TablePropertiesCommand): void {
 
 // ---- Loading + lifecycle -------------------------------------------------
 const sidebarAutoOpenedRef = ref(false);
+watch(
+  modelDocument,
+  (model) => {
+    protectedView.value = model !== null && isProtectedDocument(model);
+  },
+  { flush: "sync" },
+);
 useDocumentLifecycle({
+  password: () => props.password,
   documentBuffer: () => props.documentBuffer ?? null,
   document: () => props.document ?? null,
   loadDocumentBuffer: loadBuffer,

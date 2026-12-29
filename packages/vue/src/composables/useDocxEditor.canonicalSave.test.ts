@@ -31,6 +31,7 @@ import {
   CanonicalDocxInputError,
   openCanonicalDocx,
 } from "@stll/folio-core/docx/canonicalSessionInput";
+import { DocxEncryptionError } from "@stll/folio-core/docx/encryption/errors";
 import { parseDocx } from "@stll/folio-core/docx/parser";
 import { createDocx, validateDocx } from "@stll/folio-core/docx/rezip";
 import type { Comment } from "@stll/folio-core/types/content";
@@ -140,6 +141,7 @@ test.each(["buffer", "model", "dispose"] as const)(
 test.each([
   {
     kind: "encrypted",
+    errorType: DocxEncryptionError,
     bytes: new Uint8Array(
       readFileSync(
         new URL(
@@ -148,17 +150,17 @@ test.each([
         ),
       ),
     ),
-    message:
-      "Password-protected documents are unavailable in the experimental canonical session.",
+    message: "A password is required to open this document.",
   },
   {
     kind: "malformed",
+    errorType: CanonicalDocxInputError,
     bytes: new Uint8Array([0x50, 0x4b, 0x03, 0x04]),
     message: "Failed to normalize paragraph IDs: Failed to parse DOCX archive",
   },
 ])(
   "canonical $kind loads preserve the typed input error",
-  async ({ bytes, message }) => {
+  async ({ bytes, message, errorType }) => {
     const container = document.createElement("div");
     document.body.append(container);
     const errors: Error[] = [];
@@ -182,7 +184,7 @@ test.each([
       const editor = holder.editor ?? panic("Expected mounted Vue editor");
       await editor.loadBuffer(bytes);
       expect(errors).toHaveLength(1);
-      expect(errors.at(0)).toBeInstanceOf(CanonicalDocxInputError);
+      expect(errors.at(0)).toBeInstanceOf(errorType);
       expect(errors.at(0)?.message).toBe(message);
       expect(editor.parseError.value).toBe(message);
       expect(editor.isReady.value).toBe(false);
@@ -193,6 +195,64 @@ test.each([
     }
   },
 );
+test("password input opens for reading until a plain document replaces it", async () => {
+  const container = document.createElement("div");
+  const hidden = document.createElement("div");
+  const pages = document.createElement("div");
+  document.body.append(container, hidden, pages);
+  const holder: { editor: ReturnType<typeof useDocxEditor> | null } = {
+    editor: null,
+  };
+  const password = ref<string | undefined>("Password1234_");
+  const errors: Error[] = [];
+  const app = createApp(
+    defineComponent({
+      setup() {
+        holder.editor = useDocxEditor({
+          hiddenContainer: shallowRef(hidden),
+          pagesContainer: shallowRef(pages),
+          password,
+          onError: (error) => errors.push(error),
+        });
+        return () => h("div");
+      },
+    }),
+  );
+  app.mount(container);
+  try {
+    const editor = holder.editor ?? panic("Expected mounted editor");
+    const bytes = readFileSync(
+      new URL(
+        "../../../core/src/docx/encryption/fixtures/encrypted-agile-example.docx",
+        import.meta.url,
+      ),
+    );
+    await editor.loadBuffer(bytes);
+    const view = editor.editorView.value ?? panic("Expected body editor");
+    expect(view.editable).toBe(false);
+    expect(view.state.doc.textContent.length).toBeGreaterThan(0);
+    expect(editor.sourceBuffer.value).toBeNull();
+    expect(await editor.save()).toBeNull();
+    expect(await editor.editor.getDocx()).toBeNull();
+    password.value = undefined;
+    await editor.loadBuffer(bytes);
+    expect(errors.at(-1)).toMatchObject({ code: "DOCX_PASSWORD_REQUIRED" });
+    expect(editor.editorView.value).toBe(view);
+    expect(view.editable).toBe(false);
+    expect(await editor.save()).toBeNull();
+    await editor.loadBuffer(
+      await createDocx(createEmptyDocument({ initialText: "Plain" })),
+    );
+    expect(editor.editorView.value?.editable).toBe(true);
+    expect(await editor.save()).not.toBeNull();
+  } finally {
+    app.unmount();
+    container.remove();
+    hidden.remove();
+    pages.remove();
+  }
+}, 40000);
+
 test("history keys have one editor owner and no document-level owner", async () => {
   const container = document.createElement("div");
   const hidden = document.createElement("div");

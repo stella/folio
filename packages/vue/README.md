@@ -29,3 +29,20 @@ refused with a notice instead of being applied partly.
 
 Keyboard shortcuts default to the editor root. Set `keyboardShortcuts="document"`
 only when this editor should own shortcuts across the host page.
+
+## Password-protected documents
+
+Supply the `password` prop to open an Agile-encrypted DOCX for reading.
+The editor allows **copy, search and print**. It disables editing, autosave
+and collaboration even in editing mode. Both `save()` and `getDocx()` return
+`null` because exporting a new DOCX would remove the original protection.
+The runtime `Document.editorProtection` field travels with model copies.
+Markdown and ProseMirror projections remain readable, just like copied text.
+A plain DOCX keeps its usual editing and saving behavior.
+
+Handle `onError` and check `isDocxEncryptionError(error)` from
+`@stll/folio-core/docx`. Prompt for `DOCX_PASSWORD_REQUIRED` or
+`DOCX_PASSWORD_INVALID` and update the prop to retry. Unsupported formats,
+legacy documents, resource limits and damaged input have separate error
+codes. A `DOCX_ENCRYPTION_TIME_LIMIT` error can be retried.
+Keep the password in memory only. Do not store it in a URL or log.

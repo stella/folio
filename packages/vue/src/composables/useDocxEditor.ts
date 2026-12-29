@@ -26,7 +26,7 @@ import type { EditorView } from "prosemirror-view";
  * `handleScrollToSelection: suppressHiddenEditorScrollToSelection` on the view,
  * so no local scroll-flag stripping is needed here.
  */
-import { onScopeDispose, ref, shallowRef, toValue, watch } from "vue";
+import { computed, onScopeDispose, ref, shallowRef, toValue, watch } from "vue";
 import type { MaybeRefOrGetter, Ref } from "vue";
 
 import type {
@@ -109,10 +109,12 @@ import {
 } from "@stll/folio-core/display-list/editor/pageRenderer";
 import {
   holdsUniqueParagraphIds,
-  openOwnedCanonicalDocx,
   prepareCanonicalDocumentInput,
 } from "@stll/folio-core/docx/canonicalSessionInput";
 import { cloneDocumentWithParagraphPropertySources } from "@stll/folio-core/docx/document-clone";
+import { DocxEncryptionError } from "@stll/folio-core/docx/encryption/errors";
+import { openEditorDocx } from "@stll/folio-core/docx/openEditorDocx";
+import { isProtectedDocument } from "@stll/folio-core/docx/protectedDocument";
 import type { FolioSelectiveSaveFlags } from "@stll/folio-core/docx/selectiveSaveFlags";
 import type { TripwireResult } from "@stll/folio-core/docx/selectiveSaveTripwire";
 import { getFootnoteText } from "@stll/folio-core/docx/storyPlainText";
@@ -600,7 +602,7 @@ export function useDocxEditor(
     hiddenHeaderFooterContainer,
     noteEditorContainer,
     pagesContainer,
-    readOnly = false,
+    readOnly: hostReadOnly = false,
     pageGap = DEFAULT_PAGE_GAP,
     pageRenderer,
     openingPreview,
@@ -644,6 +646,10 @@ export function useDocxEditor(
   // `docModel` (not `document`) so the global `document` stays reachable for the
   // FontFaceSet probe + DOM host lookups.
   const docModel = shallowRef<ReadonlyDocument | null>(null);
+  const protectedView = computed(
+    () => docModel.value !== null && isProtectedDocument(docModel.value),
+  );
+  const readOnly = computed(() => protectedView.value || toValue(hostReadOnly));
   /** The model's styles, for a reader that takes plain style definitions. */
   const readModelStyles = () => {
     const model = docModel.value;
@@ -661,7 +667,7 @@ export function useDocxEditor(
   const editorView = shallowRef<EditorView | null>(null);
   const editorState = shallowRef<EditorState | null>(null);
   const canonicalRoom = (): CanonicalRoomCollaboration | undefined =>
-    toValue(collaboration);
+    protectedView.value ? undefined : toValue(collaboration);
   const remoteSelections = shallowRef<HiddenProseMirrorRemoteSelection[]>([]);
   const headerFooterSelection = shallowRef<HeaderFooterSelectionState | null>(
     null,
@@ -1155,7 +1161,7 @@ export function useDocxEditor(
     deferView: () =>
       toValue(deferView) &&
       pagesContainer.value !== null &&
-      toValue(collaboration) === undefined,
+      canonicalRoom() === undefined,
     getInteractionContainer: () => toValue(interactionContainer) ?? null,
   });
 
@@ -1165,7 +1171,7 @@ export function useDocxEditor(
 
   // The room editor reports its peers' selections itself.
   watch(
-    () => toValue(collaboration),
+    () => canonicalRoom(),
     () => {
       remoteSelections.value = [];
       manager.retryViewCreation();
@@ -1381,7 +1387,7 @@ export function useDocxEditor(
     // next document, and its `v-model` would take this one back in.
     // `onUnreportedChange` has had it before.
     changeNotifiers.cancelAll();
-    const eager = !toValue(deferView) || toValue(collaboration) !== undefined;
+    const eager = !toValue(deferView) || canonicalRoom() !== undefined;
     if (eager) {
       manager.ensureView();
       syncSecondaryStoryEditors();
@@ -1446,7 +1452,7 @@ export function useDocxEditor(
       if (hiddenContainer.value && docModel.value && !manager.getView()) {
         if (
           !toValue(deferView) ||
-          toValue(collaboration) !== undefined ||
+          canonicalRoom() !== undefined ||
           manager.isViewRequested()
         ) {
           mountView();
@@ -1472,10 +1478,11 @@ export function useDocxEditor(
     if (destroyed) return;
     const generation = (loadGeneration += 1);
     parseError.value = null;
-    isReady.value = false;
+    const readyBeforeLoad = isReady.value;
+    if (!docModel.value) isReady.value = false;
     try {
       // The editor keeps the document to itself until it seeds a session.
-      const opened = await openOwnedCanonicalDocx(buffer, {
+      const opened = await openEditorDocx(buffer, {
         password: toValue(password),
       });
       if (generation !== loadGeneration) return;
@@ -1487,7 +1494,15 @@ export function useDocxEditor(
     } catch (err) {
       if (generation !== loadGeneration) return;
       const error = err instanceof Error ? err : new Error(String(err));
-      parseError.value = error.message;
+      if (
+        docModel.value &&
+        (protectedView.value || error instanceof DocxEncryptionError)
+      )
+        isReady.value = readyBeforeLoad;
+      else {
+        isReady.value = false;
+        parseError.value = error.message;
+      }
       onError?.(error);
     }
   }
@@ -1551,7 +1566,7 @@ export function useDocxEditor(
   ): Promise<SerializedDocxResult | null> {
     const view = editorView.value;
     const currentDocument = docModel.value;
-    if (!view || !currentDocument) {
+    if (!view || !currentDocument || protectedView.value) {
       return null;
     }
     try {

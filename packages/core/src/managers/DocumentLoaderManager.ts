@@ -1,9 +1,11 @@
 import {
   CANONICAL_DOCX_PARSE_OPTIONS,
   holdsUniqueSeedIds,
-  openOwnedCanonicalDocx,
   prepareCanonicalDocumentInput,
 } from "../docx/canonicalSessionInput";
+import { inspectDocxCompatibility } from "../docx/compatibility";
+import type { DocxCompatibility } from "../docx/compatibility";
+import { DocxEncryptionError } from "../docx/encryption/errors";
 /**
  * DocumentLoaderManager
  *
@@ -15,8 +17,8 @@ import {
  * The adapter keeps only React concerns: the prop-change effects, the original
  * buffer ref, and the host callbacks (which it re-binds via `setCallbacks`).
  */
-import { inspectDocxCompatibility } from "../docx/compatibility";
-import type { DocxCompatibility } from "../docx/compatibility";
+import { openEditorDocx } from "../docx/openEditorDocx";
+import { isProtectedDocument } from "../docx/protectedDocument";
 import { recordDocumentLoadPhase } from "../layout-engine/layoutInstrumentation";
 import { heldUnreferencedNotes } from "../prosemirror/noteReferenceReview";
 import type { Document } from "../types/document";
@@ -197,7 +199,7 @@ export class DocumentLoaderManager {
           password: options.password,
         };
         // The loader keeps the document to itself until the editor seeds it.
-        const opened = await openOwnedCanonicalDocx(buffer, parseOptions);
+        const opened = await openEditorDocx(buffer, parseOptions);
         if (opened.isErr()) throw opened.error;
         doc = opened.value.document;
       } finally {
@@ -216,7 +218,15 @@ export class DocumentLoaderManager {
       }
       const message =
         error instanceof Error ? error.message : "Failed to parse document";
-      setDocumentLoadState({ status: "error", message });
+      // An unsuccessful password retry leaves the mounted session intact.
+      if (
+        !history.state ||
+        !(
+          error instanceof DocxEncryptionError ||
+          isProtectedDocument(history.state)
+        )
+      )
+        setDocumentLoadState({ status: "error", message });
       onError?.(error instanceof Error ? error : new Error(message));
     }
   }

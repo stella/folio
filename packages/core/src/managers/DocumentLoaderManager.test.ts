@@ -14,7 +14,10 @@ import {
   prepareCanonicalDocxInput,
 } from "../docx/canonicalSessionInput";
 import { compoundFileWithoutPackage } from "../docx/encryption/__tests__/compoundFiles";
-import { LEGACY_CONTAINER_MESSAGE } from "../docx/encryption/errors";
+import {
+  DocxEncryptionError,
+  LEGACY_CONTAINER_MESSAGE,
+} from "../docx/encryption/errors";
 import { getParagraphText } from "../docx/paragraphParser";
 import { parseDocx } from "../docx/parser";
 import { createDocx } from "../docx/rezip";
@@ -100,8 +103,7 @@ describe("DocumentLoaderManager", () => {
     {
       name: "encrypted package",
       bytes: () => new Uint8Array(readFileSync(ENCRYPTED_FIXTURE_PATH)),
-      message:
-        "Password-protected documents are unavailable in the experimental canonical session.",
+      message: "A password is required to open this document.",
     },
     {
       name: "legacy container",
@@ -115,7 +117,10 @@ describe("DocumentLoaderManager", () => {
       [undefined, "provided-password"].map((password) => ({
         name,
         bytes,
-        message,
+        message:
+          name === "encrypted package" && password
+            ? "The password is incorrect."
+            : message,
         password,
       })),
     ),
@@ -128,13 +133,14 @@ describe("DocumentLoaderManager", () => {
       await manager.loadBuffer(bytes(), { password });
       expect(recorded.history.state).toBeNull();
       expect(recorded.errors).toHaveLength(1);
-      expect(recorded.errors.at(0)).toBeInstanceOf(CanonicalDocxInputError);
+      expect(recorded.errors.at(0)).toBeInstanceOf(DocxEncryptionError);
       expect(recorded.errors.at(0)?.message).toBe(message);
       expect(recorded.loadStates.at(-1)).toEqual({
         status: "error",
         message: recorded.errors.at(0)?.message,
       });
     },
+    40000,
   );
 
   test("canonical ZIP normalization failures preserve the typed error and cause", async () => {
