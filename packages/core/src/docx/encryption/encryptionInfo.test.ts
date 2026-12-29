@@ -85,6 +85,9 @@ test("opening limits and unsupported formats have distinct codes", () => {
       agileStream({ ...ordinary, iterations: MAX_SPIN_COUNT }),
     ).material.passwordIterations,
   ).toBe(MAX_SPIN_COUNT);
+  expectDecryptionFailure(
+    agileStream({ ...ordinary, iterations: MAX_SPIN_COUNT + 1 }),
+  );
   for (const [stream, code] of [
     [
       agileStream({ ...ordinary, iterations: MAX_SPIN_COUNT + 1 }),
@@ -95,7 +98,7 @@ test("opening limits and unsupported formats have distinct codes", () => {
       DOCX_ENCRYPTION_ERROR_CODES.ENCRYPTION_UNSUPPORTED,
     ],
   ] as const) {
-    expect(() => parseAgileEncryptionInfo(stream)).toThrow(
+    expect(() => parseAgileEncryptionInfo(stream, "editor")).toThrow(
       expect.objectContaining({ code }),
     );
   }

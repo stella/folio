@@ -142,7 +142,10 @@ export const decryptPackage = async (
         message: "Invalid encrypted package size.",
       });
   }
-  const descriptor = parseAgileEncryptionInfo(streams.encryptionInfo);
+  const descriptor = parseAgileEncryptionInfo(
+    streams.encryptionInfo,
+    options.checkBudget ? "editor" : "headless",
+  );
   const decryptedZip = await decryptAgileEncryptedPackage(
     options.password,
     descriptor.material,

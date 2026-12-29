@@ -155,18 +155,20 @@ const requireBase64 = (
  */
 export const MAX_SPIN_COUNT = 200_000;
 
+type Reader = "editor" | "headless";
+
 const requireSpinCount = (
   attrs: Record<string, string>,
-  element: string,
+  reader: Reader,
 ): number => {
-  const spinCount = requireInt(attrs, "spinCount", element);
+  const spinCount = requireInt(attrs, "spinCount", "encryptedKey");
   if (spinCount < 0 || spinCount > MAX_SPIN_COUNT) {
     throw new DocxEncryptionError({
       code:
-        spinCount > MAX_SPIN_COUNT
+        reader === "editor" && spinCount > MAX_SPIN_COUNT
           ? DOCX_ENCRYPTION_ERROR_CODES.RESOURCE_LIMIT
           : DOCX_ENCRYPTION_ERROR_CODES.DECRYPTION_FAILED,
-      message: `EncryptionInfo <${element}> attribute "spinCount" out of range: ${spinCount}`,
+      message: `EncryptionInfo <encryptedKey> attribute "spinCount" out of range: ${spinCount}`,
     });
   }
   return spinCount;
@@ -193,7 +195,10 @@ const requireAesBlockSize = (
   return blockSize;
 };
 
-const parseAgileXml = (xmlBytes: Uint8Array): AgileKeyMaterial => {
+const parseAgileXml = (
+  xmlBytes: Uint8Array,
+  reader: Reader,
+): AgileKeyMaterial => {
   const xml = decodeText(xmlBytes, { encoding: "utf-8" });
   const keyDataTag = findElement(xml, "keyData");
   const integrityTag = findElement(xml, "dataIntegrity");
@@ -218,7 +223,7 @@ const parseAgileXml = (xmlBytes: Uint8Array): AgileKeyMaterial => {
     cipherBlockBytes: requireAesBlockSize(keyData, "keyData"),
     cipherName: requireAttr(keyData, "cipherAlgorithm", "keyData"),
     cipherMode: requireAttr(keyData, "cipherChaining", "keyData"),
-    passwordIterations: requireSpinCount(encryptedKey, "encryptedKey"),
+    passwordIterations: requireSpinCount(encryptedKey, reader),
     passwordSalt: requireBase64(encryptedKey, "saltValue", "encryptedKey"),
     passwordHash: requireAttr(encryptedKey, "hashAlgorithm", "encryptedKey"),
     passwordKeyBits: requireInt(encryptedKey, "keyBits", "encryptedKey"),
@@ -253,6 +258,7 @@ const parseAgileXml = (xmlBytes: Uint8Array): AgileKeyMaterial => {
 
 export const parseAgileEncryptionInfo = (
   stream: Uint8Array,
+  reader: Reader = "headless",
 ): AgileEncryptionDescriptor => {
   if (stream.length < STREAM_PREFIX_BYTES) {
     throw new DocxEncryptionError({
@@ -267,7 +273,7 @@ export const parseAgileEncryptionInfo = (
   if (version === AGILE_STREAM_VERSION && kind === AGILE_STREAM_KIND) {
     return {
       scheme: "agile",
-      material: parseAgileXml(stream.subarray(STREAM_PREFIX_BYTES)),
+      material: parseAgileXml(stream.subarray(STREAM_PREFIX_BYTES), reader),
     };
   }
 
