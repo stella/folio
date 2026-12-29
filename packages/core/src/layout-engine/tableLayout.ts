@@ -358,6 +358,9 @@ export function layoutTable({
     columnIndex: number;
     rowIndex: number;
   }): number => {
+    if (block.floating) {
+      return floatingTableX(block, measure.totalWidth, paginator, columnIndex);
+    }
     const x = paginator.getColumnX(columnIndex);
     return (
       x +
@@ -605,6 +608,15 @@ export function layoutTable({
         ),
       ) + freshHeaderOverhead;
     const oversized = requiredHeight > getCurrentRowCapacity(state);
+    // An anchored table continues between rows. A band that cannot fit
+    // even on a fresh page still needs the ordinary line and note planner.
+    if (
+      block.floating &&
+      !oversized &&
+      bandFootnoteIds(rowIndex).length === 0
+    ) {
+      return false;
+    }
     // Inside a band, a `w:cantSplit` row is kept whole by the band's offsets.
     if (!multiRow && sourceRow.cantSplit) {
       // w:cantSplit (§17.4.6) keeps the row on one page only while a page can
@@ -1484,14 +1496,33 @@ export function layoutTable({
   }
 }
 
-/**
- * Layout a floating table (anchored) without advancing the cursor.
- */
-export function layoutFloatingTable(
+function floatingTableX(
   block: TableBlock,
-  measure: TableMeasure,
-  paginator: ReturnType<typeof createPaginator>,
-): void {
+  tableWidth: number,
+  paginator: LayoutTableOptions["paginator"],
+  column: number,
+): number {
+  const { page } = paginator.getCurrentState();
+  const { margins } = page;
+  const x = paginator.getColumnX(column);
+  return block.floating
+    ? resolveFloatingTablePageX({
+        anchor: block.floating,
+        table: block,
+        tableWidth,
+        marginWidth: page.size.w - margins.left - margins.right,
+        pageNumber: page.number,
+        pageWidth: page.size.w,
+        marginLeft: margins.left,
+        textFrameWidth: paginator.columnWidth,
+        textFrameLeft: x,
+      })
+    : x;
+}
+
+/** A float stays outside the text flow while the paper holds it. */
+export function layoutFloatingTable(options: LayoutTableOptions): void {
+  const { block, measure, paginator } = options;
   const anchorState = paginator.getCurrentState();
   const floating = block.floating;
 
@@ -1531,27 +1562,22 @@ export function layoutFloatingTable(
       state = paginator.ensureFits(extent);
     }
   }
-  const { page } = state;
-  const { margins } = page;
-  let x = paginator.getColumnX(state.columnIndex);
-  if (floating) {
-    x = resolveFloatingTablePageX({
-      anchor: floating,
-      table: block,
-      tableWidth,
-      marginWidth: page.size.w - margins.left - margins.right,
-      pageNumber: page.number,
-      pageWidth: page.size.w,
-      marginLeft: margins.left,
-      textFrameWidth: paginator.columnWidth,
-      textFrameLeft: paginator.getColumnX(state.columnIndex),
-    });
-  }
-
   const y = vertical
     ? vertical.top + (vertical.frame === "anchor" ? state.cursorY : 0)
     : state.cursorY;
 
+  // Keep the anchor's position for the first piece. Subsequent pieces
+  // open at the next region's top and text follows the last row.
+  if (
+    y + tableHeight > state.page.size.h + BREAK_OFFSET_EPSILON ||
+    (y < 0 && tableHeight > paginator.getContentHeight())
+  ) {
+    state.cursorY = Math.max(state.topMargin, y);
+    state.trailingSpacing = 0;
+    layoutTable(options);
+    return;
+  }
+  const x = floatingTableX(block, tableWidth, paginator, state.columnIndex);
   const fragment: TableFragment = {
     kind: "table",
     blockId: block.id,

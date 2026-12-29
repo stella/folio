@@ -220,8 +220,11 @@ const buildTable = ({ rows, header }: Case) => {
   return { block, measure, lines, heights };
 };
 
-const layoutCase = (input: Case) => {
+const layoutCase = (input: Case, anchor?: number) => {
   const table = buildTable(input);
+  if (anchor !== undefined) {
+    table.block.floating = { vertAnchor: "page", tblpY: anchor };
+  }
   const above = paragraph(
     "above",
     Array.from({ length: input.above }, () => []),
@@ -311,6 +314,71 @@ describe("footnotes of a table row that breaks", () => {
       );
     },
     propertyTestTimeout(60_000),
+  );
+
+  test(
+    "every line and note of a tall anchored table appears on exactly one sheet",
+    async () => {
+      await assertProperty(
+        fc.property(
+          fc.boolean(),
+          fc.boolean(),
+          fc.integer({ min: MARGIN, max: MARGIN + BODY - LINE }),
+          fc.integer({ min: 18, max: 42 }),
+          fc.constantFrom(1 as const, 2 as const),
+          (nested, header, anchor, count, columns) => {
+            const plain: Cell = {
+              paragraphs: [{ lines: 1, after: 0 }],
+              notes: [],
+              align: "top",
+              nested: false,
+            };
+            const tall: Cell = {
+              ...plain,
+              paragraphs: [{ lines: count, after: 0 }],
+              notes: [{ line: count - 2, height: 24 }],
+              nested,
+            };
+            const { layout, lines } = layoutCase(
+              {
+                columns,
+                header,
+                above: 0,
+                rows: [...(header ? [[plain, plain]] : []), [tall, plain]],
+              },
+              anchor,
+            );
+            expect(layout.pages.length).toBeLessThanOrEqual(count + 1);
+            for (const page of layout.pages) {
+              for (const fragment of tablesOn(page)) {
+                const reserve = page.footnoteIds?.length ? 24 + SEPARATOR : 0;
+                expect(
+                  fragment.y + fragment.height + reserve,
+                ).toBeLessThanOrEqual(MARGIN + BODY + 0.05);
+              }
+            }
+            for (const line of lines) {
+              if (header && line.row === 0) continue;
+              const shown = layout.pages.flatMap((page) =>
+                tablesOn(page)
+                  .filter((fragment) => shows(fragment, line))
+                  .map(() => page.number),
+              );
+              expect(shown).toHaveLength(1);
+              if (line.notes.length) {
+                expect(
+                  layout.pages
+                    .filter((page) => page.footnoteIds?.includes(1))
+                    .map((page) => page.number),
+                ).toEqual(shown);
+              }
+            }
+          },
+        ),
+        { id: "tables.anchored-lines-by-page", numRuns: 120 },
+      );
+    },
+    propertyTestTimeout(30_000),
   );
 
   test(

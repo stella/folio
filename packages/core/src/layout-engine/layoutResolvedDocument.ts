@@ -684,7 +684,14 @@ function layoutDocumentPass(
 
       case "table":
         if (block.floating) {
-          layoutFloatingTable(block, measure as TableMeasure, paginator);
+          layoutFloatingTable({
+            block,
+            measure: measure as TableMeasure,
+            paginator,
+            footnoteHeightById,
+            headerGroupStart: options.tableHeaderGroupStart,
+            startsWithBlockAbove: false,
+          });
         } else {
           layoutTable({
             block,

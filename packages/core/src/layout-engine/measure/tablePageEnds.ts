@@ -58,6 +58,8 @@ type FlowRegion = { page: number; column: number };
 
 type PlacedTable = FlowRegion & {
   index: number;
+  /** A float placed in row slices already advances the body past its last piece. */
+  readonly paginated: boolean;
   /** Sides of the table with its distance from text. */
   left: number;
   right: number;
@@ -75,6 +77,7 @@ const placeTable = (
     page,
     column,
     index,
+    paginated: !fragment.isFloating,
     left: fragment.x - (floating?.leftFromText ?? 0),
     right: fragment.x + fragment.width + (floating?.rightFromText ?? 0),
   };
@@ -84,6 +87,7 @@ const isPast = (
   { page, column, fragment }: PlacedFragment,
   table: PlacedTable,
 ): boolean =>
+  table.paginated ||
   page > table.page ||
   (page === table.page &&
     column > table.column &&
@@ -110,7 +114,11 @@ const placeFlow = (
       const block = index === undefined ? undefined : blocks[index];
       const column = fragmentColumns.get(fragment);
       if (index === undefined || !block || column === undefined) continue;
-      if (fragment.kind === "table" && fragment.isFloating) {
+      if (
+        fragment.kind === "table" &&
+        block.kind === "table" &&
+        block.floating
+      ) {
         tables.set(
           fragment.blockId,
           placeTable({ page, column, fragment }, block, index),

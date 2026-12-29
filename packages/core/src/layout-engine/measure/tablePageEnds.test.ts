@@ -218,6 +218,41 @@ test.each(HOSTS)(
   },
 );
 
+test("a page-anchored table continues at the same x and releases the following text", () => {
+  inFakeText(() => {
+    const anchored = table("anchored", 100);
+    anchored.floating = {
+      vertAnchor: "page",
+      tblpY: 630,
+      horzAnchor: "page",
+      tblpX: 120,
+    };
+    anchored.rows = Array.from(
+      { length: 6 },
+      (_, i) => table(String(i), 100).rows,
+    ).flat();
+    const result = layOut([
+      table("first", 80, "right"),
+      anchored,
+      text("after", 10),
+    ]);
+    const pieces = result.layout.pages.flatMap((page) =>
+      page.fragments.flatMap((fragment) =>
+        fragment.kind === "table" && fragment.blockId === anchored.id
+          ? [fragment]
+          : [],
+      ),
+    );
+    expect(
+      pieces.map(({ x, y, fromRow, toRow }) => [x, y, fromRow, toRow]),
+    ).toEqual([
+      [120, 630, 0, 3],
+      [120, 50, 3, 6],
+    ]);
+    expect(result.lines[0]).toMatchObject({ page: 1, y: 350, actual: [0, 0] });
+  });
+});
+
 test("a paragraph that continues on the next page is narrowed only beside the table", () => {
   inFakeText(() => {
     const result = layOut([
