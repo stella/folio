@@ -27,6 +27,7 @@ import type {
   CanonicalSession,
   CanonicalSessionError,
 } from "../canonical/canonicalSession";
+import { withoutParagraphBindings } from "../docx/paragraphPropertySource";
 import { readModel } from "../types/documentModel";
 import { runEveryStep } from "../utils/runEveryStep";
 import {
@@ -510,7 +511,7 @@ export const connectCanonicalRoom = async (
           opId,
           actor,
           baseRev: client.headRev,
-          ops,
+          ops: withoutParagraphBindings(ops),
         },
         { typed: committed.typed === true },
       );
