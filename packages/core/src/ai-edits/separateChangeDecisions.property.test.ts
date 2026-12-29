@@ -278,3 +278,43 @@ test("two replacements whose deletions are accepted stay two changes", async () 
   reviewer.rejectChange(itemAt(reviewer.getChanges(), 0).id);
   expect(textOf(reviewer).split("\n")[0]).toBe(`${added(1, 0)}Adder.`);
 });
+
+test("accepting a nested deletion keeps a later replacement addressable by its original ids", async () => {
+  for (const block of [1, 2]) {
+    const reviewer = await propose(
+      [
+        { type: "replaceInBlock", block: 0, word: 1, insert: true },
+        { type: "deleteBlock", block: 0 },
+        { type: "replaceInBlock", block, word: 0, insert: true },
+      ],
+      "calls",
+      false,
+    );
+    const changes = reviewer.getChanges();
+    const removal = changes.find(
+      ({ type, text }) => type === "deletion" && text === added(0, 0),
+    );
+    const insertion = changes.find(({ text }) => text === added(2, 0));
+    const original = itemAt(ORIGINAL, block * 3);
+    const deletion = changes.find(({ text }) => text === original);
+    if (!removal || !insertion || !deletion)
+      throw new Error(
+        "Both replacements and the nested deletion must be listed.",
+      );
+    const reopened = await FolioDocxReviewer.fromBuffer(
+      await reviewer.toBuffer(),
+      {
+        author: "Reviewer",
+      },
+    );
+    for (const copy of [reviewer, reopened]) {
+      expect(copy.acceptChange(removal.id)).toBe(true);
+      expect(copy.getChanges()).toContainEqual(insertion);
+      expect(copy.getChanges()).toContainEqual(deletion);
+      expect(copy.rejectChange(insertion.id)).toBe(true);
+      expect(copy.rejectChange(deletion.id)).toBe(true);
+      expect(textOf(copy)).toContain(original);
+      expect(textOf(copy)).not.toContain(added(2, 0));
+    }
+  }
+});

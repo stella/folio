@@ -1,0 +1,12 @@
+{
+  "a decision on one change leaves the text of every other change alone": [
+    {
+      "seed": -50635357,
+      "path": "136:1:3:3:4:4:6:9:6:6:6:6:6:6:6:6:8:6:6:9:6:6:6:6:6:6:6:6:6:6:6:6:6:6:6:6:6",
+      "digest": "23f6d52c",
+      "counterexample": "[[{\"type\":\"replaceInBlock\",\"block\":0,\"word\":1,\"insert\":true},{\"type\":\"deleteBlock\",\"block\":0},{\"type\":\"replaceInBlock\",\"block\":1,\"word\":0,\"insert\":true}],\"calls\",false,[{\"pick\":4,\"decision\":\"accept\"},{\"pick\":0,\"decision\":\"accept\"},{\"pick\":0,\"decision\":\"accept\"},{\"pick\":0,\"decision\":\"accept\"},{\"pick\":0,\"decision\":\"accept\"},{\"pick\":57,\"decision\":\"reject\"},{\"pick\":0,\"decision\":\"accept\"},{\"pick\":0,\"decision\":\"accept\"},{\"pick\":0,\"decision\":\"accept\"},{\"pick\":0,\"decision\":\"accept\"},{\"pick\":0,\"decision\":\"accept\"},{\"pick\":0,\"decision\":\"accept\"},{\"pick\":0,\"decision\":\"accept\"},{\"pick\":0,\"decision\":\"accept\"},{\"pick\":0,\"decision\":\"accept\"},{\"pick\":0,\"decision\":\"accept\"}]]",
+      "note": "#5133: accepting a nested deletion preserves the id of a separate replacement in the next paragraph.",
+      "date": "2026-12-29"
+    }
+  ]
+}
