@@ -3,6 +3,7 @@ import { validateOpsDocument } from "../contract";
 import { DOCUMENT_OP_TYPES, type DocumentOp } from "../types";
 import { captureDocumentOp, restoreDocumentOp } from "../wire";
 import { applyRebasedBatch } from "./continuedInsertion";
+import { removalConflict } from "./dependentContent";
 import {
   BATCH_REJECTION_REASONS,
   BatchRejection,
@@ -104,14 +105,11 @@ export const sequencerOver = (
         }),
       );
     }
-    const transformed = options.kernel.transformBatch(
-      validated.value,
-      journal.slice(batch.baseRev),
-      {
-        absorbedRevisions: absorbed.slice(batch.baseRev),
-        splitLengths: splitLengths.slice(batch.baseRev),
-      },
-    );
+    const over = journal.slice(batch.baseRev);
+    const transformed = options.kernel.transformBatch(validated.value, over, {
+      absorbedRevisions: absorbed.slice(batch.baseRev),
+      splitLengths: splitLengths.slice(batch.baseRev),
+    });
     if (transformed.isErr()) {
       return reject(transformed.error);
     }
@@ -129,6 +127,8 @@ export const sequencerOver = (
       );
     }
     const { ops: settledOps, applied } = settled.value;
+    const conflict = removalConflict(current, applied.document, batch, over);
+    if (conflict) return reject(conflict);
     const leased = leases.check(batch.actor, applied.document);
     if (leased.isErr()) {
       return reject(

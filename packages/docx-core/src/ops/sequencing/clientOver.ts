@@ -25,6 +25,7 @@ import type {
 } from "./client";
 import { CLIENT_BATCH_KINDS, type ClientBatchOps } from "./clientBatchKinds";
 import { applyRebasedBatch } from "./continuedInsertion";
+import { removalConflict } from "./dependentContent";
 import {
   BATCH_REJECTION_REASONS,
   BatchRejection,
@@ -347,6 +348,17 @@ export const clientOver = (
       ops: settled.value.ops,
     };
     const redone = settled.value.applied;
+    // A queued batch will be sent at the new head. Check the content
+    // it would remove before losing the evidence of the foreign edit.
+    if (entry.status === PENDING_STATUSES.QUEUED) {
+      const conflict = removalConflict(
+        fresh,
+        redone.document,
+        entry.batch,
+        leading,
+      );
+      if (conflict) return Result.err(conflict);
+    }
     const carried: ClientChangeBatch[] = [];
     let cursor = at;
     let carriedMine: SequencedBatch = mine;

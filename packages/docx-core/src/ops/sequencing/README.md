@@ -19,6 +19,19 @@ in the broadcast journal. A rejection leaves the document and journal unchanged.
 Sequenced effects record document-dependent split identities and join lengths,
 so replay does not infer positions from a later document.
 
+A stale batch that would remove attached content changed by another actor
+is refused as a whole. This covers review decisions, deletions, replacements,
+undo and redo. An edit to a note includes formatting. Comment replies and
+resolution changes count as edits. Moving a reference within the batch
+can preserve its note. A waiting client checks before advancing a queued
+batch's base. The sequencer checks against the submitted base. Each
+connection should use a distinct actor. Two tabs of the same user count
+as different actors. A fresh decision can include the other tab’s changes.
+
+When a refusal requires a `replaced` change, the affected session clears
+both Undo and Redo and reports the counts through `onHistoryDrop`. Fresh
+edits start a new history.
+
 Each authoritative answer returns how the client's document moved: a `rebased`
 change, transformable like a sequenced batch, or a `replaced` change, exact
 for the document only, when a pending batch was dropped or the rebased change
