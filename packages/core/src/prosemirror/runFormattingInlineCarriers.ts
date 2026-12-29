@@ -385,8 +385,7 @@ export const runFormattingCarrierReviewText = (
     case "field-run":
     case "structured-field":
       return (
-        expectFieldAttrs(carrier.node).displayText ??
-        structuredFieldText(carrier.node)
+        expectFieldAttrs(carrier.node).displayText ?? carrier.node.textContent
       );
   }
 };
