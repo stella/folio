@@ -5,7 +5,7 @@ import {
   assertProperty,
   propertyTestTimeout,
 } from "../../../../../test/property-testing";
-import type { Paragraph, TrackedRunChange } from "../../types/document";
+import type { Paragraph, TrackedRunChange } from "../../model/document";
 import { dropUnusableResolutionJoins } from "../documentOps";
 
 type Carrier = { id: number; blockers: number[] };

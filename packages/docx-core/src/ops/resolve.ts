@@ -3043,10 +3043,7 @@ type DeferredRemovalGroup = NonNullable<
 
 /** Whether a change can hold a deferred seam: see {@link seamHolderIds}. */
 const canHoldSeam = (node: TrackedWrapper): boolean =>
-  node.resolutionJoins !== undefined &&
-  (isAddedRevision(node) ||
-    node.type === "deletion" ||
-    node.type === "moveFrom");
+  node.resolutionJoins !== undefined;
 
 /**
  * The ids of the pending changes in `nodes`, at any depth, that can hold a
