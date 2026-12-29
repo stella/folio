@@ -87,7 +87,8 @@ const CanonicalYjsRoomErrorBase: TaggedErrorClass<"CanonicalYjsRoomError"> =
  * entry is malformed. `invalidInboxEntry`: the authority could not read a
  * request and dropped it. `invalidAnswer`: an answer is malformed. A client
  * stops following the room on every reason but `foreignJournalEntry` and
- * `invalidAnswer`.
+ * `invalidAnswer`. On `submissionFailed` the request was refused and the host
+ * can keep serving. On `authorityStopped` restore the authority from the journal.
  */
 export class CanonicalYjsRoomError extends CanonicalYjsRoomErrorBase<{
   message: string;
@@ -99,6 +100,8 @@ export class CanonicalYjsRoomError extends CanonicalYjsRoomErrorBase<{
     | "journalConflict"
     | "invalidJournalEntry"
     | "invalidInboxEntry"
+    | "submissionFailed"
+    | "authorityStopped"
     | "invalidAnswer";
   cause?: unknown;
 }> {}
@@ -305,7 +308,9 @@ export const serveCanonicalYjsRoom = ({
           submitKey(batch.value.actor, batch.value.opId),
           toWireJson(encodeRoomSubmission(answer)),
         );
-        return undefined;
+        return answer.type === "reject" && answer.reason.cause !== undefined
+          ? yjsRoomError("submissionFailed", answer.reason.message)
+          : undefined;
       }
       case "lease": {
         const { actor, request, kind } = entry;
@@ -334,11 +339,13 @@ export const serveCanonicalYjsRoom = ({
   };
 
   let status: "idle" | "taking" | "stopped" = "idle";
-  const takeInbox = (): void => {
+  const report = (error: CanonicalYjsRoomError) => {
+    Result.try(() => onError(error));
+  };
+  const drain = (): void => {
     if (status !== "idle") return;
-    // A throw below leaves this at `taking` on purpose: the sequencer may then
-    // be ahead of the journal, so only an authority restored from the journal
-    // may answer the rest.
+    // The sequencer can move ahead of the journal if a write throws. Only
+    // a restored authority can safely take the remaining requests.
     status = "taking";
     const refused: CanonicalYjsRoomError[] = [];
     while (inbox.length > 0) {
@@ -354,13 +361,13 @@ export const serveCanonicalYjsRoom = ({
     status = "idle";
     // The host hears of refusals last, so its callback cannot interrupt a
     // request.
-    for (const error of refused) onError(error);
+    for (const error of refused) report(error);
   };
   const watchJournal = (event: Y.YArrayEvent<unknown>): void => {
     for (const item of event.changes.added) {
       if (item.id.client === authority) continue;
       for (const _ of valuesOf(item))
-        onError(
+        report(
           yjsRoomError(
             "foreignJournalEntry",
             `Yjs client ${item.id.client} wrote the journal.`,
@@ -370,14 +377,26 @@ export const serveCanonicalYjsRoom = ({
   };
 
   const stop = () => {
+    if (status === "stopped") return;
     status = "stopped";
     inbox.unobserve(takeInbox);
     journal.unobserve(watchJournal);
   };
+  const takeInbox = () => {
+    if (Result.try(drain).isOk()) return undefined;
+    stop();
+    const error = yjsRoomError(
+      "authorityStopped",
+      "Restore the room authority from its journal.",
+    );
+    report(error);
+    return error;
+  };
   if (seeded === undefined) write(() => room.set(SNAPSHOT_KEY, snapshot));
   inbox.observe(takeInbox);
   journal.observe(watchJournal);
-  takeInbox();
+  const failure = takeInbox();
+  if (failure !== undefined) return Result.err(failure);
 
   return Result.ok({
     get document() {

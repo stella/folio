@@ -97,6 +97,7 @@ const CanonicalRoomHostErrorBase: TaggedErrorClass<"CanonicalRoomHostError"> =
  * rebuild the room's sequencer). `invalidRequest`: a peer's frame or batch
  * is malformed and was dropped unanswered. `taskFailed`: request handling
  * failed unexpectedly. `socketUnavailable`: a peer socket failed.
+ * On `submissionFailed` the request was refused and the host can keep serving.
  */
 export class CanonicalRoomHostError extends CanonicalRoomHostErrorBase<{
   message: string;
@@ -106,6 +107,7 @@ export class CanonicalRoomHostError extends CanonicalRoomHostErrorBase<{
     | "staleTerm"
     | "seqConflict"
     | "invalidRequest"
+    | "submissionFailed"
     | "taskFailed"
     | "socketUnavailable";
   cause?: unknown;
@@ -334,7 +336,7 @@ export type LeadCanonicalRoomOptions = {
   ) => CanonicalRoomAdmission;
   /** The host stopped serving on its own: the store refused an append or failed. */
   onStop?: (error: CanonicalRoomHostError) => void;
-  /** A request was dropped unanswered. */
+  /** A request was dropped or its preparation failed. */
   onError?: (error: CanonicalRoomHostError) => void;
 };
 
@@ -506,6 +508,10 @@ export const leadCanonicalRoom = async ({
       to: from,
       outcome: encodeRoomSubmission(answer),
     });
+    if (answer.type === "reject" && answer.reason.cause !== undefined)
+      Result.try(() =>
+        onError(hostError("submissionFailed", answer.reason.message)),
+      );
   };
 
   const lease = async (
