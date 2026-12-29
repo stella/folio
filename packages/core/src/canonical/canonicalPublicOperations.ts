@@ -8148,6 +8148,15 @@ export class CanonicalPublicOperations {
         if (opens) openingSurvivorOf.set(idKey(absorbed), idKey(survivor));
       }
     };
+    const retiredOnto = (
+      member: AdmittedOperation,
+      ranBefore: (id: string) => boolean = (id) => appliedById.has(id),
+    ) => {
+      const retirement = retirementBefore(member)?.operation;
+      return retirement?.type === "deleteBlock" && ranBefore(retirement.id)
+        ? retirement.blockId
+        : undefined;
+    };
     // Preparation owns no session state: even comments and lock refusals are
     // facts until the batch chooses this attempt.
     const prepareOperation = ({
@@ -8176,7 +8185,6 @@ export class CanonicalPublicOperations {
           : undefined);
       if (authorIssue !== undefined)
         return declined({ reason: "invalidResult", message: authorIssue });
-      const retirement = retirementBefore(resolvedOperation)?.operation;
       const inserting = formattingIntentsAsItRuns({
         document: sourceDocument,
         story,
@@ -8192,10 +8200,7 @@ export class CanonicalPublicOperations {
             inputIndices.get(operation.id) ??
             panic("A batch operation lost its input index."),
           resolvedOperation,
-          retiredOnto:
-            retirement?.type === "deleteBlock" && appliedById.has(retirement.id)
-              ? retirement.blockId
-              : undefined,
+          retiredOnto: retiredOnto(resolvedOperation),
         }),
       });
       const splitFollower = insertionAfterSplit.get(resolvedOperation);
@@ -9065,6 +9070,7 @@ export class CanonicalPublicOperations {
         operation: AdmittedOperation;
       }[] = [];
       const scheduled = new Set<AdmittedOperation>();
+      const replayedIds = new Set<string>();
       for (const member of admitted) {
         if (scheduled.has(member.resolvedOperation)) continue;
         const group = groupOf.get(member.resolvedOperation);
@@ -9078,10 +9084,26 @@ export class CanonicalPublicOperations {
         const first = partners.at(0);
         if (first === undefined || partners.length === 1) {
           scheduled.add(member.resolvedOperation);
+          replayedIds.add(member.resolvedOperation.operation.id);
           ordered.push({ member, operation: member.resolvedOperation });
           continue;
         }
-        const anchor = replayAnchorOf(first.resolvedOperation);
+        // A closing suggestion can move the entire run from before the
+        // final paragraph to after it. Replay against the same side as
+        // insertionIntentsAsItRuns so the last request lands furthest away,
+        // counting deletions committed earlier or already replayed ahead of
+        // this group in the same window.
+        const ranBefore = (id: string) =>
+          appliedById.has(id) || replayedIds.has(id);
+        const target = retiredOnto(first.resolvedOperation, ranBefore);
+        const anchor: InsertionAnchor =
+          target !== undefined &&
+          partners.every(
+            (partner) =>
+              retiredOnto(partner.resolvedOperation, ranBefore) === target,
+          )
+            ? { type: "paragraph", at: { type: "after", blockId: target } }
+            : replayAnchorOf(first.resolvedOperation);
         const placed = partners.toSorted((left, right) => {
           const leftGap =
             sourceGapOf.get(left.resolvedOperation) ??
@@ -9098,6 +9120,7 @@ export class CanonicalPublicOperations {
         });
         for (const [index, partner] of placed.entries()) {
           scheduled.add(partner.resolvedOperation);
+          replayedIds.add(partner.resolvedOperation.operation.id);
           ordered.push({
             member: partner,
             operation: {
