@@ -2,7 +2,16 @@ import { Result } from "better-result";
 
 import { findStoryBody, type OpStory } from "@stll/docx-core/ops";
 
+import {
+  BLOCK_TREE_DESCENT,
+  visitBlockTreeRecords,
+  visitParagraphRuns,
+} from "../docx/paragraphTraversal";
 import { serializeParagraph } from "../docx/serializer/paragraphSerializer";
+import {
+  isCompositePict,
+  replayableShapeAlternateContent,
+} from "../docx/shapeAlternateContent";
 import { sameSourceBlock } from "../docx/sourceBlockMatching";
 import type { BlockContent, Document, Paragraph } from "../types/document";
 import { changedWindow } from "./canonicalSeedContent";
@@ -73,6 +82,39 @@ const isBlockWritable = (block: BlockContent): boolean => {
   }
 };
 
+// A composite pict exposes its first text box for reading. A change beside
+// it may rebuild the paragraph, but must still replay the entire drawing.
+const changesCompositePict = (
+  removed: readonly BlockContent[],
+  added: readonly BlockContent[],
+): boolean => {
+  const originals = new Map<string, string>();
+  let changed = false;
+  const inspect = (blocks: readonly BlockContent[], before: boolean) => {
+    visitBlockTreeRecords(blocks, (record) => {
+      if (record.type === "paragraph")
+        visitParagraphRuns(record, (run) => {
+          for (const item of run.content) {
+            if (item.type !== "shape" || !item.shape.id) continue;
+            if (before) {
+              if (!isCompositePict(item)) continue;
+              const xml = replayableShapeAlternateContent(item);
+              if (xml) originals.set(item.shape.id, xml);
+            } else {
+              const xml = originals.get(item.shape.id);
+              if (xml && replayableShapeAlternateContent(item) !== xml)
+                changed = true;
+            }
+          }
+        });
+      return BLOCK_TREE_DESCENT.descend;
+    });
+  };
+  inspect(removed, true);
+  if (originals.size) inspect(added, false);
+  return changed;
+};
+
 type UnwritableEditOptions = {
   previous: Document;
   document: Document;
@@ -96,6 +138,7 @@ export const leavesUnwritableBlock = ({
       findStoryBody(previous, story)?.content ?? [],
       findStoryBody(document, story)?.content ?? [],
     );
+    if (changesCompositePict(removed, added)) return true;
     const unwritable = added.filter((block) => !isBlockWritable(block));
     if (unwritable.length === 0) return false;
     // Not by id: a file may repeat one or state none.

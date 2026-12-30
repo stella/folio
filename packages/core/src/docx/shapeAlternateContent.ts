@@ -88,6 +88,10 @@ export const captureShapeAlternateContent = ({
   };
 };
 
+/** A VML picture captured in full alongside its first modeled shape. */
+export const isCompositePict = (item: ShapeContent): boolean =>
+  /^<(?:[\w.-]+:)?pict\b/u.test(item.alternateContent?.verbatimXml ?? "");
+
 /** Re-fingerprint a capture for a shape rebuilt from an unedited projection. */
 export const refingerprintShapeAlternateContent = (
   shape: Shape,

@@ -30,7 +30,10 @@ import { parseParagraph } from "./paragraphParser";
 import type { ParseContext } from "./parseContext";
 import type { PreviewLedger } from "./previewBudget";
 import { consolidateParagraphContent } from "./runConsolidator";
-import { captureShapeAlternateContent } from "./shapeAlternateContent";
+import {
+  captureShapeAlternateContent,
+  refingerprintShapeAlternateContent,
+} from "./shapeAlternateContent";
 import type { StyleMap } from "./styleParser";
 import { parseTextBoxContent } from "./textBoxContentParser";
 import {
@@ -40,8 +43,14 @@ import {
   scanRunForTextBoxDrawings,
 } from "./textBoxParser";
 import type { TableParserFn } from "./textBoxParser";
-import { isVmlPictParsedByRunParser, vmlTextBoxParts } from "./vmlImageParser";
+import { captureVerbatimXml } from "./verbatimCapture";
 import {
+  hasOtherVmlDrawing,
+  isVmlPictParsedByRunParser,
+  vmlTextBoxParts,
+} from "./vmlImageParser";
+import {
+  cloneWithXmlnsDeclarations,
   findChildByLocalName,
   findDeep,
   findWordprocessingChild,
@@ -755,7 +764,7 @@ const enrichTextBoxRuns = ({
     }
 
     for (const pictEl of vmlTextBoxes) {
-      const shape = parseVmlTextBoxShape(pictEl, {
+      const shapeContent = parseVmlTextBoxShape(pictEl, {
         styles,
         theme,
         numbering,
@@ -765,10 +774,7 @@ const enrichTextBoxRuns = ({
         previews,
         context,
       });
-      if (!shape) {
-        continue;
-      }
-      const shapeContent: ShapeContent = { type: "shape", shape };
+      if (!shapeContent) continue;
       if (targetRunMatchesXml) {
         targetRun.content.push(shapeContent);
       } else {
@@ -818,7 +824,7 @@ const parseVmlTextBoxShape = (
     previews,
     context,
   }: VmlTextBoxShapeParsers,
-): Shape | null => {
+): ShapeContent | null => {
   const parts = vmlTextBoxParts(pictEl);
   if (!parts) {
     return null;
@@ -888,5 +894,12 @@ const parseVmlTextBoxShape = (
       },
     };
   }
-  return shape;
+  const item: ShapeContent = { type: "shape", shape };
+  if (hasOtherVmlDrawing(pictEl, shapeEl)) {
+    item.alternateContent = refingerprintShapeAlternateContent(
+      shape,
+      captureVerbatimXml(cloneWithXmlnsDeclarations(pictEl, {})),
+    );
+  }
+  return item;
 };

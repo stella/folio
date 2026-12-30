@@ -8,7 +8,12 @@ import {
   isValidOoxmlNumericId,
 } from "@stll/docx-core";
 
-import type { DrawingContent, Image, Shape } from "../types/document";
+import type {
+  DrawingContent,
+  Image,
+  Shape,
+  ShapeContent,
+} from "../types/document";
 import type { DeepReadonly } from "../types/documentModel";
 import { isNewDataUrlDrawing } from "./newImage";
 import {
@@ -16,6 +21,7 @@ import {
   visitDocxParagraphs,
   visitParagraphRuns,
 } from "./paragraphTraversal";
+import { isCompositePict, withShapeCaptureKept } from "./shapeAlternateContent";
 import { toTransitionalNamespaceUri } from "./transitionalSpelling";
 import { captureVerbatimXml } from "./verbatimCapture";
 import {
@@ -35,6 +41,7 @@ type DrawingIdEntry = {
   drawing: DrawingWithId;
   generateWhenMissing: boolean;
   rawDrawing?: DrawingContent;
+  captured?: ShapeContent;
 };
 
 const isDetachedRawDrawing = (
@@ -149,7 +156,11 @@ export const normalizeDrawingIds = (surfaces: DocxParagraphSurfaces): void => {
     visitParagraphRuns(paragraph, (run) => {
       for (const content of run.content) {
         if (content.type === "shape") {
-          entries.push({ drawing: content.shape, generateWhenMissing: true });
+          entries.push({
+            drawing: content.shape,
+            generateWhenMissing: true,
+            ...(isCompositePict(content) ? { captured: content } : {}),
+          });
           continue;
         }
         if (content.type === "drawing") {
@@ -172,7 +183,7 @@ export const normalizeDrawingIds = (surfaces: DocxParagraphSurfaces): void => {
   );
   let nextId = GENERATED_DRAWING_ID_START;
 
-  for (const { drawing, generateWhenMissing } of entries) {
+  for (const { drawing, generateWhenMissing, captured } of entries) {
     if (!generateWhenMissing || !needsGeneratedId(drawing)) {
       continue;
     }
@@ -186,7 +197,12 @@ export const normalizeDrawingIds = (surfaces: DocxParagraphSurfaces): void => {
       elementName: "docPr",
       attributeName: "id",
     });
-    drawing.id = String(nextId);
+    const id = String(nextId);
+    const assign = () => {
+      drawing.id = id;
+    };
+    if (captured) withShapeCaptureKept(captured, assign);
+    else assign();
     usedIds.add(nextId);
     nextId += 1;
   }
