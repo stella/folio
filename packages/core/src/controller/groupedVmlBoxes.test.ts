@@ -19,12 +19,14 @@ import {
   openComparisonReviewer,
 } from "../ai-edits/headless";
 import { createFolioAIEditSnapshot } from "../ai-edits/snapshot";
+import { carryDrawingCaptures } from "../canonical/canonicalLockGuard";
 import { CanonicalPublicOperations } from "../canonical/canonicalPublicOperations";
 import { openCanonicalDocxSession } from "../canonical/canonicalRoomBase";
 import {
   createCanonicalSession,
   publishCanonicalProjection,
 } from "../canonical/canonicalSession";
+import { normalizeCanonicalSource } from "../canonical/canonicalSourceNormalization";
 import { compareDocx } from "../compare/compare";
 import { serializeCanonicalSave } from "../docx/canonicalSave";
 import {
@@ -33,6 +35,7 @@ import {
   visitParagraphRuns,
 } from "../docx/paragraphTraversal";
 import { createDocx, createEmptyDocx } from "../docx/rezip";
+import { replayableShapeAlternateContent } from "../docx/shapeAlternateContent";
 import { replaceFindMatches } from "../prosemirror/replaceFindMatches";
 import { readModel } from "../types/documentModel";
 import { createDefaultFindOptions, findInDocument } from "../utils/findReplace";
@@ -1092,3 +1095,82 @@ test("an enclosing insertion held by a drawing can still be read as rejected", a
     ),
   );
 });
+
+for (const place of locations)
+  for (const count of [1, 2])
+    test(
+      place + " keeps a closing group after " + count + " tables",
+      async () => {
+        const { bytes, part, story } = await fixture(
+          place,
+          withBoxContent("", emptyCell),
+        );
+        const zip = await ZipArchive.read(bytes);
+        const host = "<w:p><w:r><w:t>Host";
+        const xml = await (zip.entry(part) ?? panic("Missing story")).text();
+        zip.set(part, xml.replace(host, emptyCell.repeat(count) + host));
+        const { session } = (
+          await openCanonicalDocxSession((await zip.generate()).slice().buffer)
+        ).unwrap();
+        const doc = session.projectStory(story).unwrap().doc;
+        const inside = positionOfText(EditorState.create({ doc }), "Alpha");
+        const state = EditorState.create({
+          doc,
+          selection: TextSelection.create(doc, inside),
+        });
+        const result = session.prepareReplace(state, {
+          story,
+          from: inside,
+          to: inside,
+          text: "X",
+          semantic: "typing",
+        });
+        expect(result.isErr()).toBe(true);
+        if (result.isErr())
+          expect(result.error.ground).toMatchObject({
+            rule: "contentControlLock",
+          });
+      },
+    );
+
+for (const changed of ["none", "first", "last"]) {
+  test(
+    "a shared capture after a block insertion with " + changed + " copy edited",
+    async () => {
+      const { bytes } = await fixture("body", withBoxContent("", emptyCell));
+      const { document } = (await openCanonicalDocxSession(bytes)).unwrap();
+      const source = structuredClone(document);
+      const blocks = source.package.document.content;
+      const groupAt = (block: (typeof blocks)[number] | undefined) => {
+        const run = block?.type === "paragraph" ? block.content[1] : undefined;
+        const item = run?.type === "run" ? run.content[0] : undefined;
+        if (item?.type !== "shape") return panic("Missing original shape");
+        return item;
+      };
+      const host = blocks[1] ?? panic("Missing host");
+      const copy = structuredClone(host);
+      if (copy.type === "paragraph") copy.paraId = "31ABCDEF";
+      groupAt(copy).alternateContent =
+        groupAt(host).alternateContent ?? panic("Missing capture");
+      blocks.push(copy);
+      if (changed !== "none") {
+        const inner = groupAt(changed === "first" ? host : copy).shape.textBody
+          ?.content[0];
+        const run = inner?.type === "paragraph" ? inner.content[0] : undefined;
+        const text = run?.type === "run" ? run.content[0] : undefined;
+        if (text?.type !== "text") return panic("Missing text");
+        text.text = "Edited";
+      }
+      const target = normalizeCanonicalSource(source).document;
+      const out = target.package.document.content;
+      // Simulate an opening pass inserting a block before the drawings.
+      out.splice(1, 0, { type: "paragraph", content: [] });
+      carryDrawingCaptures(source, target);
+      expect(
+        out
+          .slice(2)
+          .map((block) => !!replayableShapeAlternateContent(groupAt(block))),
+      ).toEqual(changed === "none" ? [true, true] : [false, false]);
+    },
+  );
+}

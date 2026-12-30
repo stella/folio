@@ -17,7 +17,7 @@ import {
 
 import {
   isCompositePict,
-  refingerprintShapeAlternateContent,
+  refingerprintShapeAlternateContent as refingerprint,
   replayableShapeAlternateContent,
 } from "../docx/shapeAlternateContent";
 import type { ShapeContent } from "../types/content";
@@ -159,32 +159,34 @@ const controlsInBlock = (block: object): readonly ControlEntry[] => {
   return entries;
 };
 
-/** Opening can rebuild a box (e.g. to close a table). Only carry the
- * very same capture, and only if it still matched before normalization. */
+/** Opening can rebuild a box, for example to close a table. */
 export const carryDrawingCaptures = (before: Document, after: Document) => {
   for (const story of documentStories(before)) {
     const source = findStoryBody(before, story)?.content;
     const target = findStoryBody(after, story)?.content;
     if (!source || !target || source === target) continue;
+    const originals = new Map<object, string | null>();
+    for (const [i, block] of source.entries()) {
+      if (target[i] === block) continue;
+      for (const entry of controlsInBlock(block)) {
+        if (!("drawing" in entry)) continue;
+        const item = entry.drawing;
+        const capture = item.alternateContent;
+        // A shared capture must match every changed copy.
+        if (capture && isCompositePict(item) && originals.get(capture) !== null)
+          originals.set(capture, replayableShapeAlternateContent(item) ?? null);
+      }
+    }
+    if (!originals.size) continue;
     for (const [i, block] of target.entries()) {
-      const prior = source[i];
-      if (!prior || prior === block) continue;
-      const originals = new Map<object, ShapeContent>();
-      for (const entry of controlsInBlock(prior))
-        if ("drawing" in entry && entry.drawing.alternateContent)
-          originals.set(entry.drawing.alternateContent, entry.drawing);
+      if (source[i] === block) continue;
       for (const entry of controlsInBlock(block).toReversed()) {
         if (!("drawing" in entry)) continue;
-        const { drawing } = entry;
-        const capture = drawing.alternateContent;
-        const old = capture && originals.get(capture);
-        if (!old || old === drawing || !isCompositePict(old)) continue;
-        const xml = replayableShapeAlternateContent(old);
-        if (xml)
-          drawing.alternateContent = refingerprintShapeAlternateContent(
-            drawing.shape,
-            xml,
-          );
+        const item = entry.drawing;
+        const capture = item.alternateContent;
+        const xml = capture && originals.get(capture);
+        if (xml && !replayableShapeAlternateContent(item))
+          item.alternateContent = refingerprint(item.shape, xml);
       }
     }
   }
