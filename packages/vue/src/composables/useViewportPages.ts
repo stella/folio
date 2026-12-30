@@ -1,6 +1,7 @@
 import { onScopeDispose, type Ref, ref, watch } from "vue";
 
 import type { Layout } from "@stll/folio-core/layout-engine";
+import { getEditorViewport } from "@stll/folio-core/paged-layout/editorScrollRoot";
 import {
   computeScrollPageInfo,
   type ScrollPageInfo,
@@ -37,7 +38,7 @@ export function useViewportPages(opts: ViewportPageOptions) {
     const info = computeScrollPageInfo({
       pageHeights: layout.pages,
       scrollTop: container.scrollTop,
-      clientHeight: container.clientHeight,
+      clientHeight: getEditorViewport(container).height,
       zoom: opts.zoom.value,
       viewportPaddingTop: 24,
       pageGap: 24,

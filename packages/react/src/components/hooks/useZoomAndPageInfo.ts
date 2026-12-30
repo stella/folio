@@ -10,7 +10,10 @@ import type { RefObject } from "react";
 
 import type { FolioEditor } from "@stll/folio-core/controller/folioEditor";
 import type { Layout } from "@stll/folio-core/layout-engine/types";
-import { scrollEditorTo } from "@stll/folio-core/paged-layout/editorScrollRoot";
+import {
+  getEditorViewport,
+  scrollEditorTo,
+} from "@stll/folio-core/paged-layout/editorScrollRoot";
 import { fitWidthZoom } from "@stll/folio-core/paged-layout/fitWidthZoom";
 import {
   computeScrollPageInfo,
@@ -112,7 +115,7 @@ export function useZoomAndPageInfo({
       computeScrollPageInfo({
         pageHeights: layout.pages,
         scrollTop: container.scrollTop,
-        clientHeight: container.clientHeight,
+        clientHeight: getEditorViewport(container).height,
         zoom: zoomRef.current,
         viewportPaddingTop: VIEWPORT_PADDING_TOP,
         pageGap: DEFAULT_PAGE_GAP,
@@ -186,7 +189,7 @@ export function useZoomAndPageInfo({
 
       pendingZoomAnchorRef.current = scrollContainer
         ? getViewportCenterZoomAnchorForZoomChange({
-            clientHeight: scrollContainer.clientHeight,
+            clientHeight: getEditorViewport(scrollContainer).height,
             currentZoom,
             nextZoom,
             pendingAnchor: previousAnchor,

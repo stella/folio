@@ -6,6 +6,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 
 import {
   getEditorScrollRoot,
+  getEditorVisibleBounds,
   scrollEditorBy,
   scrollEditorElementIntoView,
   scrollEditorTo,
@@ -19,6 +20,7 @@ const fixture = () => {
   root.setAttribute("data-folio-scroll", "");
   const viewport = document.createElement("div");
   const target = document.createElement("div");
+  document.body.replaceChildren(host);
   host.append(root);
   root.append(viewport);
   viewport.append(target);
@@ -79,6 +81,33 @@ describe("editor scroll root ownership", () => {
         }
       }
     }
+  });
+
+  test("a target lands below the part of the root that floating chrome covers", () => {
+    const inset = 60;
+    for (const block of ["start", "center", "end", "nearest"] as const) {
+      for (const offset of [-500, 0, 70, 700]) {
+        const { root, target } = fixture();
+        root.style.scrollPaddingTop = `${inset}px`;
+        root.scrollTop = 1000;
+        const visibleTop = 102;
+        target.getBoundingClientRect = () =>
+          new DOMRect(0, visibleTop + offset, 400, 40);
+        scrollEditorElementIntoView(target, { block, behavior: "instant" });
+        const landed = offset - (root.scrollTop - 1000);
+        expect(landed).toBeGreaterThanOrEqual(inset);
+        expect(landed + 40).toBeLessThanOrEqual(300);
+        if (block === "start") expect(landed).toBe(inset);
+        if (block === "center") expect(landed + 20).toBe((inset + 300) / 2);
+      }
+    }
+  });
+
+  test("the visible bounds start below the covered part", () => {
+    const { root } = fixture();
+    expect(getEditorVisibleBounds(root)).toEqual({ top: 100, bottom: 404 });
+    root.style.scrollPaddingTop = "60px";
+    expect(getEditorVisibleBounds(root)).toEqual({ top: 160, bottom: 404 });
   });
 
   test("nearest leaves an already visible target and all ancestors still", () => {

@@ -20,7 +20,10 @@ import {
   totalTextLength,
 } from "../layout-bridge/dom/textStreamDom";
 import type { DisplayMode } from "../managers/EditorModeManager";
-import { getEditorScrollRoot } from "../paged-layout/editorScrollRoot";
+import {
+  getEditorScrollRoot,
+  getEditorVisibleBounds,
+} from "../paged-layout/editorScrollRoot";
 import {
   projectMarkupView,
   visibleCaretPosition,
@@ -103,7 +106,7 @@ export const resolveHeaderFooterSelectionGeometry = (
       pagesContainer,
       selection.kind,
       selection.rId,
-      root.getBoundingClientRect(),
+      getEditorVisibleBounds(root),
     );
   })();
   if (!pageScope) return { caret: null, ranges: [] };

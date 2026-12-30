@@ -597,7 +597,10 @@ import {
   historyShortcutOwner,
 } from "@stll/folio-core/managers/editorShortcuts";
 import { reviewDisplayModeToDisplayMode } from "@stll/folio-core/managers/reviewDisplayMode";
-import { scrollEditorTo } from "@stll/folio-core/paged-layout/editorScrollRoot";
+import {
+  getEditorViewport,
+  scrollEditorTo,
+} from "@stll/folio-core/paged-layout/editorScrollRoot";
 import { twipsToPixels } from "@stll/folio-core/paged-layout/sectionGeometry";
 import {
   computePanelLayout,
@@ -1610,7 +1613,8 @@ function updateActiveHeading(): void {
   if (!container || Date.now() < activeHeadingLockUntil) return;
   const anchors = findBodyPmAnchors(container);
   const top = container.getBoundingClientRect().top;
-  const threshold = container.scrollTop + container.clientHeight / 2;
+  const viewport = getEditorViewport(container);
+  const threshold = viewport.top + viewport.height / 2;
   const offsets = anchors
     .map((el) => ({
       pm: readPaintedStart(el) ?? Number.NaN,

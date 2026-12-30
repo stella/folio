@@ -22,7 +22,10 @@ import React, {
 import { useLocale, useTranslations } from "use-intl";
 
 import { commentThreads } from "@stll/folio-core/docx/commentThreads";
-import { scrollEditorTo } from "@stll/folio-core/paged-layout/editorScrollRoot";
+import {
+  getEditorViewport,
+  scrollEditorTo,
+} from "@stll/folio-core/paged-layout/editorScrollRoot";
 import { PANEL_METRICS } from "@stll/folio-core/panel-layout";
 import { indexCommentAnchors } from "@stll/folio-core/render-dom/commentAnchorAttributes";
 import type { Comment } from "@stll/folio-core/types/content";
@@ -814,8 +817,15 @@ export const CommentsSidebar: React.FC<CommentsSidebarProps> = ({
     if (anchorY === undefined || origin === null) {
       return;
     }
+    const viewport = getEditorViewport(scrollEl);
     scrollEditorTo(scrollEl, {
-      top: Math.max(0, anchorY + origin - scrollEl.clientHeight / 3),
+      top: Math.max(
+        0,
+        anchorY +
+          origin -
+          (viewport.top - scrollEl.scrollTop) -
+          viewport.height / 3,
+      ),
       behavior: "instant",
     });
   };

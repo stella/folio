@@ -8,6 +8,36 @@ export const getEditorScrollRoot = (
 ): HTMLElement | null =>
   element?.closest<HTMLElement>(EDITOR_SCROLL_ROOT_SELECTOR) ?? null;
 
+/**
+ * Height at the root's top edge that floating chrome covers, in root pixels.
+ * The root's own `scroll-padding-top` is the only source, so the browser's
+ * scrolling and ours agree; without one the whole root is visible.
+ */
+export const getEditorScrollInset = (root: HTMLElement): number => {
+  const inset = Number.parseFloat(getComputedStyle(root).scrollPaddingTop);
+  return Number.isFinite(inset) ? inset : 0;
+};
+
+/**
+ * The visible part of the root in its scroll content: where it starts and how
+ * tall it is. Page geometry starts below the same inset, so a computation in
+ * page coordinates needs only the height.
+ */
+export const getEditorViewport = (
+  root: HTMLElement,
+): { top: number; height: number } => {
+  const inset = getEditorScrollInset(root);
+  return { top: root.scrollTop + inset, height: root.clientHeight - inset };
+};
+
+/** The root's edges in client pixels, without the part floating chrome covers. */
+export const getEditorVisibleBounds = (
+  root: HTMLElement,
+): { top: number; bottom: number } => {
+  const { top, bottom } = root.getBoundingClientRect();
+  return { top: top + getEditorScrollInset(root), bottom };
+};
+
 /** Resolve the root even when a caller holds a painted descendant or viewport. */
 export const scrollEditorTo = (
   element: HTMLElement | null,
@@ -119,13 +149,14 @@ export const scrollEditorElementIntoView = (
   const visibleTop = rootRect.top + root.clientTop;
   const targetTop = targetRect.top - visibleTop + root.scrollTop;
   const targetBottom = targetRect.bottom - visibleTop + root.scrollTop;
+  const inset = getEditorScrollInset(root);
   let top: number;
   switch (block) {
     case "start":
-      top = targetTop - margin;
+      top = targetTop - inset - margin;
       break;
     case "center":
-      top = (targetTop + targetBottom - root.clientHeight) / 2;
+      top = (targetTop + targetBottom - inset - root.clientHeight) / 2;
       break;
     case "end":
       top = targetBottom - root.clientHeight + margin;
@@ -136,7 +167,7 @@ export const scrollEditorElementIntoView = (
         nearestScrollOffset({
           targetStart: targetTop,
           targetEnd: targetBottom,
-          viewportStart: root.scrollTop + margin,
+          viewportStart: root.scrollTop + inset + margin,
           viewportEnd: root.scrollTop + root.clientHeight - margin,
         });
       break;
