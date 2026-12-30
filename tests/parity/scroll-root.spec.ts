@@ -53,15 +53,20 @@ for (const handle of ["document", "paged"] as const) {
   );
 }
 
+const TOOLBAR_PLACEMENTS = ["row", "overlay"] as const;
+type ScrollFixtureOptions = {
+  readyScroll?: boolean;
+  toolbar?: (typeof TOOLBAR_PLACEMENTS)[number];
+} & Parameters<typeof buildScrollRootDocument>[0];
+
 const openScrollFixture = async (
   page: Page,
   adapter: AdapterFixture,
   {
     readyScroll = false,
+    toolbar = "row",
     ...target
-  }: { readyScroll?: boolean } & Parameters<
-    typeof buildScrollRootDocument
-  >[0] = {},
+  }: ScrollFixtureOptions = {},
 ) => {
   const bytes = await buildScrollRootDocument(target);
   await page.route("**/fixtures/scroll-root.docx", (route) =>
@@ -78,15 +83,26 @@ const openScrollFixture = async (
   await openCanonicalEditor(
     page,
     adapter,
-    `scroll-root.docx${readyScroll ? "&readyScroll=500" : ""}`,
+    `scroll-root.docx&toolbar=${toolbar}${readyScroll ? "&readyScroll=500" : ""}`,
   );
   await ensureLiveView(page);
+  expect(await toolbarOverlayBottom(page)).toEqual(
+    toolbar === "overlay" ? expect.any(Number) : null,
+  );
   await page.evaluate(() => {
     document.documentElement.style.height = "2200px";
     window.scrollTo({ top: 120, behavior: "instant" });
   });
   expect(await page.evaluate(() => window.scrollY)).toBe(120);
 };
+
+/** Where the page comes out from under a floating toolbar, as painted. */
+const toolbarOverlayBottom = async (page: Page): Promise<number | null> =>
+  await page.evaluate(
+    () =>
+      document.querySelector(".folio-toolbar-overlay")?.getBoundingClientRect()
+        .bottom ?? null,
+  );
 
 const expectTargetInScrollRoot = async (
   page: Page,
@@ -100,6 +116,9 @@ const expectTargetInScrollRoot = async (
     expect(state).not.toBeNull();
     expect(state?.scrollTop).toBeGreaterThan(0);
     expect(state?.top).toBeGreaterThanOrEqual(state?.viewportTop ?? Infinity);
+    expect(state?.top).toBeGreaterThanOrEqual(
+      (await toolbarOverlayBottom(page)) ?? -Infinity,
+    );
     expect(state?.top).toBeLessThan(state?.viewportBottom ?? -Infinity);
     expect(state?.bottom).toBeLessThanOrEqual(
       state?.viewportBottom ?? -Infinity,
@@ -108,42 +127,54 @@ const expectTargetInScrollRoot = async (
   }).toPass({ timeout: 5_000 });
 };
 
-for (const { method } of Object.values(SCROLL_NAVIGATION_CASES)) {
-  forEachAdapter(
-    `public ${method} reveals its target in the scroll root`,
-    async (adapter, { page }) => {
-      await openScrollFixture(page, adapter);
-      if (method === "scrollToSuggestion") {
+for (const toolbar of TOOLBAR_PLACEMENTS)
+  for (const { method } of Object.values(SCROLL_NAVIGATION_CASES)) {
+    forEachAdapter(
+      `public ${method} reveals its target in the scroll root (toolbar ${toolbar})`,
+      async (adapter, { page }) => {
+        await openScrollFixture(page, adapter, { toolbar });
+        if (method === "scrollToSuggestion") {
+          expect(
+            await page.evaluate(() =>
+              window.__folioScrollParity?.prepareSuggestion(),
+            ),
+          ).toBe(true);
+          await page.evaluate(
+            () =>
+              new Promise<void>((resolve) =>
+                requestAnimationFrame(() =>
+                  requestAnimationFrame(() => resolve()),
+                ),
+              ),
+          );
+        }
+        const before = await page.evaluate(
+          (api) => window.__folioScrollParity?.readTarget(api),
+          method,
+        );
+        expect(before?.scrollTop).toBe(0);
+        expect(before?.top).toBeGreaterThan(before?.viewportBottom ?? Infinity);
         expect(
-          await page.evaluate(() =>
-            window.__folioScrollParity?.prepareSuggestion(),
+          await page.evaluate(
+            (api) => window.__folioScrollParity?.navigate(api),
+            method,
           ),
         ).toBe(true);
-        await page.evaluate(
-          () =>
-            new Promise<void>((resolve) =>
-              requestAnimationFrame(() =>
-                requestAnimationFrame(() => resolve()),
-              ),
-            ),
-        );
-      }
-      const before = await page.evaluate(
-        (api) => window.__folioScrollParity?.readTarget(api),
-        method,
-      );
-      expect(before?.scrollTop).toBe(0);
-      expect(before?.top).toBeGreaterThan(before?.viewportBottom ?? Infinity);
-      expect(
+        await expectTargetInScrollRoot(page, method);
+        // From below, the target arrives at the top edge, where a floating
+        // toolbar would cover it.
+        await page.evaluate(() => {
+          const root = document.querySelector("[data-folio-scroll]");
+          root?.scrollTo({ top: root.scrollHeight, behavior: "instant" });
+        });
         await page.evaluate(
           (api) => window.__folioScrollParity?.navigate(api),
           method,
-        ),
-      ).toBe(true);
-      await expectTargetInScrollRoot(page, method);
-    },
-  );
-}
+        );
+        await expectTargetInScrollRoot(page, method);
+      },
+    );
+  }
 
 // Only the pages near the viewport are painted: a paragraph on a far page is
 // found in the document, and scrolling to it paints its page.
@@ -167,21 +198,22 @@ forEachAdapter(
   },
 );
 
-for (const { method } of Object.values(PAGED_SCROLL_NAVIGATION_CASES)) {
-  forEachAdapter(
-    `paged ${method} reveals page-three target in the scroll root`,
-    async (adapter, { page }) => {
-      await openScrollFixture(page, adapter);
-      expect(
-        await page.evaluate(
-          (api) => window.__folioScrollParity?.navigatePaged(api),
-          method,
-        ),
-      ).toBe(true);
-      await expectTargetInScrollRoot(page);
-    },
-  );
-}
+for (const toolbar of TOOLBAR_PLACEMENTS)
+  for (const { method } of Object.values(PAGED_SCROLL_NAVIGATION_CASES)) {
+    forEachAdapter(
+      `paged ${method} reveals page-three target in the scroll root (toolbar ${toolbar})`,
+      async (adapter, { page }) => {
+        await openScrollFixture(page, adapter, { toolbar });
+        expect(
+          await page.evaluate(
+            (api) => window.__folioScrollParity?.navigatePaged(api),
+            method,
+          ),
+        ).toBe(true);
+        await expectTargetInScrollRoot(page);
+      },
+    );
+  }
 
 forEachAdapter(
   "host scroll in onEditorViewReady survives document readiness",

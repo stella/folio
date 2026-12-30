@@ -2278,7 +2278,6 @@ function redoActiveStory(): void {
 defineExpose(exposed);
 </script>
 
-<style src="@stll/folio-core/toolbar-overlay.css"></style>
 <style scoped>
 .docx-editor-vue {
   --doc-find-highlight: color-mix(
@@ -2551,6 +2550,7 @@ defineExpose(exposed);
 <style>
 @import "prosemirror-view/style/prosemirror.css";
 @import "@stll/folio-core/hidden-editor.css";
+@import "@stll/folio-core/toolbar-overlay.css";
 
 /* --- No Markup: show accepted result without change marks --- */
 .folio-root--no-markup .docx-insertion {
