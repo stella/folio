@@ -3,6 +3,8 @@ import { EditorState, TextSelection } from "prosemirror-state";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
+import { createFolioAIEditSnapshot } from "../ai-edits/snapshot";
+import { CanonicalPublicOperations } from "../canonical/canonicalPublicOperations";
 import { openCanonicalDocxSession } from "../canonical/canonicalRoomBase";
 import {
   type CanonicalCommit,
@@ -11,6 +13,7 @@ import {
 import { serializeCanonicalSave } from "../docx/canonicalSave";
 import { parseDocx } from "../docx/parser";
 import { createEmptyDocx } from "../docx/rezip";
+import { prepareCanonicalCommands } from "./canonicalStructure";
 
 const NS =
   'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:v="urn:schemas-microsoft-com:vml" mc:Ignorable="w14"';
@@ -24,6 +27,9 @@ const orders = [
   "Enter then type",
   "type then Enter",
   "Enter then replace",
+  "Enter then Replace All",
+  "add row then type",
+  "accept paragraph then type",
   "save between edits",
   "save between edits with an untouched header",
   "full then small save",
@@ -73,7 +79,17 @@ for (const ids of [false, true])
                 `<w:hdr ${NS}><w:p${ids ? ' w14:paraId="30000001"' : ""}><w:r><w:t>Header</w:t></w:r></w:p></w:hdr>`,
               );
             }
-            const source = `<w:document ${NS} xmlns:r="${rel}"><w:body><w:p w14:paraId="10000001"><w:r><w:t>Tail</w:t></w:r></w:p><w:p w14:paraId="20000000"><w:r>${shape}</w:r>${neighbor}</w:p>${section}</w:body></w:document>`;
+            const row = name === "add row then type";
+            const suggestion = name === "accept paragraph then type";
+            const all = name === "Enter then Replace All";
+            let other = "";
+            if (row)
+              other =
+                '<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="3000"/></w:tblGrid><w:tr><w:tc><w:p w14:paraId="40000001"><w:r><w:t>Cell</w:t></w:r></w:p></w:tc></w:tr></w:tbl>';
+            else if (all)
+              other =
+                '<w:p w14:paraId="40000001"><w:r><w:t>Box</w:t></w:r></w:p>';
+            const source = `<w:document ${NS} xmlns:r="${rel}"><w:body><w:p w14:paraId="10000001"><w:r><w:t>Tail</w:t></w:r></w:p><w:p w14:paraId="20000000"><w:r>${shape}</w:r>${neighbor}</w:p>${other}${section}</w:body></w:document>`;
             zip.set(
               part,
               ids ? source : source.replaceAll(/ w14:paraId="[^"]+"/gu, ""),
@@ -112,7 +128,58 @@ for (const ids of [false, true])
             // there the saved package cannot become the next baseline.
             const adopted = save && (!header || ids);
             const replace = name === "Enter then replace";
-            if (first) enter();
+            if (row || suggestion) {
+              const at = select(row ? "Cell" : "Tail", 1);
+              const { blockId } = session.projection
+                .inputAddressAt(at)
+                .unwrap();
+              const executor = new CanonicalPublicOperations({
+                snapshotState: ({ doc }) => createFolioAIEditSnapshot(doc),
+                undoLimit: 10,
+                session,
+                getState: () => state,
+                publish: (commit) => {
+                  publish(commit);
+                  return true;
+                },
+              });
+              const result = executor.apply({
+                snapshot: createFolioAIEditSnapshot(state.doc),
+                undefinedReferences: "refuse",
+                batch: {
+                  version: 1,
+                  mode: row ? "direct" : "suggested",
+                  operations: [
+                    row
+                      ? {
+                          id: "edit",
+                          type: "insertTableRow",
+                          blockId,
+                          position: "after",
+                          cellTexts: ["Row"],
+                        }
+                      : {
+                          id: "edit",
+                          type: "insertAfterBlock",
+                          blockId,
+                          text: "Inserted",
+                        },
+                  ],
+                },
+              });
+              expect(result.skipped).toEqual([]);
+              if (suggestion)
+                publish(
+                  session
+                    .prepareSuggestion(state, {
+                      suggestionId: "edit",
+                      resolution: "accept",
+                      author: "Reviewer",
+                      date: "2026-02-02T00:00:00Z",
+                    })
+                    .unwrap(),
+                );
+            } else if (first) enter();
             if (save) {
               const snapshot = session.captureSaveSnapshot();
               const { buffer } = await serializeCanonicalSave({ snapshot });
@@ -124,24 +191,46 @@ for (const ids of [false, true])
                 ),
               ).toBe(adopted);
             }
-            const from = select("Box", 0);
-            publish(
-              session
-                .prepareReplace(state, {
-                  from,
-                  to: from + (replace ? 3 : 0),
-                  text: "New",
-                  semantic: replace ? "replacement" : "typing",
-                })
-                .unwrap(),
-            );
+            if (all) {
+              const ranges: {
+                type: "replaceText";
+                from: number;
+                to: number;
+                text: string;
+              }[] = [];
+              state.doc.descendants((node, pos) => {
+                if (node.text === "Box")
+                  ranges.unshift({
+                    type: "replaceText",
+                    from: pos,
+                    to: pos + 3,
+                    text: "New",
+                  });
+              });
+              expect(ranges).toHaveLength(2);
+              publish(
+                prepareCanonicalCommands(session, state, ranges).unwrap(),
+              );
+            } else {
+              const from = select("Box", 0);
+              publish(
+                session
+                  .prepareReplace(state, {
+                    from,
+                    to: from + (replace ? 3 : 0),
+                    text: "New",
+                    semantic: replace ? "replacement" : "typing",
+                  })
+                  .unwrap(),
+              );
+            }
             if (!first) enter();
             const write = (selectiveSave = true) =>
               serializeCanonicalSave({
                 snapshot: session.captureSaveSnapshot(),
                 featureFlags: { selectiveSave },
               });
-            const expected = replace ? "New" : "NewBox";
+            const expected = replace || all ? "New" : "NewBox";
             const check = async ({
               buffer,
               path,
@@ -162,6 +251,10 @@ for (const ids of [false, true])
               const reopened = (
                 await openCanonicalDocxSession(buffer)
               ).unwrap();
+              if (all)
+                expect(
+                  reopened.session.projection.doc.textContent.match(/New/gu),
+                ).toHaveLength(2);
               expect(reopened.session.projection.doc.textContent).toContain(
                 expected,
               );

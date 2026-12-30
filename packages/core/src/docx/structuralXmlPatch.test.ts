@@ -514,3 +514,17 @@ test("every reported edit needs a written block, including edits below the body 
     "structuralDependentContent",
   );
 });
+
+test("section settings before a table cannot leave a split cell paragraph unwritten", () => {
+  const body = (cell: string) =>
+    wrap(`<w:sectPr/><w:tbl><w:tr><w:tc>${cell}</w:tc></w:tr></w:tbl>`);
+  const result = splice({
+    originalXml: body(paragraph(1, "FirstSecond")),
+    serializedXml: body(paragraph(1, "First") + paragraph(2, "Second")),
+    changedIds: new Set(["00000001", "00000002"]),
+  });
+  // Declining delegates the whole table to the repack.
+  expect(
+    result ?? body(paragraph(1, "First") + paragraph(2, "Second")),
+  ).toContain(paragraph(2, "Second"));
+});
