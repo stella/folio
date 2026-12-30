@@ -14,7 +14,10 @@ import {
 import { ZipArchive } from "@stll/docx-core/zip";
 
 import { createCanonicalEditorHarness } from "../../../../test/canonicalEditorHarness";
-import { FolioDocxReviewer } from "../ai-edits/headless";
+import {
+  FolioDocxReviewer,
+  openComparisonReviewer,
+} from "../ai-edits/headless";
 import { createFolioAIEditSnapshot } from "../ai-edits/snapshot";
 import { CanonicalPublicOperations } from "../canonical/canonicalPublicOperations";
 import { openCanonicalDocxSession } from "../canonical/canonicalRoomBase";
@@ -22,6 +25,7 @@ import {
   createCanonicalSession,
   publishCanonicalProjection,
 } from "../canonical/canonicalSession";
+import { compareDocx } from "../compare/compare";
 import { serializeCanonicalSave } from "../docx/canonicalSave";
 import {
   BLOCK_TREE_DESCENT,
@@ -635,11 +639,11 @@ for (const removeParagraph of [true, false])
       expect(
         await savedBody(await createDocx(readModel(session.document))),
       ).not.toContain("Alpha");
-      publishCanonicalProjection({
+      const restored = publishCanonicalProjection({
         session,
         state: after,
         commit: session.prepareUndo(after).unwrap(),
-      }).unwrap();
+      }).unwrap().state;
       for (const selectiveSave of [true, false]) {
         const { buffer } = await serializeCanonicalSave({
           snapshot: session.captureSaveSnapshot(),
@@ -647,6 +651,12 @@ for (const removeParagraph of [true, false])
         });
         expect(await savedBody(buffer)).toContain("Bravo");
       }
+      const redone = publishCanonicalProjection({
+        session,
+        state: restored,
+        commit: session.prepareRedo(restored).unwrap(),
+      }).unwrap().state;
+      expect(redone.doc.eq(after.doc)).toBe(true);
     },
   );
 
@@ -805,3 +815,86 @@ test("a line drawn in the box's own text remains with its editable text", async 
     expect(xml).toContain("<v:line");
   }
 });
+
+test("the saved proposal inside the drawing is named, the proposal beside it restages", async () => {
+  const { bytes } = await fixture("body", samples.boxes);
+  // The comparison opener can record a suggestion without the editor's locks.
+  const source = await openComparisonReviewer(bytes, { author: "Editor" });
+  const operation = (id: string, find: string) => ({
+    id,
+    type: "replaceInBlock" as const,
+    blockId:
+      source.getContent().find((x) => x.text === find)?.id ??
+      panic("Missing target"),
+    find,
+    replace: "Edited",
+  });
+  const applied = source.applyOperations(
+    [operation("inside", "Alpha"), operation("beside", "Tail")],
+    { mode: "suggested", undefinedReferences: "refuse" },
+  );
+  expect(applied.applied).toHaveLength(2);
+  const reader = await FolioDocxReviewer.fromBuffer(bytes);
+  expect(
+    reader.loadPendingSuggestions(source.exportPendingSuggestions()),
+  ).toEqual([
+    { status: "stale", suggestionId: "inside", reason: "applyFailed" },
+    { status: "restaged", suggestionId: "beside" },
+  ]);
+  expect(reader.acceptSuggestion("beside")).toBe(true);
+  const xml = await savedBody(await reader.toBuffer());
+  expect(xml).toContain("Edited");
+  expect(xml).toContain("Alpha");
+  expect(xml).toContain("Bravo");
+});
+
+test("undo and redo of a letter beside a group preserve both boxes", async () => {
+  const { session, state } = await openBody();
+  const from = positionOfText(state, "Host");
+  const changed = publishCanonicalProjection({
+    session,
+    state,
+    commit: session
+      .prepareReplace(state, {
+        from,
+        to: from,
+        text: "New",
+        semantic: "typing",
+      })
+      .unwrap(),
+  }).unwrap().state;
+  const back = publishCanonicalProjection({
+    session,
+    state: changed,
+    commit: session.prepareUndo(changed).unwrap(),
+  }).unwrap().state;
+  expect(back.doc.eq(state.doc)).toBe(true);
+  const again = publishCanonicalProjection({
+    session,
+    state: back,
+    commit: session.prepareRedo(back).unwrap(),
+  }).unwrap().state;
+  expect(again.doc.eq(changed.doc)).toBe(true);
+  const xml = await savedBody(await createDocx(readModel(session.document)));
+  expect(xml).toContain("NewHost");
+  expect(xml).toContain("Bravo");
+});
+
+for (const name of ["boxes", "line"] as const)
+  test(
+    "a comparison can still mark a change in the first box beside " + name,
+    async () => {
+      const base = await fixture("body", samples[name]);
+      const revised = await fixture(
+        "body",
+        samples[name].replace("Alpha", "Changed"),
+      );
+      const result = await compareDocx(base.bytes, revised.bytes, {
+        author: "Editor",
+        timestamp: "2026-12-07T12:00:00.000Z",
+      });
+      const xml = await savedBody(result.unwrap().buffer);
+      expect(xml).toContain("Changed");
+      expect(xml).toContain("Alpha");
+    },
+  );

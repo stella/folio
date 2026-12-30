@@ -405,9 +405,10 @@ export const lockViolationBetween = ({
   admission,
   checkDrawings = true,
 }: LockViolationOptions): LockedControlViolation | null => {
-  if (!contentControlLocksHold(admission)) return null;
+  if (before === after || admission === CANONICAL_ADMISSION.comparison)
+    return null;
+  // Restaging must not make an unrepresentable drawing edit live again.
   const locked = lockedIn(before);
-  if (before === after) return null;
   const pictures = drawings.get(before);
   if (
     checkDrawings &&
@@ -416,7 +417,7 @@ export const lockViolationBetween = ({
     changesDrawing(pictures, after)
   )
     return compositeDrawingLock;
-  if (!locked.size) return null;
+  if (!contentControlLocksHold(admission) || !locked.size) return null;
   const standing = violationIn(locked, after);
   if (standing !== null) return standing;
   const accepted = acceptedNewRevisions(before, after);

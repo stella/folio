@@ -901,7 +901,7 @@ const parseVmlTextBoxShape = (
     for (const paragraph of shape.textBody?.content ?? [])
       if (paragraph.type === "paragraph")
         paragraph.content = paragraph.content.filter(
-          (item) => item.type !== "run" || item.content.length > 0,
+          (child) => child.type !== "run" || child.content.length > 0,
         );
     item.alternateContent = refingerprintShapeAlternateContent(
       shape,
