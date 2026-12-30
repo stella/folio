@@ -408,7 +408,10 @@ function updatePanelGeometry() {
 const drawerInnerStyle = computed<CSSProperties>(() => ({
   position: "sticky",
   top: 0,
-  maxHeight: drawerBox.value.height || undefined,
+  // Vue adds no unit to a bare number, and the browser drops the limit.
+  maxHeight: drawerBox.value.height
+    ? `${String(drawerBox.value.height)}px`
+    : undefined,
   overflowY: "auto",
   paddingBlock: PANEL_METRICS.commentsGap + "px",
   boxSizing: "border-box",
