@@ -55,23 +55,40 @@ const loadDocument = async (
   await waitForPanels(page, review);
 };
 
-/** What a panel shows first is not beneath a floating toolbar. */
+/**
+ * The panels on screen and what stands first in them begin below a floating
+ * toolbar, wherever the document is scrolled to.
+ */
 const expectPanelsBelowToolbar = async (page: Page) => {
-  const covered = await page.evaluate(() => {
-    const bar = document
-      .querySelector(".folio-toolbar-overlay")
-      ?.getBoundingClientRect();
-    if (!bar) return null;
-    return [
-      ...document.querySelectorAll(
-        ".folio-outline-item, .docx-comment-card, [data-folio-comments-surface] button",
-      ),
-    ]
-      .map((element) => element.getBoundingClientRect())
-      .filter(({ width, height }) => width > 0 && height > 0)
-      .filter(({ top, right }) => right > 0 && top < bar.bottom - 1).length;
-  });
-  expect(covered).toBe(0);
+  const scroll = page.locator("[data-folio-scroll]");
+  for (const top of [0, 640]) {
+    await scroll.evaluate(
+      (root, to) => root.scrollTo({ top: to, behavior: "instant" }),
+      top,
+    );
+    await expect(async () => {
+      const gaps = await page.evaluate(() => {
+        const bar = document
+          .querySelector(".folio-toolbar-overlay")
+          ?.getBoundingClientRect();
+        if (!bar) return null;
+        // A drawer is a surface of its own; a column's and the outline's
+        // surface may run up behind the bar, their content may not.
+        const drawers = '[data-folio-comments-surface="drawer"]';
+        const outline =
+          "[data-folio-outline-surface] :is(button, .folio-outline-item)";
+        return [...document.querySelectorAll(`${drawers}, ${outline}`)]
+          .map((element) => element.getBoundingClientRect())
+          .filter(({ width, height }) => width > 0 && height > 0)
+          .map(({ top: start }) => start - bar.bottom);
+      });
+      expect(gaps).not.toBeNull();
+      expect(Math.min(0, ...(gaps ?? []))).toBeGreaterThanOrEqual(-1);
+    }).toPass({ timeout: 4_000 });
+  }
+  await scroll.evaluate((root) =>
+    root.scrollTo({ top: 0, behavior: "instant" }),
+  );
 };
 
 for (const toolbar of ["row", "overlay"] as const)

@@ -141,7 +141,7 @@ forEachAdapter(
 );
 
 forEachAdapter(
-  "search steps back to a match without covering it",
+  "search centres its match clear of the toolbar, as in a row",
   async (adapter, { page }) => {
     await openOverlay(page, adapter);
     await clickIntoText(page);
