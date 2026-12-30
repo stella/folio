@@ -24,6 +24,7 @@ import {
   replaceStoryBody,
   sameStory,
   type StoryAddress,
+  storyBody,
   textBoxesDrawnIn,
   textBoxesIn,
   type TextBoxStory,
@@ -384,18 +385,20 @@ export const withTextBoxesClosed = ({
   closing,
 }: CloseTextBoxesOptions): Document => {
   let current = document;
-  // A box is found again after each change: closing one rebuilds its host.
-  for (let index = 0; ; index += 1) {
-    const box = textBoxesIn(current, story).at(index);
-    if (box === undefined) return current;
-    const { body } = box;
-    if (blocksEnding(body.content) === "paragraph") continue;
+  // Appending an empty paragraph never moves a box. Read the current body
+  // before closing it: another address with the same id may have closed it.
+  for (const box of textBoxesIn(document, story)) {
+    if (blocksEnding(box.body.content) === "paragraph") continue;
+    const body = storyBody(current, box.story);
+    if (body !== box.body && blocksEnding(body.content) === "paragraph")
+      continue;
     current = replaceStoryBody({
       document: current,
       story: box.story,
       body: { ...body, content: [...body.content, closing()] },
     });
   }
+  return current;
 };
 
 /** A story's own paragraphs, then those of each text box drawn in it. */
