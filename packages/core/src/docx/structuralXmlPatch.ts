@@ -400,9 +400,9 @@ export const buildStructuralDocumentPatch = ({
     blocks
       .filter(({ element }) => !isWordElement(element, "p"))
       .map(({ element }) => getLocalName(element.name));
+  const sourceNames = barrierNames(source.blocks);
   if (
-    canonicalJson(barrierNames(source.blocks)) !==
-    canonicalJson(barrierNames(current.blocks))
+    canonicalJson(sourceNames) !== canonicalJson(barrierNames(current.blocks))
   )
     return decline("structuralBarrierChanged");
 
@@ -442,6 +442,7 @@ export const buildStructuralDocumentPatch = ({
   // not represent. Captures are left out of the comparison: they record how
   // the source spelled its markup, which a serialized part need not repeat.
   const changedTables = new Set<number>();
+  const section = sourceNames.indexOf("sectPr");
   for (const [index, block] of sourceBarriers.entries()) {
     const next = currentBarriers[index];
     if (
@@ -450,6 +451,9 @@ export const buildStructuralDocumentPatch = ({
     )
       continue;
     if (block.type !== "table" || next?.type !== "table")
+      return decline("structuralBarrierChanged");
+    // The parsed content omits section settings, shifting later table indices.
+    if (section !== -1 && section <= index)
       return decline("structuralBarrierChanged");
     changedTables.add(index);
   }

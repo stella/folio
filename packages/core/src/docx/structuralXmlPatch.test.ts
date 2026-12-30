@@ -523,8 +523,37 @@ test("section settings before a table cannot leave a split cell paragraph unwrit
     serializedXml: body(paragraph(1, "First") + paragraph(2, "Second")),
     changedIds: new Set(["00000001", "00000002"]),
   });
-  // Declining delegates the whole table to the repack.
-  expect(
-    result ?? body(paragraph(1, "First") + paragraph(2, "Second")),
-  ).toContain(paragraph(2, "Second"));
+  expect(result).toBeNull();
+});
+
+test("section settings ahead of a table send its property edits to the full writer", () => {
+  const originalXml = wrap(
+    `<w:sectPr/><w:tbl><w:tblGrid><w:gridCol w:w="3000"/></w:tblGrid><w:tr><w:tc>${paragraph(9)}</w:tc></w:tr></w:tbl>${paragraph(1)}`,
+  );
+  for (const serializedXml of [
+    originalXml.replace('w:w="3000"', 'w:w="3200"'),
+    originalXml.replace(
+      "<w:tr>",
+      '<w:tr><w:trPr><w:trHeight w:val="600"/></w:trPr>',
+    ),
+    originalXml.replace(
+      "<w:tc>",
+      '<w:tc><w:tcPr><w:shd w:fill="FFCC00"/></w:tcPr>',
+    ),
+    originalXml.replace(
+      "<w:tc>",
+      '<w:tc><w:tcPr><w:tcBorders><w:top w:val="single" w:sz="8"/></w:tcBorders></w:tcPr>',
+    ),
+  ]) {
+    expect(
+      declined({
+        originalXml,
+        serializedXml: serializedXml.replace(
+          "</w:body>",
+          paragraph(2) + "</w:body>",
+        ),
+        changedIds: new Set(["00000002"]),
+      }),
+    ).toBe("structuralBarrierChanged");
+  }
 });
