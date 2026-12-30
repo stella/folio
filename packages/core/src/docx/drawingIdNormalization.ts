@@ -21,7 +21,11 @@ import {
   visitDocxParagraphs,
   visitParagraphRuns,
 } from "./paragraphTraversal";
-import { isCompositePict, withShapeCaptureKept } from "./shapeAlternateContent";
+import {
+  isCompositePict,
+  refingerprintShapeAlternateContent,
+  replayableShapeAlternateContent,
+} from "./shapeAlternateContent";
 import { toTransitionalNamespaceUri } from "./transitionalSpelling";
 import { captureVerbatimXml } from "./verbatimCapture";
 import {
@@ -41,7 +45,6 @@ type DrawingIdEntry = {
   drawing: DrawingWithId;
   generateWhenMissing: boolean;
   rawDrawing?: DrawingContent;
-  captured?: ShapeContent;
 };
 
 const isDetachedRawDrawing = (
@@ -151,6 +154,7 @@ export const withDrawingId = (
 
 export const normalizeDrawingIds = (surfaces: DocxParagraphSurfaces): void => {
   const entries: DrawingIdEntry[] = [];
+  const captures = new Map<ShapeContent, string>();
 
   visitDocxParagraphs(surfaces, (paragraph) => {
     visitParagraphRuns(paragraph, (run) => {
@@ -159,8 +163,11 @@ export const normalizeDrawingIds = (surfaces: DocxParagraphSurfaces): void => {
           entries.push({
             drawing: content.shape,
             generateWhenMissing: true,
-            ...(isCompositePict(content) ? { captured: content } : {}),
           });
+          const xml =
+            isCompositePict(content) &&
+            replayableShapeAlternateContent(content);
+          if (xml) captures.set(content, xml);
           continue;
         }
         if (content.type === "drawing") {
@@ -183,7 +190,7 @@ export const normalizeDrawingIds = (surfaces: DocxParagraphSurfaces): void => {
   );
   let nextId = GENERATED_DRAWING_ID_START;
 
-  for (const { drawing, generateWhenMissing, captured } of entries) {
+  for (const { drawing, generateWhenMissing } of entries) {
     if (!generateWhenMissing || !needsGeneratedId(drawing)) {
       continue;
     }
@@ -197,12 +204,7 @@ export const normalizeDrawingIds = (surfaces: DocxParagraphSurfaces): void => {
       elementName: "docPr",
       attributeName: "id",
     });
-    const id = String(nextId);
-    const assign = () => {
-      drawing.id = id;
-    };
-    if (captured) withShapeCaptureKept(captured, assign);
-    else assign();
+    drawing.id = String(nextId);
     usedIds.add(nextId);
     nextId += 1;
   }
@@ -238,4 +240,7 @@ export const normalizeDrawingIds = (surfaces: DocxParagraphSurfaces): void => {
     usedIds.add(nextId);
     nextId += 1;
   }
+  // A nested drawing can receive its id after its parent.
+  for (const [item, xml] of Array.from(captures).reverse())
+    item.alternateContent = refingerprintShapeAlternateContent(item.shape, xml);
 };

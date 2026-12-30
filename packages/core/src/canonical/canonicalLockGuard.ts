@@ -17,6 +17,7 @@ import {
 
 import {
   isCompositePict,
+  refingerprintShapeAlternateContent,
   replayableShapeAlternateContent,
 } from "../docx/shapeAlternateContent";
 import type { ShapeContent } from "../types/content";
@@ -156,6 +157,37 @@ const controlsInBlock = (block: object): readonly ControlEntry[] => {
     blockControls.set(block, entries);
   }
   return entries;
+};
+
+/** Opening can rebuild a box (e.g. to close a table). Only carry the
+ * very same capture, and only if it still matched before normalization. */
+export const carryDrawingCaptures = (before: Document, after: Document) => {
+  for (const story of documentStories(before)) {
+    const source = findStoryBody(before, story)?.content;
+    const target = findStoryBody(after, story)?.content;
+    if (!source || !target || source === target) continue;
+    for (const [i, block] of target.entries()) {
+      const prior = source[i];
+      if (!prior || prior === block) continue;
+      const originals = new Map<object, ShapeContent>();
+      for (const entry of controlsInBlock(prior))
+        if ("drawing" in entry && entry.drawing.alternateContent)
+          originals.set(entry.drawing.alternateContent, entry.drawing);
+      for (const entry of controlsInBlock(block).toReversed()) {
+        if (!("drawing" in entry)) continue;
+        const { drawing } = entry;
+        const capture = drawing.alternateContent;
+        const old = capture && originals.get(capture);
+        if (!old || old === drawing || !isCompositePict(old)) continue;
+        const xml = replayableShapeAlternateContent(old);
+        if (xml)
+          drawing.alternateContent = refingerprintShapeAlternateContent(
+            drawing.shape,
+            xml,
+          );
+      }
+    }
+  }
 };
 
 // Multiple shapes can share a drawing id, including ordinary boxes beside

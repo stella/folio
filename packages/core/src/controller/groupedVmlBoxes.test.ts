@@ -464,74 +464,88 @@ test("paste and Replace All cannot change the contents of the group", async () =
   ).toBe(true);
 });
 
-for (const mode of ["direct", "tracked-changes"] as const)
-  test("the assistant and reviewer skip just the box in " + mode, async () => {
-    const { session, state } = await openBody();
-    const { bytes } = await fixture("body", samples.boxes);
-    const reviewer = await FolioDocxReviewer.fromBuffer(bytes);
-    const block = reviewer.getContent().find((item) => item.text === "Alpha");
-    expect(block).toBeDefined();
-    const batch = {
-      version: 1 as const,
-      mode,
-      operations: [
-        {
-          id: "outside",
-          type: "replaceInBlock" as const,
-          blockId:
-            reviewer.getContent().find((x) => x.text === "Tail")?.id ??
-            panic("No body"),
-          find: "Tail",
-          replace: "Else",
-        },
-        {
-          id: "edit",
-          type: "replaceInBlock" as const,
-          blockId: block?.id ?? panic("Missing first text box"),
-          find: "Alpha",
-          replace: "New",
-        },
-      ],
-    };
-    const executor = new CanonicalPublicOperations({
-      snapshotState: ({ doc }) => createFolioAIEditSnapshot(doc),
-      undoLimit: 2,
-      session,
-      getState: () => state,
-      publish: (commit) => {
-        publishCanonicalProjection({ session, state, commit }).unwrap();
-        return true;
+for (const marked of [false, true])
+  for (const mode of ["direct", "tracked-changes"] as const)
+    test(
+      "the assistant and reviewer skip just the box in " +
+        mode +
+        (marked ? " with an existing revision" : ""),
+      async () => {
+        const markup = marked
+          ? samples.boxes.replace(
+              "<w:r><w:t>Alpha</w:t></w:r>",
+              inserted(7, "Alpha"),
+            )
+          : samples.boxes;
+        const { session, state } = await openBody(markup);
+        const { bytes } = await fixture("body", markup);
+        const reviewer = await FolioDocxReviewer.fromBuffer(bytes);
+        const block = reviewer
+          .getContent()
+          .find((item) => item.text === "Alpha");
+        expect(block).toBeDefined();
+        const batch = {
+          version: 1 as const,
+          mode,
+          operations: [
+            {
+              id: "outside",
+              type: "replaceInBlock" as const,
+              blockId:
+                reviewer.getContent().find((x) => x.text === "Tail")?.id ??
+                panic("No body"),
+              find: "Tail",
+              replace: "Else",
+            },
+            {
+              id: "edit",
+              type: "replaceInBlock" as const,
+              blockId: block?.id ?? panic("Missing first text box"),
+              find: "Alpha",
+              replace: "New",
+            },
+          ],
+        };
+        const executor = new CanonicalPublicOperations({
+          snapshotState: ({ doc }) => createFolioAIEditSnapshot(doc),
+          undoLimit: 2,
+          session,
+          getState: () => state,
+          publish: (commit) => {
+            publishCanonicalProjection({ session, state, commit }).unwrap();
+            return true;
+          },
+        });
+        const editor = executor.apply({
+          snapshot: createFolioAIEditSnapshot(state.doc),
+          undefinedReferences: "refuse",
+          batch,
+        });
+        const result = reviewer.applyDocumentOperations(batch, {
+          undefinedReferences: "refuse",
+        });
+        for (const skipped of [editor.skipped, result.skipped]) {
+          expect(skipped).toMatchObject([
+            {
+              id: "edit",
+              reason: "contentControlLock",
+            },
+          ]);
+        }
+        expect(session.projection.doc.textContent).toContain("Else");
+        const legacy = await FolioDocxReviewer.fromBuffer(bytes);
+        const old = legacy.applyOperations(batch.operations, {
+          mode,
+          undefinedReferences: "refuse",
+        });
+        expect(old.skipped.map((item) => item.id)).toEqual(["edit"]);
+        for (const copy of [legacy, reviewer]) {
+          const xml = await savedBody(await copy.toBuffer());
+          expect(xml).toContain("Else");
+          expect(xml).toContain("Bravo");
+        }
       },
-    });
-    const editor = executor.apply({
-      snapshot: createFolioAIEditSnapshot(state.doc),
-      undefinedReferences: "refuse",
-      batch,
-    });
-    const result = reviewer.applyDocumentOperations(batch, {
-      undefinedReferences: "refuse",
-    });
-    for (const skipped of [editor.skipped, result.skipped]) {
-      expect(skipped).toMatchObject([
-        {
-          id: "edit",
-          reason: "contentControlLock",
-        },
-      ]);
-    }
-    expect(session.projection.doc.textContent).toContain("Else");
-    const legacy = await FolioDocxReviewer.fromBuffer(bytes);
-    const old = legacy.applyOperations(batch.operations, {
-      mode,
-      undefinedReferences: "refuse",
-    });
-    expect(old.skipped.map((item) => item.id)).toEqual(["edit"]);
-    for (const copy of [legacy, reviewer]) {
-      const xml = await savedBody(await copy.toBuffer());
-      expect(xml).toContain("Else");
-      expect(xml).toContain("Bravo");
-    }
-  });
+    );
 
 for (const resolution of ["accept", "reject"] as const)
   test(resolution + " beside and inside a composite drawing", async () => {
@@ -898,3 +912,183 @@ for (const name of ["boxes", "line"] as const)
       expect(xml).toContain("Alpha");
     },
   );
+
+const nestedDrawing = "<w:r><w:pict>" + rect("Nested", 0) + "</w:pict></w:r>";
+const boxTable = (cell: string) =>
+  '<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="4000"/></w:tblGrid><w:tr><w:tc>' +
+  cell +
+  "</w:tc></w:tr></w:tbl>";
+const withBoxContent = (inline: string, blocks = "") =>
+  group(
+    first.replace("</w:p>", inline + "</w:p>" + blocks) + rect("Bravo", 150),
+  );
+const control =
+  '<w:sdt><w:sdtPr><w:id w:val="98"/></w:sdtPr><w:sdtContent>' +
+  nestedDrawing +
+  "</w:sdtContent></w:sdt>";
+const revision = (tag: "ins" | "del") =>
+  "<w:" +
+  tag +
+  ' w:id="7" w:author="Reviewer">' +
+  nestedDrawing +
+  "</w:" +
+  tag +
+  ">";
+const emptyCell = boxTable("<w:p/>");
+
+// Cross inline normalization with block endings. Neither generated ids nor
+// closing paragraphs belong in the captured drawing.
+for (const [kind, inline] of Object.entries({
+  insertion: revision("ins"),
+  deletion: revision("del"),
+  hyperlink: '<w:hyperlink w:anchor="mark">' + nestedDrawing + "</w:hyperlink>",
+  field: '<w:fldSimple w:instr="PAGE">' + nestedDrawing + "</w:fldSimple>",
+  control,
+  drawing: nestedDrawing,
+  empty: "<w:r/>",
+  mixed: control + "<w:r/>" + revision("ins"),
+}))
+  for (const [ending, blocks] of Object.entries({
+    paragraph: "",
+    table: boxTable("<w:p><w:r><w:t>Cell</w:t></w:r></w:p>"),
+    emptyCell,
+    nestedTable: boxTable(emptyCell + "<w:p/>"),
+    tableDrawing: boxTable("<w:p>" + nestedDrawing + "</w:p>"),
+  }))
+    test(
+      "a grouped drawing survives opening and editing beside " +
+        kind +
+        " ending in " +
+        ending,
+      async () => {
+        const { bytes } = await fixture("body", withBoxContent(inline, blocks));
+        const { session, document } = (
+          await openCanonicalDocxSession(bytes)
+        ).unwrap();
+        const host = document.package.document.content[1];
+        const run = host?.type === "paragraph" ? host.content[1] : undefined;
+        const item = run?.type === "run" ? run.content[0] : undefined;
+        if (item?.type !== "shape") return panic("Missing grouped shape");
+        const xml =
+          item.alternateContent?.verbatimXml ??
+          panic("Missing original drawing");
+        expect(xml).toContain("Bravo");
+        const state = EditorState.create({ doc: session.projection.doc });
+        const inside = positionOfText(state, "Alpha");
+        const edit = session.prepareReplace(state, {
+          from: inside,
+          to: inside,
+          text: "X",
+          semantic: "typing",
+        });
+        expect(edit.isErr()).toBe(true);
+        if (edit.isErr())
+          expect(edit.error.ground).toMatchObject({
+            rule: "contentControlLock",
+          });
+        const from = positionOfText(state, "Host");
+        const commit = session
+          .prepareReplace(state, {
+            from,
+            to: from,
+            text: "New",
+            semantic: "typing",
+          })
+          .unwrap();
+        publishCanonicalProjection({ session, state, commit }).unwrap();
+        const check = async (buffer: ArrayBuffer) => {
+          const body = await savedBody(buffer);
+          expect(body).toContain("NewHost");
+          expect(body).toContain(xml);
+        };
+        for (const selectiveSave of [true, false]) {
+          const { buffer } = await serializeCanonicalSave({
+            snapshot: session.captureSaveSnapshot(),
+            featureFlags: { selectiveSave },
+          });
+          await check(buffer);
+        }
+        const reviewer = await FolioDocxReviewer.fromBuffer(bytes);
+        const blockId =
+          reviewer.getContent().find((x) => x.text.includes("Host"))?.id ??
+          panic("Missing host");
+        expect(
+          reviewer.applyDocumentOperations(
+            {
+              version: 1,
+              mode: "direct",
+              operations: [
+                {
+                  id: "host",
+                  type: "replaceInBlock",
+                  blockId,
+                  find: "Host",
+                  replace: "NewHost",
+                },
+              ],
+            },
+            { undefinedReferences: "refuse" },
+          ).skipped,
+        ).toEqual([]);
+        await check(await reviewer.toBuffer());
+        await check(await createDocx(reviewer.toDocument()));
+      },
+    );
+
+test("a host edit before normalization stays edited on cloning and reopening", async () => {
+  const { bytes } = await fixture("body", withBoxContent("", emptyCell));
+  const { document } = (await openCanonicalDocxSession(bytes)).unwrap();
+  const copy = structuredClone(document);
+  visitBlockTreeRecords(copy.package.document.content, (record) => {
+    if (record.type === "paragraph")
+      visitParagraphRuns(record, (run) => {
+        for (const item of run.content)
+          if (item.type === "text" && item.text === "Alpha")
+            item.text = "EditedAlpha";
+      });
+    return BLOCK_TREE_DESCENT.descend;
+  });
+  let model = copy;
+  for (let round = 0; round < 2; round++) {
+    const session = createCanonicalSession(structuredClone(model)).unwrap();
+    expect(session.projection.doc.textContent).toContain("EditedAlpha");
+    model = readModel(session.document);
+    const xml = await savedBody(await createDocx(model));
+    expect(xml).toContain("EditedAlpha");
+  }
+});
+
+test("an enclosing insertion held by a drawing can still be read as rejected", async () => {
+  const { bytes } = await fixture(
+    "body",
+    samples.boxes.replace("<w:r><w:t>Alpha</w:t></w:r>", inserted(7, "Alpha")),
+  );
+  const zip = await ZipArchive.read(bytes);
+  zip.set(
+    "word/document.xml",
+    (await savedBody(bytes))
+      .replace("<w:r><w:t>Host</w:t></w:r>", "")
+      .replace(
+        "<w:r><w:pict>",
+        '<w:ins w:id="8" w:author="Reviewer"><w:r><w:pict>',
+      )
+      .replace("</w:pict></w:r>", "</w:pict></w:r></w:ins>"),
+  );
+  const source = (await zip.generate()).slice().buffer;
+  const reviewer = await FolioDocxReviewer.fromBuffer(source);
+  const redline = await savedBody(
+    await createDocx(reviewer.toResolvedDocument("reject")),
+  );
+  expect(redline).toContain("Bravo");
+  expect(reviewer.rejectAll().skipped).toEqual(
+    expect.arrayContaining(
+      [7, 8].map((id) =>
+        expect.objectContaining({
+          id,
+          reason: "unsupported",
+          element: "w:pict",
+        }),
+      ),
+    ),
+  );
+});

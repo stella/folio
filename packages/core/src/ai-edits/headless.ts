@@ -2688,7 +2688,7 @@ export class FolioDocxReviewer {
         switch (entry.type) {
           case "held":
             skipped.push(
-              entry.change.violation === compositeDrawingLock
+              entry.violation === compositeDrawingLock
                 ? unsupportedSkip({
                     id: entry.change.id,
                     part,
