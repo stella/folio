@@ -18,7 +18,10 @@ const ALTERNATE_CONTENT_ATTR = "_docxAlternateContent";
  */
 const nodeFingerprint = (node: PMNode): string => {
   const { [ALTERNATE_CONTENT_ATTR]: _captured, ...attrs } = node.attrs;
-  return drawingFingerprint({ attrs, content: node.content.toJSON() });
+  return drawingFingerprint({
+    attrs,
+    content: node.content.toJSON() as unknown,
+  });
 };
 
 const nodeAttributesFingerprint = (node: PMNode): string => {

@@ -167,7 +167,7 @@ export const normalizeDrawingIds = (surfaces: DocxParagraphSurfaces): void => {
           const xml =
             isCompositePict(content) &&
             replayableShapeAlternateContent(content);
-          if (xml) captures.set(content, xml);
+          if (typeof xml === "string" && xml !== "") captures.set(content, xml);
           continue;
         }
         if (content.type === "drawing") {

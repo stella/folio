@@ -32,7 +32,7 @@ const DERIVED = /^(?:verbatimFingerprint|fingerprint|shapeFingerprint)$/u;
 // derived fingerprints again would multiply escaping at each level.
 const drawingData = (value: unknown): unknown => {
   if (Array.isArray(value)) return value.map(drawingData);
-  if (!value || typeof value !== "object") return value;
+  if (value === null || typeof value !== "object") return value;
   const { verbatimXml, xml } = value as Record<string, unknown>;
   const source = verbatimXml ?? xml;
   const pict = typeof source === "string" && PICT.test(source);

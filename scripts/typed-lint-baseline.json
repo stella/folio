@@ -1187,9 +1187,6 @@
   "packages/core/src/prosemirror/addTrackedDeletionMark.ts": {
     "typescript(strict-boolean-expressions) 69e919466f5548d8": 1
   },
-  "packages/core/src/prosemirror/alternateContentAttrs.ts": {
-    "typescript(no-unsafe-assignment) 50f4aae50e96ad5a": 1
-  },
   "packages/core/src/prosemirror/attrs/index.ts": {
     "typescript(no-unnecessary-type-arguments) 8f6360ca5ee63e2a": 2,
     "typescript(no-unsafe-member-access) 035fbad2bd473498": 1,
