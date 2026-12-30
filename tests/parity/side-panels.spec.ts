@@ -39,6 +39,7 @@ const loadDocument = async (
   adapter: AdapterFixture,
   review: PanelLayoutReview,
   sections: PanelLayoutSections = "portrait",
+  toolbar: "row" | "overlay" = "row",
 ) => {
   const bytes = await buildPanelLayoutDocument(review, sections);
   await page.route("**/fixtures/panel-layout.docx", (route) =>
@@ -48,35 +49,56 @@ const loadDocument = async (
       body: Buffer.from(bytes),
     }),
   );
-  await openEditor(page, adapter, "panel-layout.docx");
+  await openEditor(page, adapter, `panel-layout.docx&toolbar=${toolbar}`);
   await page.evaluate(() => document.fonts.ready);
   await ensureLiveView(page);
   await waitForPanels(page, review);
 };
 
-for (const { width, review, expected } of PANEL_LAYOUT_CASES) {
-  forEachAdapter(
-    `${String(width)}px, review ${review}: ${expected.tier} tier`,
-    async (adapter, { page }) => {
-      await page.setViewportSize({ width, height: VIEWPORT_HEIGHT });
-      await loadDocument(page, adapter, review);
+/** What a panel shows first is not beneath a floating toolbar. */
+const expectPanelsBelowToolbar = async (page: Page) => {
+  const covered = await page.evaluate(() => {
+    const bar = document
+      .querySelector(".folio-toolbar-overlay")
+      ?.getBoundingClientRect();
+    if (!bar) return null;
+    return [
+      ...document.querySelectorAll(
+        ".folio-outline-item, .docx-comment-card, [data-folio-comments-surface] button",
+      ),
+    ]
+      .map((element) => element.getBoundingClientRect())
+      .filter(({ width, height }) => width > 0 && height > 0)
+      .filter(({ top, right }) => right > 0 && top < bar.bottom - 1).length;
+  });
+  expect(covered).toBe(0);
+};
 
-      expect(await readPanelState(page)).toEqual(expected);
-      await expectPanelsDoNotOverlap(page, expected);
-      if (review !== "none") {
-        const count = page.getByTestId("toolbar-comments-count");
-        await revealTool(page, count);
-        await expect(count).toHaveText("1");
-        await page.keyboard.press("Escape");
-      }
+for (const toolbar of ["row", "overlay"] as const)
+  for (const { width, review, expected } of PANEL_LAYOUT_CASES) {
+    forEachAdapter(
+      `${String(width)}px, review ${review}, toolbar ${toolbar}: ${expected.tier} tier`,
+      async (adapter, { page }) => {
+        await page.setViewportSize({ width, height: VIEWPORT_HEIGHT });
+        await loadDocument(page, adapter, review, "portrait", toolbar);
 
-      await expectPanelDrawers(page, expected);
-      const afterDismissal = afterPanelDrawersDismissed(expected);
-      expect(await readPanelState(page)).toEqual(afterDismissal);
-      await expectPanelsDoNotOverlap(page, afterDismissal);
-    },
-  );
-}
+        expect(await readPanelState(page)).toEqual(expected);
+        await expectPanelsDoNotOverlap(page, expected);
+        if (toolbar === "overlay") await expectPanelsBelowToolbar(page);
+        if (review !== "none") {
+          const count = page.getByTestId("toolbar-comments-count");
+          await revealTool(page, count);
+          await expect(count).toHaveText("1");
+          await page.keyboard.press("Escape");
+        }
+
+        await expectPanelDrawers(page, expected);
+        const afterDismissal = afterPanelDrawersDismissed(expected);
+        expect(await readPanelState(page)).toEqual(afterDismissal);
+        await expectPanelsDoNotOverlap(page, afterDismissal);
+      },
+    );
+  }
 
 forEachAdapter(
   "tracked changes alone leave comments closed",

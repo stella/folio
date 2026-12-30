@@ -3,6 +3,7 @@
  * adapters: what the reader works on is never beneath it, and the page around
  * it still takes the pointer.
  */
+import { test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 
 import {
@@ -12,6 +13,9 @@ import {
   openEditor,
 } from "./parity-fixture";
 import type { AdapterFixture } from "./parity-fixture";
+
+// Headless Chromium hides scrollbars unless told otherwise.
+test.use({ launchOptions: { ignoreDefaultArgs: ["--hide-scrollbars"] } });
 
 const LONG_DOCUMENT = "performance-1500-paragraphs.docx";
 const CARET = "[data-folio-caret-rect]";
@@ -32,6 +36,45 @@ const scrollTo = async (page: Page, top: number) =>
       (root, to) => root.scrollTo({ top: to, behavior: "instant" }),
       top,
     );
+
+/** The part of the root the document shows in, in client pixels. */
+const visibleBand = async (page: Page) =>
+  await page.evaluate(() => {
+    const root = document.querySelector("[data-folio-scroll]");
+    if (!root) throw new TypeError("The scroll root is missing");
+    const { top, bottom } = root.getBoundingClientRect();
+    const inset = Number.parseFloat(getComputedStyle(root).scrollPaddingTop);
+    return { top: top + (Number.isNaN(inset) ? 0 : inset), bottom };
+  });
+
+const setPlacement = async (page: Page, placement: "row" | "overlay") =>
+  await page.evaluate((next) => {
+    window.__folioPlayground?.setToolbarPlacement?.(next);
+  }, placement);
+
+/** Where the pages in view stand, from the top of the visible part. */
+const pageTops = async (page: Page) => {
+  const { top: edge } = await visibleBand(page);
+  return await page.locator(".layout-page").evaluateAll(
+    (pages, from) =>
+      pages
+        .map((element) => element.getBoundingClientRect())
+        .filter(({ top, bottom }) => bottom > from && top < innerHeight)
+        .map(({ top }) => Math.round(top - from)),
+    edge,
+  );
+};
+
+/** Resizing and zooming lay the pages out again and then restore the place. */
+const waitForStillPages = async (page: Page) => {
+  let last = "";
+  await expect(async () => {
+    const now = JSON.stringify([await scrollTop(page), await pageTops(page)]);
+    const still = now === last;
+    last = now;
+    expect(still).toBe(true);
+  }).toPass({ intervals: [200], timeout: 8_000 });
+};
 
 const scrollTop = async (page: Page) =>
   await page.locator("[data-folio-scroll]").evaluate((root) => root.scrollTop);
@@ -65,10 +108,23 @@ const expectUncovered = async (page: Page, selector: string) => {
 
 /** Put the caret in a line in the middle of the view. */
 const clickIntoText = async (page: Page) => {
-  const box = await page.locator("[data-folio-scroll]").boundingBox();
-  if (!box) throw new TypeError("The scroll root is missing");
-  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
-  await expect(page.locator(CARET).first()).toBeAttached();
+  const { top, bottom } = await visibleBand(page);
+  const middle = (top + bottom) / 2;
+  const line = await page
+    .locator(".layout-page .layout-run-text")
+    .evaluateAll((runs, y) => {
+      const boxes = runs
+        .map((run) => run.getBoundingClientRect())
+        .filter(({ left, width }) => left + 6 < innerWidth && width > 12)
+        .map(({ left, top: start, height }) => ({
+          x: Math.max(left, 30) + 6,
+          y: start + height / 2,
+        }));
+      return boxes.toSorted((a, b) => Math.abs(a.y - y) - Math.abs(b.y - y))[0];
+    }, middle);
+  if (!line) throw new TypeError("No text is painted in view");
+  await page.mouse.click(line.x, line.y);
+  await expectUncovered(page, CARET);
 };
 
 forEachAdapter(
@@ -130,3 +186,201 @@ forEachAdapter(
     await expect.poll(() => scrollTop(page)).toBeGreaterThan(before);
   },
 );
+
+forEachAdapter(
+  "the document keeps its place when the toolbar starts or stops floating",
+  async (adapter, { page }) => {
+    await openOverlay(page, adapter);
+    await scrollTo(page, 3000);
+    const before = await pageTops(page);
+    expect(before).not.toHaveLength(0);
+    for (const placement of ["row", "overlay"] as const) {
+      await setPlacement(page, placement);
+      await expect(page.locator(FRAME)).toHaveCount(
+        placement === "overlay" ? 1 : 0,
+      );
+      expect(await scrollTop(page)).toBe(3000);
+      await expect.poll(() => pageTops(page)).toEqual(before);
+    }
+  },
+);
+
+forEachAdapter(
+  "the document keeps its place when it becomes read-only and editable again",
+  async (adapter, { page }) => {
+    await openOverlay(page, adapter);
+    await scrollTo(page, 3000);
+    const before = await pageTops(page);
+    for (const mode of ["viewing", "editing"] as const) {
+      await page.evaluate((next) => {
+        window.__folioPlayground?.setMode?.(next);
+      }, mode);
+      await waitForStillPages(page);
+      expect(await pageTops(page)).toEqual(before);
+      expect((await visibleBand(page)).top).toBe(
+        await page
+          .locator(FRAME)
+          .evaluate((frame) => frame.getBoundingClientRect().bottom),
+      );
+    }
+  },
+);
+
+forEachAdapter(
+  "a toolbar that grows while the page is scrolled still clears the caret",
+  async (adapter, { page }) => {
+    await openOverlay(page, adapter);
+    await scrollTo(page, 3000);
+    await clickIntoText(page);
+    const before = await visibleBand(page);
+    await page.addStyleTag({
+      content: `${FRAME} > :last-child { min-height: 140px; }`,
+    });
+    await expect
+      .poll(async () => (await visibleBand(page)).top)
+      .toBeGreaterThan(before.top + 40);
+    expect((await visibleBand(page)).top).toBe(
+      await page
+        .locator(FRAME)
+        .evaluate((frame) => frame.getBoundingClientRect().bottom),
+    );
+    for (let step = 0; step < 20; step++) await page.keyboard.press("ArrowUp");
+    await expectUncovered(page, CARET);
+  },
+);
+
+forEachAdapter(
+  "a narrow window and a large zoom keep the caret clear",
+  async (adapter, { page }) => {
+    await openOverlay(page, adapter);
+    await page.setViewportSize({ width: 480, height: 700 });
+    await page.evaluate(() => {
+      window.__folioPlayground?.getEditorRef()?.setZoom(1.5);
+    });
+    await waitForStillPages(page);
+    await scrollTo(page, 3000);
+    await waitForStillPages(page);
+    await clickIntoText(page);
+    for (let step = 0; step < 15; step++) await page.keyboard.press("ArrowUp");
+    await expectUncovered(page, CARET);
+  },
+);
+
+forEachAdapter(
+  "Page Down and Page Up skip no line behind the toolbar",
+  async (adapter, { page }) => {
+    await openOverlay(page, adapter);
+    await scrollTo(page, 3000);
+    await clickIntoText(page);
+    const { top, bottom } = await visibleBand(page);
+    for (const key of ["PageDown", "PageUp"]) {
+      const before = await scrollTop(page);
+      await page.keyboard.press(key);
+      // Chromium on macOS leaves the page where it is, with either placement.
+      await page.waitForTimeout(400);
+      expect(Math.abs((await scrollTop(page)) - before)).toBeLessThanOrEqual(
+        bottom - top,
+      );
+    }
+  },
+);
+
+forEachAdapter(
+  "typing at a visible caret keeps it clear of the toolbar",
+  async (adapter, { page }) => {
+    await openOverlay(page, adapter);
+    await scrollTo(page, 3000);
+    await clickIntoText(page);
+    await page.keyboard.type("typed words");
+    await expect
+      .poll(() => page.evaluate(() => window.__folioParity?.getDocumentText()))
+      .toContain("typed words");
+    await expectUncovered(page, CARET);
+  },
+);
+
+forEachAdapter(
+  "a selection dragged to the toolbar's edge scrolls up",
+  async (adapter, { page }) => {
+    await openOverlay(page, adapter);
+    await scrollTo(page, 3000);
+    const { top, bottom } = await visibleBand(page);
+    await page.mouse.move(640, (top + bottom) / 2);
+    await page.mouse.down();
+    // Within the edge zone below the toolbar, far from the root's own edge.
+    await page.mouse.move(600, top + 20, { steps: 6 });
+    await expect.poll(() => scrollTop(page)).toBeLessThan(2900);
+    await page.mouse.up();
+    expect(
+      await page.evaluate(() => window.__folioParity?.getSelectedText()),
+    ).not.toBe("");
+  },
+);
+
+forEachAdapter(
+  "a tool's menu opens above the page and takes the pointer",
+  async (adapter, { page }) => {
+    await openOverlay(page, adapter);
+    await scrollTo(page, 3000);
+    await clickIntoText(page);
+    await page
+      .locator(FRAME)
+      .locator('[aria-haspopup="listbox"]')
+      .filter({ visible: true })
+      .first()
+      .click();
+    // Vue draws its own list of buttons.
+    const options = page
+      .getByRole("option")
+      .or(page.locator(".toolbar-dropdown__item"))
+      .filter({ visible: true });
+    await expect(options.first()).toBeVisible();
+    const box = await options.first().boundingBox();
+    if (!box) throw new TypeError("The menu is not painted");
+    expect(
+      await page.evaluate(
+        ([x, y]) =>
+          document
+            .elementFromPoint(x ?? 0, y ?? 0)
+            ?.closest('[role="option"], .toolbar-dropdown__item') !== null,
+        [box.x + box.width / 2, box.y + box.height / 2],
+      ),
+    ).toBe(true);
+  },
+);
+
+for (const direction of ["ltr", "rtl"] as const) {
+  forEachAdapter(
+    `the floating toolbar leaves the scrollbar free (${direction})`,
+    async (adapter, { page }) => {
+      await openOverlay(page, adapter);
+      await page.addStyleTag({
+        content:
+          "[data-folio-scroll]::-webkit-scrollbar { width: 14px; } [data-folio-scroll] { overflow-y: scroll !important; scrollbar-width: auto !important; scrollbar-color: auto !important; }",
+      });
+      await page.evaluate((dir) => {
+        for (const shell of document.querySelectorAll(
+          ".pg-shell, .pg-vue-shell",
+        ))
+          shell.setAttribute("dir", dir);
+      }, direction);
+      await expect(async () => {
+        const seen = await page.evaluate((selector) => {
+          const root = document.querySelector<HTMLElement>(
+            "[data-folio-scroll]",
+          );
+          const frame = document.querySelector(selector);
+          if (!root || !frame) return null;
+          const outer = root.getBoundingClientRect();
+          const box = frame.getBoundingClientRect();
+          return {
+            scrollbar: root.offsetWidth - root.clientWidth,
+            start: box.left - (outer.left + root.clientLeft),
+            end: outer.left + root.clientLeft + root.clientWidth - box.right,
+          };
+        }, FRAME);
+        expect(seen).toEqual({ scrollbar: 14, start: 0, end: 0 });
+      }).toPass({ timeout: 5_000 });
+    },
+  );
+}

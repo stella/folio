@@ -18,9 +18,7 @@
         :mode="editorMode"
         :on-mode-change="(mode: EditorMode) => (editorMode = mode)"
         :show-toolbar="true"
-        :toolbar-placement="
-          query.get('toolbar') === 'overlay' ? 'overlay' : 'row'
-        "
+        :toolbar-placement="toolbarPlacement"
         :show-ruler="true"
         :show-margin-guides="showMarginGuides"
         :initial-zoom="1"
@@ -84,6 +82,9 @@ declare global {
   var __folioPlayground:
     | {
         getEditorRef: () => DocxEditorRef | null;
+        /** Host props a spec changes while the document stays open. */
+        setToolbarPlacement: (placement: "row" | "overlay") => void;
+        setMode: (mode: EditorMode) => void;
       }
     | undefined;
   // eslint-disable-next-line no-var
@@ -108,6 +109,9 @@ const collaborationEnabled = query.has("collaboration");
 const editorMode = ref<EditorMode>(
   query.get("mode") === "suggesting" ? "suggesting" : "editing",
 );
+const toolbarPlacement = ref<"row" | "overlay">(
+  query.get("toolbar") === "overlay" ? "overlay" : "row",
+);
 const showMarginGuides = query.has("marginGuides");
 const marginGuideColor = query.get("marginGuideColor") ?? undefined;
 // As the React editor installs it; draws nothing until a test sets citations.
@@ -123,7 +127,15 @@ const collaboration = shallowRef<DocxEditorCollaboration | undefined>(
 
 onMounted(() => {
   void loadFromQuery();
-  globalThis.__folioPlayground = { getEditorRef: () => editorRef.value };
+  globalThis.__folioPlayground = {
+    getEditorRef: () => editorRef.value,
+    setToolbarPlacement: (placement) => {
+      toolbarPlacement.value = placement;
+    },
+    setMode: (mode) => {
+      editorMode.value = mode;
+    },
+  };
   globalThis.__folioCanonical = buildCanonicalBridge(() => editorRef.value);
   globalThis.__folioCanonicalReady = true;
   globalThis.__folioScrollParity = scrollParityHost;

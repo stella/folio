@@ -103,6 +103,43 @@ describe("editor scroll root ownership", () => {
     }
   });
 
+  // The asked edge wins, as in the browser's own scrolling: a target taller
+  // than the visible part is cut where it would be in a shorter root.
+  test("covered height acts as a root that much shorter, for every alignment", () => {
+    const inset = 60;
+    const land = (
+      block: "start" | "center" | "end" | "nearest",
+      size: number,
+      offset: number,
+      covered: number,
+    ) => {
+      const { root, target } = fixture();
+      const visibleHeight = 240;
+      Object.defineProperty(root, "clientHeight", {
+        value: visibleHeight + covered,
+      });
+      root.style.scrollPaddingTop = `${covered}px`;
+      root.scrollTop = 2000;
+      target.getBoundingClientRect = () =>
+        new DOMRect(0, 102 + covered + offset, 400, size);
+      scrollEditorElementIntoView(target, {
+        block,
+        margin: 8,
+        behavior: "instant",
+      });
+      return offset - (root.scrollTop - 2000);
+    };
+    for (const block of ["start", "center", "end", "nearest"] as const) {
+      for (const size of [0, 40, 224, 240, 300, 900]) {
+        for (const offset of [-700, -20, 0, 100, 239, 700]) {
+          expect(land(block, size, offset, inset)).toBe(
+            land(block, size, offset, 0),
+          );
+        }
+      }
+    }
+  });
+
   test("the visible bounds start below the covered part", () => {
     const { root } = fixture();
     expect(getEditorVisibleBounds(root)).toEqual({ top: 100, bottom: 404 });

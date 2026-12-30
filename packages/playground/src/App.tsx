@@ -86,6 +86,9 @@ declare global {
   var __folioPlayground:
     | {
         getEditorRef: () => DocxEditorRef | null;
+        /** Host props a spec changes while the document stays open. */
+        setToolbarPlacement?: (placement: "row" | "overlay") => void;
+        setMode?: (mode: EditorMode) => void;
       }
     | undefined;
   // Parity harness hook: locally installed reference-renderer fonts are
@@ -716,6 +719,9 @@ const DocumentPlayground = () => {
   );
   const [locale, setLocale] = useState<string>(DEFAULT_LOCALE);
   const query = new URLSearchParams(window.location.search);
+  const [toolbarPlacement, setToolbarPlacement] = useState<"row" | "overlay">(
+    query.get("toolbar") === "overlay" ? "overlay" : "row",
+  );
   const parityFonts = globalThis.__folioParityFonts;
   const showMarginGuides = query.has("marginGuides");
   const marginGuideColor = query.get("marginGuideColor") ?? undefined;
@@ -941,6 +947,8 @@ const DocumentPlayground = () => {
     globalThis.__folioBrowserTestBridge = browserTestBridge;
     globalThis.__folioPlayground = {
       getEditorRef: () => editorRef.current,
+      setToolbarPlacement,
+      setMode: setEditorMode,
     };
     globalThis.__folioCanonical = buildCanonicalBridge(() => editorRef.current);
     globalThis.__folioCanonicalReady = true;
@@ -982,9 +990,7 @@ const DocumentPlayground = () => {
             preserveDocumentWhileLoading={query.has("readyScroll")}
             onError={handleError}
             showToolbar={true}
-            toolbarPlacement={
-              query.get("toolbar") === "overlay" ? "overlay" : "row"
-            }
+            toolbarPlacement={toolbarPlacement}
             showRuler={true}
             showMarginGuides={showMarginGuides}
             {...(marginGuideColor !== undefined ? { marginGuideColor } : {})}
