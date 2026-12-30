@@ -2,4 +2,4 @@
 "@stll/folio-core": patch
 ---
 
-Preserve grouped text boxes and the shapes beside them when saving.
+Grouped text boxes keep all their parts when saving. The first box can be read but not edited. Other boxes stay in the file but are not shown. Tracked changes inside stay open.

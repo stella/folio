@@ -895,7 +895,14 @@ const parseVmlTextBoxShape = (
     };
   }
   const item: ShapeContent = { type: "shape", shape };
-  if (hasOtherVmlDrawing(pictEl, shapeEl)) {
+  if (hasOtherVmlDrawing(pictEl, shapeEl, contentEl)) {
+    // An unmodeled nested box leaves an empty run. Match the editor's
+    // normalized projection before fingerprinting the complete drawing.
+    for (const paragraph of shape.textBody?.content ?? [])
+      if (paragraph.type === "paragraph")
+        paragraph.content = paragraph.content.filter(
+          (item) => item.type !== "run" || item.content.length > 0,
+        );
     item.alternateContent = refingerprintShapeAlternateContent(
       shape,
       captureVerbatimXml(cloneWithXmlnsDeclarations(pictEl, {})),

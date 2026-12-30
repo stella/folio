@@ -15,6 +15,11 @@ import {
   REVISION_DECISIONS,
 } from "@stll/docx-core/ops";
 
+import {
+  isCompositePict,
+  replayableShapeAlternateContent,
+} from "../docx/shapeAlternateContent";
+import type { ShapeContent } from "../types/content";
 import type { Document } from "../types/document";
 
 /** A revision wrapper a control stands inside, outermost first. */
@@ -102,7 +107,8 @@ const storyKey = (story: OpStory) => {
     : `${story.kind}:${String(story.id)}`;
 };
 
-type ControlEntry = { id: number | undefined; control: Control };
+type ControlEntry =
+  { drawing: ShapeContent } | { id: number | undefined; control: Control };
 
 /** The content controls inside one value, in document order. */
 const collectControls = (
@@ -121,6 +127,8 @@ const collectControls = (
     properties?: { id?: number; lock?: ContentControlLock };
     content?: unknown;
   };
+  if (node.type === "shape" && "shape" in value)
+    into.push({ drawing: value as ShapeContent });
   if (node.type === "blockSdt" || node.type === "inlineSdt")
     into.push({
       id: node.properties?.id,
@@ -150,23 +158,64 @@ const controlsInBlock = (block: object): readonly ControlEntry[] => {
   return entries;
 };
 
+// Multiple shapes can share a drawing id, including ordinary boxes beside
+// captured ones. Each surviving shape must match one original occurrence.
+// Removing the whole drawing is allowed.
+type Drawings = Map<string, (string | undefined)[]>;
+const protectedDrawings = new WeakSet<Document>();
+const drawings = new WeakMap<Document, Drawings>();
+export const compositeDrawingLock: LockedControlViolation = {
+  lock: "contentLocked",
+  change: "editContent",
+};
+const changesDrawing = (before: Drawings, after: Document): boolean => {
+  if (!drawings.has(after)) controlsOf(after);
+  for (const [key, originals] of before) {
+    if (!originals.some(Boolean)) continue;
+    const unmatched = originals.slice();
+    for (const xml of drawings.get(after)?.get(key) ?? []) {
+      const index = unmatched.indexOf(xml);
+      if (index < 0) return true;
+      unmatched.splice(index, 1);
+    }
+  }
+  return false;
+};
+
 /**
  * Every content control in the document, keyed by its story and `w:id`, or by
  * its order among the controls without one.
  */
 export const controlsOf = (document: Document): Map<string, Control> => {
   const controls = new Map<string, Control>();
+  const pictures: Drawings = new Map();
   for (const story of documentStories(document)) {
     const body = findStoryBody(document, story);
     if (body === undefined) continue;
     let anonymous = 0;
     for (const block of body.content) {
-      for (const { id, control } of controlsInBlock(block)) {
+      for (const entry of controlsInBlock(block)) {
+        if ("drawing" in entry) {
+          const { drawing } = entry;
+          const key = storyKey(story) + "#" + String(drawing.shape.id);
+          const group = pictures.get(key) ?? [];
+          group.push(
+            isCompositePict(drawing)
+              ? replayableShapeAlternateContent(drawing)
+              : undefined,
+          );
+          pictures.set(key, group);
+          continue;
+        }
+        const { id, control } = entry;
         const key = `${storyKey(story)}#${id === undefined ? `anonymous ${String(anonymous++)}` : String(id)}`;
         controls.set(key, control);
       }
     }
   }
+  for (const group of pictures.values())
+    if (group.some(Boolean)) protectedDrawings.add(document);
+  drawings.set(document, pictures);
   return controls;
 };
 
@@ -230,7 +279,7 @@ const lockedIn = (document: Document) => {
 
 /** Only locks present in the source can hold a resolution. */
 export const hasLockedControls = (document: Document): boolean =>
-  lockedIn(document).size > 0;
+  lockedIn(document).size > 0 || protectedDrawings.has(document);
 
 /** What `after` does to the locked controls `locked` lists, read as it stands. */
 const violationIn = (
@@ -339,6 +388,7 @@ type LockViolationOptions = {
   before: Document;
   after: Document;
   admission: CanonicalAdmission;
+  checkDrawings?: boolean;
 };
 
 /**
@@ -353,10 +403,20 @@ export const lockViolationBetween = ({
   before,
   after,
   admission,
+  checkDrawings = true,
 }: LockViolationOptions): LockedControlViolation | null => {
   if (!contentControlLocksHold(admission)) return null;
   const locked = lockedIn(before);
-  if (locked.size === 0 || before === after) return null;
+  if (before === after) return null;
+  const pictures = drawings.get(before);
+  if (
+    checkDrawings &&
+    pictures &&
+    protectedDrawings.has(before) &&
+    changesDrawing(pictures, after)
+  )
+    return compositeDrawingLock;
+  if (!locked.size) return null;
   const standing = violationIn(locked, after);
   if (standing !== null) return standing;
   const accepted = acceptedNewRevisions(before, after);

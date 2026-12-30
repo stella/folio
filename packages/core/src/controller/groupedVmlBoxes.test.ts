@@ -13,6 +13,7 @@ import {
 } from "@stll/docx-core/ops";
 import { ZipArchive } from "@stll/docx-core/zip";
 
+import { createCanonicalEditorHarness } from "../../../../test/canonicalEditorHarness";
 import { FolioDocxReviewer } from "../ai-edits/headless";
 import { createFolioAIEditSnapshot } from "../ai-edits/snapshot";
 import { CanonicalPublicOperations } from "../canonical/canonicalPublicOperations";
@@ -28,22 +29,30 @@ import {
   visitParagraphRuns,
 } from "../docx/paragraphTraversal";
 import { createDocx, createEmptyDocx } from "../docx/rezip";
+import { replaceFindMatches } from "../prosemirror/replaceFindMatches";
 import { readModel } from "../types/documentModel";
+import { createDefaultFindOptions, findInDocument } from "../utils/findReplace";
 import { canonicalCopy, prepareCanonicalPaste } from "./canonicalClipboard";
+import { canonicalReviewHeldRevisionIds } from "./canonicalReview";
 import { prepareCanonicalCommands } from "./canonicalStructure";
 
 const office =
   "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
-const ns = `xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml" xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:r="${office}"`;
+const ns = `xmlns:sketch="urn:sample:legacy" xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w10="urn:schemas-microsoft-com:office:word" xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml" xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:r="${office}"`;
 const rect = (text: string, x: number, unit = "pt") =>
   `<v:rect style="position:absolute;left:${x}${unit};top:0;width:100${unit};height:50${unit}"><v:textbox><w:txbxContent><w:p><w:r><w:t>${text}</w:t></w:r></w:p></w:txbxContent></v:textbox></v:rect>`;
 const group = (children: string) =>
   `<v:group style="width:300pt;height:60pt" coordsize="300,60">${children}</v:group>`;
-const line = '<v:line from="0,0" to="100pt,0"/>';
+const line =
+  '<v:line from="0,0" to="100pt,0" o:allowincell="f"><sketch:mark/><w10:wrap type="square"/></v:line>';
 const image =
   '<v:shape style="width:12pt;height:12pt"><v:imagedata r:id="rIdImage"/></v:shape>';
 const first = rect("Alpha", 0);
 const samples = {
+  nested: first.replace(
+    "</w:t>",
+    `</w:t></w:r><w:r><w:pict>${rect("Bravo", 0)}</w:pict>`,
+  ),
   boxes: group(first + rect("Bravo", 150)),
   unpainted: group(
     (rect("Alpha", 0, "") + rect("Bravo", 150, "")).replaceAll(
@@ -186,7 +195,9 @@ for (const place of locations)
         });
         expect(edit.isErr()).toBe(true);
         if (edit.isErr())
-          expect(edit.error.message).toContain("cannot be saved");
+          expect(edit.error.ground).toMatchObject({
+            rule: "contentControlLock",
+          });
       }
       const from = at(single ? "Alpha" : "Host");
       expect(from).toBeGreaterThan(0);
@@ -229,14 +240,26 @@ for (const place of locations)
           );
         }
         if (!single) {
-          expect(xml.match(/<w:pict\b/gu)).toHaveLength(1);
+          expect(xml.match(/<w:pict\b/gu)).toHaveLength(
+            name === "nested" ? 2 : 1,
+          );
           expect(xml).toContain("Alpha");
           if (markup.includes("Bravo")) expect(xml).toContain("Bravo");
-          if (markup.includes("v:line")) expect(xml).toContain("<v:line");
+          if (markup.includes("v:line")) {
+            expect(xml).toContain("<v:line");
+            expect(xml).toContain('xmlns:sketch="urn:sample:legacy"');
+            expect(xml).toContain("xmlns:w10=");
+            expect(xml).toContain("xmlns:o=");
+          }
           if (markup.includes("v:oval")) expect(xml).toContain("<v:oval");
           if (name === "picture") {
             expect(xml).toContain("v:imagedata");
             expect(zip.entry("word/media/dot.png")).toBeDefined();
+            const rels = await zip
+              .entry(part.replace("word/", "word/_rels/") + ".rels")
+              ?.text();
+            expect(rels).toContain("rIdImage");
+            expect(rels).toContain("media/dot.png");
           }
           expect(visible.includes("Alpha")).toBe(protectedBox);
         }
@@ -437,53 +460,74 @@ test("paste and Replace All cannot change the contents of the group", async () =
   ).toBe(true);
 });
 
-test("the assistant and reviewer can read the first box and receive a refusal", async () => {
-  const { session, state } = await openBody();
-  const { bytes } = await fixture("body", samples.boxes);
-  const reviewer = await FolioDocxReviewer.fromBuffer(bytes);
-  const block = reviewer.getContent().find((item) => item.text === "Alpha");
-  expect(block).toBeDefined();
-  const batch = {
-    version: 1 as const,
-    mode: "direct" as const,
-    operations: [
-      {
-        id: "edit",
-        type: "replaceInBlock" as const,
-        blockId: block?.id ?? panic("Missing first text box"),
-        find: "Alpha",
-        replace: "New",
+for (const mode of ["direct", "tracked-changes"] as const)
+  test("the assistant and reviewer skip just the box in " + mode, async () => {
+    const { session, state } = await openBody();
+    const { bytes } = await fixture("body", samples.boxes);
+    const reviewer = await FolioDocxReviewer.fromBuffer(bytes);
+    const block = reviewer.getContent().find((item) => item.text === "Alpha");
+    expect(block).toBeDefined();
+    const batch = {
+      version: 1 as const,
+      mode,
+      operations: [
+        {
+          id: "outside",
+          type: "replaceInBlock" as const,
+          blockId:
+            reviewer.getContent().find((x) => x.text === "Tail")?.id ??
+            panic("No body"),
+          find: "Tail",
+          replace: "Else",
+        },
+        {
+          id: "edit",
+          type: "replaceInBlock" as const,
+          blockId: block?.id ?? panic("Missing first text box"),
+          find: "Alpha",
+          replace: "New",
+        },
+      ],
+    };
+    const executor = new CanonicalPublicOperations({
+      snapshotState: ({ doc }) => createFolioAIEditSnapshot(doc),
+      undoLimit: 2,
+      session,
+      getState: () => state,
+      publish: (commit) => {
+        publishCanonicalProjection({ session, state, commit }).unwrap();
+        return true;
       },
-    ],
-  };
-  const executor = new CanonicalPublicOperations({
-    snapshotState: ({ doc }) => createFolioAIEditSnapshot(doc),
-    undoLimit: 2,
-    session,
-    getState: () => state,
-    publish: () => {
-      throw new Error("Unexpected edit");
-    },
+    });
+    const editor = executor.apply({
+      snapshot: createFolioAIEditSnapshot(state.doc),
+      undefinedReferences: "refuse",
+      batch,
+    });
+    const result = reviewer.applyDocumentOperations(batch, {
+      undefinedReferences: "refuse",
+    });
+    for (const skipped of [editor.skipped, result.skipped]) {
+      expect(skipped).toMatchObject([
+        {
+          id: "edit",
+          reason: "contentControlLock",
+        },
+      ]);
+    }
+    expect(session.projection.doc.textContent).toContain("Else");
+    const legacy = await FolioDocxReviewer.fromBuffer(bytes);
+    const old = legacy.applyOperations(batch.operations, {
+      mode,
+      undefinedReferences: "refuse",
+    });
+    expect(old.skipped.map((item) => item.id)).toEqual(["edit"]);
+    for (const copy of [legacy, reviewer]) {
+      const xml = await savedBody(await copy.toBuffer());
+      expect(xml).toContain("Else");
+      expect(xml).toContain("Bravo");
+    }
   });
-  const editor = executor.apply({
-    snapshot: createFolioAIEditSnapshot(state.doc),
-    undefinedReferences: "refuse",
-    batch,
-  });
-  const result = reviewer.applyDocumentOperations(batch, {
-    undefinedReferences: "refuse",
-  });
-  for (const skipped of [editor.skipped, result.skipped]) {
-    expect(skipped).toMatchObject([
-      {
-        id: "edit",
-        reason: "unsupportedBlock",
-        canonicalRefusal: { condition: "invalidRequest" },
-      },
-    ]);
-  }
-  expect(await savedBody(await reviewer.toBuffer())).toContain("Bravo");
-});
 
 for (const resolution of ["accept", "reject"] as const)
   test(resolution + " beside and inside a composite drawing", async () => {
@@ -510,6 +554,27 @@ for (const resolution of ["accept", "reject"] as const)
       await openCanonicalDocxSession((await zip.generate()).slice().buffer)
     ).unwrap();
     const state = EditorState.create({ doc: session.projection.doc });
+    const held = canonicalReviewHeldRevisionIds({
+      editor: {
+        getCanonicalStoryProjection: () => state.doc,
+        getDocument: () => session.document,
+      },
+      state,
+      story: "main",
+      target: { type: "revisions", ids: [7, 8] },
+    });
+    expect([...held[resolution]]).toEqual([7]);
+    const caret = positionOfText(state, "Alpha") + 1;
+    const atCaret = canonicalReviewHeldRevisionIds({
+      editor: {
+        getCanonicalStoryProjection: () => state.doc,
+        getDocument: () => session.document,
+      },
+      state,
+      story: "main",
+      target: { type: "range", selection: { from: caret, to: caret } },
+    });
+    expect([...atCaret[resolution]]).toEqual([7]);
     const inside = session.prepareResolve(state, {
       resolution,
       revisionIds: [7],
@@ -525,36 +590,218 @@ for (const resolution of ["accept", "reject"] as const)
     expect(xml.includes("Host")).toBe(resolution === "accept");
   });
 
-test("removing the picture with its paragraph is allowed and undo restores the entire drawing", async () => {
-  const { session, state } = await openBody();
-  const blockId = session.projection
-    .inputAddressAt(positionOfText(state, "Host"))
-    .unwrap().blockId;
-  const anchor = session.projection.inputAddressAt(2).unwrap();
-  const commit = session
-    .prepareOps(
-      state,
-      [
-        {
-          type: DOCUMENT_OP_TYPES.DELETE_BLOCKS,
-          story: "main",
-          blockIds: [blockId],
+for (const removeParagraph of [true, false])
+  test(
+    "undo restores the whole drawing after deleting " +
+      (removeParagraph ? "the paragraph" : "the picture"),
+    async () => {
+      const { session, state } = await openBody();
+      const blockId = session.projection
+        .inputAddressAt(positionOfText(state, "Host"))
+        .unwrap().blockId;
+      const anchor = session.projection.inputAddressAt(2).unwrap();
+      let at = -1;
+      state.doc.descendants((node, pos) => {
+        if (node.type.name === "textBoxAnchor") at = pos;
+      });
+      expect(at).toBeGreaterThan(0);
+      const commit = !removeParagraph
+        ? session
+            .prepareReplace(state, {
+              from: at,
+              to: at + 1,
+              text: "",
+              semantic: "typing",
+            })
+            .unwrap()
+        : session
+            .prepareOps(
+              state,
+              [
+                {
+                  type: DOCUMENT_OP_TYPES.DELETE_BLOCKS,
+                  story: "main",
+                  blockIds: [blockId],
+                },
+              ],
+              { type: "text", anchor, head: anchor },
+            )
+            .unwrap();
+      const after = publishCanonicalProjection({
+        session,
+        state,
+        commit,
+      }).unwrap().state;
+      expect(
+        await savedBody(await createDocx(readModel(session.document))),
+      ).not.toContain("Alpha");
+      publishCanonicalProjection({
+        session,
+        state: after,
+        commit: session.prepareUndo(after).unwrap(),
+      }).unwrap();
+      for (const selectiveSave of [true, false]) {
+        const { buffer } = await serializeCanonicalSave({
+          snapshot: session.captureSaveSnapshot(),
+          featureFlags: { selectiveSave },
+        });
+        expect(await savedBody(buffer)).toContain("Bravo");
+      }
+    },
+  );
+
+const inserted = (id: number, word: string) =>
+  `<w:ins w:id="${String(id)}" w:author="Reviewer"><w:r><w:t>${word}</w:t></w:r></w:ins>`;
+
+for (const place of ["body", "cell", "header", "footnote"] as const) {
+  for (const resolution of ["accept", "reject"] as const)
+    for (const mixed of [true, false]) {
+      test(
+        place +
+          " " +
+          resolution +
+          " all leaves only the locked revision pending, mixed " +
+          String(mixed),
+        async () => {
+          const { bytes, part } = await fixture(
+            place,
+            samples.boxes.replace(
+              "<w:r><w:t>Alpha</w:t></w:r>",
+              inserted(7, "Alpha"),
+            ),
+          );
+          const zip = await ZipArchive.read(bytes);
+          if (mixed) {
+            const file = zip.entry(part) ?? panic("Missing story");
+            zip.set(
+              part,
+              (await file.text()).replace(
+                "<w:r><w:t>Host</w:t></w:r>",
+                inserted(8, "Host"),
+              ),
+            );
+          }
+          const source = (await zip.generate()).slice().buffer;
+          const reviewer = await FolioDocxReviewer.fromBuffer(source);
+          const viewed = await ZipArchive.read(
+            await createDocx(reviewer.toResolvedDocument(resolution)),
+          );
+          const view = await viewed.entry(part)?.text();
+          expect(view).toContain("Bravo");
+          expect(view).toContain("Alpha");
+          expect(view?.includes("Host")).toBe(
+            !mixed || resolution === "accept",
+          );
+          const all =
+            resolution === "accept"
+              ? reviewer.acceptAll()
+              : reviewer.rejectAll();
+          expect(all.resolved).toBe(mixed ? 1 : 0);
+          expect(all.skipped).toMatchObject([
+            { id: 7, reason: "unsupported", element: "w:pict" },
+          ]);
+          const saved = await ZipArchive.read(await reviewer.toBuffer());
+          const xml = await saved.entry(part)?.text();
+          expect(xml).toContain("Bravo");
+          expect(xml).toContain("Alpha");
+          expect(xml?.includes("Host")).toBe(!mixed || resolution === "accept");
+          if (place === "body" || place === "cell") {
+            const { session } = (
+              await openCanonicalDocxSession(source)
+            ).unwrap();
+            const state = EditorState.create({ doc: session.projection.doc });
+            const decision = session.prepareResolve(state, {
+              resolution,
+              revisionIds: mixed ? [7, 8] : [7],
+            });
+            if (!mixed) {
+              expect(decision.isErr()).toBe(true);
+              return;
+            }
+            const commit = decision.unwrap();
+            expect(commit.lockHeld).toEqual([7]);
+            const next = publishCanonicalProjection({
+              session,
+              state,
+              commit,
+            }).unwrap().state;
+            const back = publishCanonicalProjection({
+              session,
+              state: next,
+              commit: session.prepareUndo(next).unwrap(),
+            }).unwrap().state;
+            expect(back.doc.eq(state.doc)).toBe(true);
+          }
         },
-      ],
-      { type: "text", anchor, head: anchor },
-    )
+      );
+    }
+}
+
+test("the dialog replaces the body hit and counts the text box separately", async () => {
+  const { session } = await openBody(samples.boxes.replace("Alpha", "Tail"));
+  const document = readModel(session.document);
+  const matches = findInDocument(document, "Tail", createDefaultFindOptions());
+  expect(matches).toHaveLength(2);
+  const harness = createCanonicalEditorHarness(document, "editing");
+  try {
+    expect(replaceFindMatches(harness.view, matches, "Done")).toEqual({
+      replacedCount: 1,
+      skippedCount: 1,
+    });
+    expect(harness.view.state.doc.textContent).toBe("DoneHostTail");
+    expect(harness.history.undo()).toBe(true);
+    expect(harness.view.state.doc.textContent).toBe("TailHostTail");
+  } finally {
+    harness.dispose();
+  }
+});
+
+for (const other of [first, samples.boxes.replace("Bravo", "Second")])
+  test(
+    "a repeated shape id does not hold a neighboring edit " +
+      String(other.length),
+    async () => {
+      const picture = (text: string) =>
+        text.replace("<v:rect ", '<v:rect id="5" ');
+      const { session, state } = await openBody(
+        picture(samples.boxes) +
+          "</w:pict></w:r><w:r><w:pict>" +
+          picture(other),
+      );
+      const from = positionOfText(state, "Host");
+      const commit = session
+        .prepareReplace(state, {
+          from,
+          to: from,
+          text: "New",
+          semantic: "typing",
+        })
+        .unwrap();
+      publishCanonicalProjection({ session, state, commit }).unwrap();
+      const xml = await savedBody(
+        await createDocx(readModel(session.document)),
+      );
+      expect(xml).toContain("NewHost");
+      expect(xml).toContain("Bravo");
+      if (other.includes("Second")) expect(xml).toContain("Second");
+    },
+  );
+test("a line drawn in the box's own text remains with its editable text", async () => {
+  const { session, state } = await openBody(
+    first.replace("</w:t>", "</w:t></w:r><w:r><w:pict>" + line + "</w:pict>"),
+  );
+  const from = positionOfText(state, "Alpha");
+  const commit = session
+    .prepareReplace(state, { from, to: from, text: "New", semantic: "typing" })
     .unwrap();
-  const after = publishCanonicalProjection({ session, state, commit }).unwrap()
-    .state;
-  expect(
-    await savedBody(await createDocx(readModel(session.document))),
-  ).not.toContain("Alpha");
-  publishCanonicalProjection({
-    session,
-    state: after,
-    commit: session.prepareUndo(after).unwrap(),
-  }).unwrap();
-  expect(
-    await savedBody(await createDocx(readModel(session.document))),
-  ).toContain("Bravo");
+  publishCanonicalProjection({ session, state, commit }).unwrap();
+  for (const selectiveSave of [true, false]) {
+    const { buffer } = await serializeCanonicalSave({
+      snapshot: session.captureSaveSnapshot(),
+      featureFlags: { selectiveSave },
+    });
+    const xml = await savedBody(buffer);
+    expect(xml).toContain("NewAlpha");
+    expect(xml).toContain("<v:line");
+  }
 });

@@ -5095,6 +5095,7 @@ class CanonicalSession {
     const locked = this.requireMutationOps().lockViolationBetween({
       before: this.currentDocument,
       after: applied.value.document,
+      checkDrawings: origin === "input",
       admission,
     });
     if (locked !== null) return lockRefusal(locked);

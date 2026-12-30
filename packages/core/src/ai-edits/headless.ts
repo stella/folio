@@ -49,7 +49,10 @@ import {
   type CanonicalCommentCommand,
   compileCanonicalComments,
 } from "../canonical/canonicalComments";
-import { CANONICAL_ADMISSION } from "../canonical/canonicalLockGuard";
+import {
+  CANONICAL_ADMISSION,
+  compositeDrawingLock,
+} from "../canonical/canonicalLockGuard";
 import {
   canonicalFinalSectionIndex,
   createCanonicalSectionPropertiesOperation,
@@ -1262,7 +1265,10 @@ const unsupportedSkip = ({
   id,
   part,
   element,
-}: FolioUnsupportedReviewChange): FolioReviewResolutionSkip => ({
+}: Pick<
+  FolioUnsupportedReviewChange,
+  "id" | "part" | "element"
+>): FolioReviewResolutionSkip => ({
   id,
   part,
   reason: "unsupported",
@@ -2681,12 +2687,20 @@ export class FolioDocxReviewer {
       for (const entry of changes) {
         switch (entry.type) {
           case "held":
-            skipped.push({
-              id: entry.change.id,
-              part,
-              reason: CONTENT_CONTROL_LOCK,
-              message: entry.message,
-            });
+            skipped.push(
+              entry.change.violation === compositeDrawingLock
+                ? unsupportedSkip({
+                    id: entry.change.id,
+                    part,
+                    element: "w:pict",
+                  })
+                : {
+                    id: entry.change.id,
+                    part,
+                    reason: CONTENT_CONTROL_LOCK,
+                    message: entry.message,
+                  },
+            );
             break;
           case "free":
             count++;
