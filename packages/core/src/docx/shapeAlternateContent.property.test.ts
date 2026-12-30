@@ -11,7 +11,6 @@
  * - an unedited shape writes its element back whole;
  * - a text-only edit updates both branches; structural edits do not replay stale fallback markup.
  */
-
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import * as fc from "fast-check";
 import { EditorState, TextSelection } from "prosemirror-state";
@@ -27,8 +26,10 @@ import { fromProseDoc } from "../prosemirror/conversion/fromProseDoc";
 import { toProseDoc } from "../prosemirror/conversion/toProseDoc";
 import { ExtensionManager } from "../prosemirror/extensions/ExtensionManager";
 import type { Document, Paragraph, ShapeContent } from "../types/document";
+import { canonicalJson } from "../utils/canonicalJson";
 import { parseDocx } from "./parser";
 import { createEmptyDocx, repackDocx } from "./rezip";
+import { replayableShapeAlternateContent } from "./shapeAlternateContent";
 import { captureVerbatimXml } from "./verbatimCapture";
 import {
   cloneWithXmlnsDeclarations,
@@ -484,4 +485,16 @@ describe("a shape read from mc:AlternateContent", () => {
     const saved = await savedDocumentPart(parsed);
     expect(textOf(saved)).toBe("Hostfirstsecond");
   });
+});
+
+test("a stored two-branch drawing still matches its original canonical spelling", async () => {
+  const parsed = await open(documentXml(textBoxAlternateContent("Legacy")));
+  const snapshot = structuredClone(parsed);
+  const box = shapesOf(snapshot)[0];
+  if (!box?.alternateContent) throw new Error("Missing capture");
+  const original = box.alternateContent.verbatimXml;
+  box.alternateContent.verbatimFingerprint = canonicalJson(box.shape);
+  expect(replayableShapeAlternateContent(box)).toBe(original);
+  expect(shapesOf(parsed)[0]?.alternateContent).toEqual(box.alternateContent);
+  expect(await savedDocumentPart(snapshot)).toContain(original);
 });

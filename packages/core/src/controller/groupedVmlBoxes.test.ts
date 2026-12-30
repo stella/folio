@@ -37,6 +37,7 @@ import {
 import { createDocx, createEmptyDocx } from "../docx/rezip";
 import { replayableShapeAlternateContent } from "../docx/shapeAlternateContent";
 import { replaceFindMatches } from "../prosemirror/replaceFindMatches";
+import type { ShapeContent } from "../types/content";
 import { readModel } from "../types/documentModel";
 import { createDefaultFindOptions, findInDocument } from "../utils/findReplace";
 import { canonicalCopy, prepareCanonicalPaste } from "./canonicalClipboard";
@@ -1174,3 +1175,59 @@ for (const changed of ["none", "first", "last"]) {
     },
   );
 }
+
+test("nested drawing captures compare child data without embedding child fingerprints", async () => {
+  const chain = (depth: number): string =>
+    withBoxContent(
+      "",
+      boxTable(
+        depth === 1
+          ? "<w:p/>"
+          : "<w:p><w:r><w:pict>" + chain(depth - 1) + "</w:pict></w:r></w:p>",
+      ),
+    );
+  const { session } = await openBody(chain(3));
+  const doc = structuredClone(readModel(session.document));
+  const captures: ShapeContent[] = [];
+  visitBlockTreeRecords(doc.package.document.content, (r) => {
+    if (r.type === "paragraph")
+      visitParagraphRuns(r, (run) => {
+        for (const item of run.content)
+          if (item.type === "shape") captures.push(item);
+      });
+    return BLOCK_TREE_DESCENT.descend;
+  });
+  expect(captures).toHaveLength(3);
+  const [outer, , child] = captures;
+  if (!outer || !child?.alternateContent)
+    return panic("Missing nested capture");
+  const xml = replayableShapeAlternateContent(outer);
+  expect(xml).toContain("Bravo");
+  const old = child.alternateContent.verbatimFingerprint;
+  child.alternateContent.verbatimFingerprint = "Derived only";
+  expect(replayableShapeAlternateContent(outer)).toBe(xml);
+  child.alternateContent.verbatimFingerprint = old;
+  const size = child.shape.size;
+  child.shape.size = { ...size, width: size.width + 1 };
+  expect(replayableShapeAlternateContent(outer)).toBeUndefined();
+  child.shape.size = size;
+  const p = child.shape.textBody?.content[0];
+  const run = p?.type === "paragraph" ? p.content[0] : undefined;
+  const text = run?.type === "run" ? run.content[0] : undefined;
+  if (text?.type !== "text") return panic("Missing child text");
+  text.text = "Edited";
+  expect(replayableShapeAlternateContent(outer)).toBeUndefined();
+  text.text = "Alpha";
+  expect(replayableShapeAlternateContent(outer)).toBe(xml);
+  child.alternateContent.verbatimXml =
+    child.alternateContent.verbatimXml.replace("Bravo", "Other");
+  expect(replayableShapeAlternateContent(outer)).toBeUndefined();
+  let seen = 0;
+  session.projection.doc.descendants((node) => {
+    if (node.type.name !== "textBox") return;
+    const value = node.attrs["_docxAlternateContent"];
+    if (seen++ === 0)
+      expect(value.fingerprint).toContain('"shapeFingerprint":null');
+  });
+  expect(seen).toBe(3);
+});

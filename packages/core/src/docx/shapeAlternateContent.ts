@@ -25,11 +25,26 @@ import {
   type XmlElement,
 } from "./xmlParser";
 
-/**
- * Every modeled field, text body included: the Fallback repeats the shape's
- * geometry and its text, so an edit to either makes the captured element stale.
- */
-const shapeFingerprint = (shape: Shape): string => canonicalJson(shape);
+const PICT = /^<(?:[\w.-]+:)?pict\b/u;
+const DERIVED = /^(?:verbatimFingerprint|fingerprint|shapeFingerprint)$/u;
+
+// A parent already includes the child's model and XML. Quoting each child's
+// derived fingerprints again would multiply escaping at each level.
+const drawingData = (value: unknown): unknown => {
+  if (Array.isArray(value)) return value.map(drawingData);
+  if (!value || typeof value !== "object") return value;
+  const { verbatimXml, xml } = value as Record<string, unknown>;
+  const source = verbatimXml ?? xml;
+  const pict = typeof source === "string" && PICT.test(source);
+  return Object.fromEntries(
+    Object.entries(value).map(([key, child]) => [
+      key,
+      pict && DERIVED.test(key) ? null : drawingData(child),
+    ]),
+  );
+};
+export const drawingFingerprint = (value: unknown): string =>
+  canonicalJson(drawingData(value));
 
 const shapeStructureFingerprint = (shape: Shape): string => {
   const { textBody, ...shapeProperties } = shape;
@@ -83,14 +98,14 @@ export const captureShapeAlternateContent = ({
   );
   return {
     verbatimXml: captureVerbatimXml(selfContainedAlternateContent),
-    verbatimFingerprint: shapeFingerprint(shape),
+    verbatimFingerprint: drawingFingerprint(shape),
     verbatimStructureFingerprint: shapeStructureFingerprint(shape),
   };
 };
 
 /** A VML picture captured in full alongside its first modeled shape. */
 export const isCompositePict = (item: ShapeContent): boolean =>
-  /^<(?:[\w.-]+:)?pict\b/u.test(item.alternateContent?.verbatimXml ?? "");
+  PICT.test(item.alternateContent?.verbatimXml ?? "");
 
 /** Re-fingerprint a capture for a shape rebuilt from an unedited projection. */
 export const refingerprintShapeAlternateContent = (
@@ -98,7 +113,7 @@ export const refingerprintShapeAlternateContent = (
   verbatimXml: string,
 ): ShapeAlternateContent => ({
   verbatimXml,
-  verbatimFingerprint: shapeFingerprint(shape),
+  verbatimFingerprint: drawingFingerprint(shape),
   verbatimStructureFingerprint: shapeStructureFingerprint(shape),
 });
 
@@ -112,14 +127,15 @@ export const withShapeCaptureKept = <Outcome>(
   rewrite: () => Outcome,
 ): Outcome => {
   const before = content.alternateContent;
-  const whole = before?.verbatimFingerprint === shapeFingerprint(content.shape);
+  const whole =
+    before?.verbatimFingerprint === drawingFingerprint(content.shape);
   const structure =
     before?.verbatimStructureFingerprint ===
     shapeStructureFingerprint(content.shape);
   const outcome = rewrite();
   const captured = content.alternateContent;
   if (captured === undefined) return outcome;
-  if (whole) captured.verbatimFingerprint = shapeFingerprint(content.shape);
+  if (whole) captured.verbatimFingerprint = drawingFingerprint(content.shape);
   if (structure)
     captured.verbatimStructureFingerprint = shapeStructureFingerprint(
       content.shape,
@@ -302,7 +318,7 @@ export const replayableShapeAlternateContent = (
   if (captured === undefined) {
     return undefined;
   }
-  if (captured.verbatimFingerprint === shapeFingerprint(content.shape)) {
+  if (captured.verbatimFingerprint === drawingFingerprint(content.shape)) {
     return captured.verbatimXml;
   }
   return undefined;

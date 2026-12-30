@@ -1,5 +1,6 @@
 import type { Node as PMNode } from "prosemirror-model";
 
+import { drawingFingerprint } from "../docx/shapeAlternateContent";
 import type { ShapeAlternateContent } from "../types/content";
 import { canonicalJson } from "../utils/canonicalJson";
 import type { AlternateContentAttrs } from "./schema/nodes";
@@ -17,7 +18,7 @@ const ALTERNATE_CONTENT_ATTR = "_docxAlternateContent";
  */
 const nodeFingerprint = (node: PMNode): string => {
   const { [ALTERNATE_CONTENT_ATTR]: _captured, ...attrs } = node.attrs;
-  return canonicalJson({ attrs, content: node.content.toJSON() });
+  return drawingFingerprint({ attrs, content: node.content.toJSON() });
 };
 
 const nodeAttributesFingerprint = (node: PMNode): string => {
