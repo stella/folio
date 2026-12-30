@@ -18,6 +18,9 @@
         :mode="editorMode"
         :on-mode-change="(mode: EditorMode) => (editorMode = mode)"
         :show-toolbar="true"
+        :toolbar-placement="
+          query.get('toolbar') === 'overlay' ? 'overlay' : 'row'
+        "
         :show-ruler="true"
         :show-margin-guides="showMarginGuides"
         :initial-zoom="1"

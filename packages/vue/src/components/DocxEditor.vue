@@ -40,7 +40,13 @@
       v-if="!localeReady"
       class="docx-editor-vue__locale-loading"
     />
-    <div class="docx-editor-vue__toolbar-shell">
+    <div
+      ref="toolbarShellRef"
+      :class="[
+        'docx-editor-vue__toolbar-shell',
+        { 'docx-editor-vue__toolbar-shell--overlay': isToolbarOverlay },
+      ]"
+    >
       <DocxEditorMenuBar
         :show-table-insert="props.showTableInsert !== false"
         @rename="(name: string) => emit('rename', name)"
@@ -222,7 +228,10 @@
       />
       <div
         ref="editorScrollRef"
-        class="docx-editor-vue__editor-scroll"
+        :class="[
+          'docx-editor-vue__editor-scroll',
+          { 'docx-editor-vue__editor-scroll--under-toolbar': isToolbarOverlay },
+        ]"
         data-folio-scroll=""
         @scroll.passive="handleEditorScroll"
       >
@@ -576,6 +585,7 @@ import { readInternalFolioEditor } from "@stll/folio-core/controller/folioEditor
 import { forwardMountKeyDown } from "@stll/folio-core/controller/forwardMountKeyDown";
 import { currentCommentRange } from "@stll/folio-core/controller/hostActions";
 import { observePanelWidth } from "@stll/folio-core/controller/observePanelWidth";
+import { observeToolbarOverlay } from "@stll/folio-core/controller/observeToolbarOverlay";
 import { isReadOnlySelectionKey } from "@stll/folio-core/controller/readOnlySelection";
 import { commentThreads } from "@stll/folio-core/docx/commentThreads";
 import { inspectDocxCompatibility } from "@stll/folio-core/docx/compatibility";
@@ -733,6 +743,7 @@ const props = withDefaults(defineProps<DocxEditorProps>(), {
   documentBuffer: null,
   document: null,
   showToolbar: true,
+  toolbarPlacement: "row",
   showZoomControl: true,
   showReviewControls: true,
   readOnly: false,
@@ -902,6 +913,10 @@ const pagesRef = ref<HTMLElement | null>(null);
 const pagesViewportRef = ref<HTMLElement | null>(null);
 const editorScrollRef = ref<HTMLElement | null>(null);
 const panelsRowRef = ref<HTMLElement | null>(null);
+const toolbarShellRef = ref<HTMLElement | null>(null);
+const isToolbarOverlay = computed(
+  () => props.showToolbar && props.toolbarPlacement === "overlay",
+);
 const availablePanelWidth = ref(Number.POSITIVE_INFINITY);
 
 // Passage highlight — ephemeral view state pushed in via the ref API
@@ -2065,6 +2080,16 @@ watch(
   { flush: "post" },
 );
 
+watch(
+  [isToolbarOverlay, toolbarShellRef, editorScrollRef],
+  ([overlays, frame, scrollContainer], _previous, onCleanup) => {
+    const host = frame?.parentElement;
+    if (!overlays || !frame || !host || !scrollContainer) return;
+    onCleanup(observeToolbarOverlay({ frame, host, scrollContainer }));
+  },
+  { flush: "post", immediate: true },
+);
+
 // Recompute chrome state on every selection / doc / layout event (Requirement 3).
 onMounted(() => {
   const offSelection = internalEditor.on("selectionChange", () => {
@@ -2273,6 +2298,32 @@ defineExpose(exposed);
 }
 .docx-editor-vue__toolbar-shell {
   flex: 0 0 auto;
+}
+/* Measured, the height goes back to the document, which then starts beneath
+   the toolbar. Empty places let the pointer through to the page. */
+.docx-editor-vue__toolbar-shell--overlay {
+  position: relative;
+  z-index: 50;
+  margin-block-end: calc(-1 * var(--folio-toolbar-inset, 0px));
+  margin-inline-end: var(--folio-toolbar-scrollbar, 0px);
+  pointer-events: none;
+}
+.docx-editor-vue__toolbar-shell--overlay > :deep(*) {
+  pointer-events: auto;
+}
+/* A message stands above the toolbar, never beneath it. */
+.docx-editor-vue__toolbar-shell--overlay
+  ~ :is(
+    .docx-editor-vue__error,
+    .docx-editor-vue__loading,
+    .docx-editor-vue__placeholder,
+    .docx-editor-vue__notice
+  ) {
+  order: -1;
+}
+.docx-editor-vue__editor-scroll--under-toolbar {
+  padding-block-start: var(--folio-toolbar-inset, 0px);
+  scroll-padding-block-start: var(--folio-toolbar-inset, 0px);
 }
 .docx-editor-vue__hidden-pm-wrapper {
   position: fixed;

@@ -93,6 +93,11 @@ import { browserClock } from "@stll/folio-core/controller/layoutScheduler";
 import type { NoteStoryKey } from "@stll/folio-core/controller/noteEditorManager";
 import { readReviewState } from "@stll/folio-core/controller/readReviewState";
 import {
+  observeToolbarOverlay,
+  TOOLBAR_INSET,
+  TOOLBAR_SCROLLBAR,
+} from "@stll/folio-core/controller/observeToolbarOverlay";
+import {
   bindRefWithViewPolicy,
   DOCX_EDITOR_REF_NO_VIEW_KEYS,
 } from "@stll/folio-core/controller/refViewPolicy";
@@ -608,6 +613,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
       fonts,
       theme,
       showToolbar = true,
+      toolbarPlacement = "row",
       showZoomControl = true,
       showReviewControls = true,
       showHeaderFooterEditing = true,
@@ -1431,6 +1437,15 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
       comments: showCommentsSidebar ? "open" : "closed",
       scrollContainer,
     });
+    const isToolbarOverlay =
+      toolbarPlacement === "overlay" && showToolbar && !readOnlyProp;
+    useLayoutEffect(() => {
+      const frame = toolbarFrameRef.current;
+      const host = frame?.parentElement;
+      if (!isToolbarOverlay || !frame || !host || !scrollContainer)
+        return undefined;
+      return observeToolbarOverlay({ frame, host, scrollContainer });
+    }, [isToolbarOverlay, scrollContainer]);
     const outlinePlaceholder = useMemo(
       () => (
         <div
@@ -5223,6 +5238,9 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
       minWidth: 0, // Allow flex item to shrink below content width on narrow viewports
       overflow: "auto", // Sole scroll container — PagedEditor sizes to content
       position: "relative",
+      ...(isToolbarOverlay
+        ? { paddingTop: TOOLBAR_INSET, scrollPaddingTop: TOOLBAR_INSET }
+        : {}),
     };
 
     // The toolbar renders the built-in selects and popovers: load them with
@@ -5315,7 +5333,19 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
                   {showToolbar && !readOnlyProp && (
                     <div
                       ref={toolbarFrameRef}
-                      className="z-50 shrink-0 p-2 [background:var(--doc-canvas-surface)]"
+                      className={
+                        isToolbarOverlay
+                          ? "pointer-events-none z-50 shrink-0 p-2 *:pointer-events-auto"
+                          : "z-50 shrink-0 p-2 [background:var(--doc-canvas-surface)]"
+                      }
+                      style={
+                        isToolbarOverlay
+                          ? {
+                              marginBottom: `calc(-1 * ${TOOLBAR_INSET})`,
+                              marginInlineEnd: TOOLBAR_SCROLLBAR,
+                            }
+                          : undefined
+                      }
                     >
                       <DeferredToolbar
                         components={components}

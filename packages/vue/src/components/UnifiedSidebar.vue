@@ -114,6 +114,7 @@ import {
   watch,
 } from "vue";
 
+import { getEditorScrollInset } from "@stll/folio-core/paged-layout/editorScrollRoot";
 import { PANEL_METRICS } from "@stll/folio-core/panel-layout";
 import {
   commentAnchorSelector,
@@ -390,14 +391,15 @@ function updatePanelGeometry() {
 
   const parentRect = parent.getBoundingClientRect();
   const scrollRect = scroll.getBoundingClientRect();
+  const inset = getEditorScrollInset(scroll);
   const width = Math.max(
     0,
     Math.min(PANEL_METRICS.drawerWidth, scroll.clientWidth - 16),
   );
   drawerBox.value = {
-    top: scrollRect.top - parentRect.top,
+    top: scrollRect.top - parentRect.top + inset,
     width,
-    height: scroll.clientHeight,
+    height: scroll.clientHeight - inset,
   };
   measuredLeft.value =
     scrollRect.left + scroll.clientWidth - parentRect.left - width;

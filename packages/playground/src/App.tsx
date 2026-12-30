@@ -982,6 +982,9 @@ const DocumentPlayground = () => {
             preserveDocumentWhileLoading={query.has("readyScroll")}
             onError={handleError}
             showToolbar={true}
+            toolbarPlacement={
+              query.get("toolbar") === "overlay" ? "overlay" : "row"
+            }
             showRuler={true}
             showMarginGuides={showMarginGuides}
             {...(marginGuideColor !== undefined ? { marginGuideColor } : {})}

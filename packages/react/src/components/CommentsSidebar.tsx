@@ -23,6 +23,7 @@ import { useLocale, useTranslations } from "use-intl";
 
 import { commentThreads } from "@stll/folio-core/docx/commentThreads";
 import {
+  getEditorScrollInset,
   getEditorViewport,
   scrollEditorTo,
 } from "@stll/folio-core/paged-layout/editorScrollRoot";
@@ -349,14 +350,17 @@ export const CommentsSidebar: React.FC<CommentsSidebarProps> = ({
     // Pinned to the end edge of the visible viewport, whatever the scroll,
     // and reaching up over the sticky ruler to the top of the scroll content.
     const scrollRect = scrollEl.getBoundingClientRect();
-    const top = -Math.round(
-      (parentRect.top - scrollRect.top) / parentScale + scrollEl.scrollTop,
-    );
+    const inset = getEditorScrollInset(scrollEl);
+    const top =
+      inset -
+      Math.round(
+        (parentRect.top - scrollRect.top) / parentScale + scrollEl.scrollTop,
+      );
     const width = Math.min(
       PANEL_METRICS.drawerWidth,
       scrollEl.clientWidth - 16,
     );
-    const height = scrollEl.clientHeight;
+    const height = scrollEl.clientHeight - inset;
     const scrollScale = scrollEl.offsetWidth
       ? scrollRect.width / scrollEl.offsetWidth
       : parentScale;
