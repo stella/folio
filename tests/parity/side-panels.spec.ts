@@ -55,42 +55,6 @@ const loadDocument = async (
   await waitForPanels(page, review);
 };
 
-/**
- * The panels on screen and what stands first in them begin below a floating
- * toolbar, wherever the document is scrolled to.
- */
-const expectPanelsBelowToolbar = async (page: Page) => {
-  const scroll = page.locator("[data-folio-scroll]");
-  for (const top of [0, 640]) {
-    await scroll.evaluate(
-      (root, to) => root.scrollTo({ top: to, behavior: "instant" }),
-      top,
-    );
-    await expect(async () => {
-      const gaps = await page.evaluate(() => {
-        const bar = document
-          .querySelector(".folio-toolbar-overlay")
-          ?.getBoundingClientRect();
-        if (!bar) return null;
-        // A drawer is a surface of its own; a column's and the outline's
-        // surface may run up behind the bar, their content may not.
-        const drawers = '[data-folio-comments-surface="drawer"]';
-        const outline =
-          "[data-folio-outline-surface] :is(button, .folio-outline-item)";
-        return [...document.querySelectorAll(`${drawers}, ${outline}`)]
-          .map((element) => element.getBoundingClientRect())
-          .filter(({ width, height }) => width > 0 && height > 0)
-          .map(({ top: start }) => start - bar.bottom);
-      });
-      expect(gaps).not.toBeNull();
-      expect(Math.min(0, ...(gaps ?? []))).toBeGreaterThanOrEqual(-1);
-    }).toPass({ timeout: 4_000 });
-  }
-  await scroll.evaluate((root) =>
-    root.scrollTo({ top: 0, behavior: "instant" }),
-  );
-};
-
 for (const toolbar of ["row", "overlay"] as const)
   for (const { width, review, expected } of PANEL_LAYOUT_CASES) {
     forEachAdapter(
@@ -101,7 +65,6 @@ for (const toolbar of ["row", "overlay"] as const)
 
         expect(await readPanelState(page)).toEqual(expected);
         await expectPanelsDoNotOverlap(page, expected);
-        if (toolbar === "overlay") await expectPanelsBelowToolbar(page);
         if (review !== "none") {
           const count = page.getByTestId("toolbar-comments-count");
           await revealTool(page, count);
@@ -116,6 +79,65 @@ for (const toolbar of ["row", "overlay"] as const)
       },
     );
   }
+
+for (const { name, toggle, visiblePart, content } of [
+  {
+    name: "comments drawer",
+    toggle: "toolbar-comments-toggle",
+    // The surface spans the document; this list is what the reader sees of it.
+    visiblePart: '[data-folio-comments-surface="drawer"] [data-folio-scroll]',
+    content: ":is(.docx-comment-card, .comment-card)",
+  },
+  {
+    name: "outline",
+    toggle: "toolbar-outline-toggle",
+    // Its surface runs up behind the bar on purpose; only its content is held.
+    visiblePart: null,
+    content: '[data-folio-outline-surface="expanded"] .folio-outline-item',
+  },
+] as const) {
+  forEachAdapter(
+    `the opened ${name} fits below a floating toolbar`,
+    async (adapter, { page }) => {
+      await page.setViewportSize({ width: 800, height: VIEWPORT_HEIGHT });
+      await loadDocument(
+        page,
+        adapter,
+        "comment-and-changes",
+        "portrait",
+        "overlay",
+      );
+      const root = page.locator("[data-folio-scroll]").first();
+      await root.evaluate((element) =>
+        element.scrollTo({ top: 640, behavior: "instant" }),
+      );
+      const opener = page.getByTestId(toggle);
+      await revealTool(page, opener);
+      await opener.click();
+      const first = page.locator(content).first();
+      await expect(first).toBeVisible();
+      const barBottom = await page
+        .locator(".folio-toolbar-overlay")
+        .evaluate((element) => element.getBoundingClientRect().bottom);
+      const topOf = async (target: typeof first) =>
+        await target.evaluate((element) => element.getBoundingClientRect().top);
+      await expect.poll(() => topOf(first)).toBeGreaterThanOrEqual(barBottom);
+      if (visiblePart === null) return;
+      const list = page.locator(visiblePart);
+      expect(await topOf(list)).toBeGreaterThanOrEqual(barBottom - 1);
+      // However many comments it holds, it ends where the editor ends.
+      const lowestEnd = await list.evaluate(
+        (element) =>
+          element.getBoundingClientRect().top +
+          Number.parseFloat(getComputedStyle(element).maxHeight),
+      );
+      const editorEnd = await root.evaluate(
+        (element) => element.getBoundingClientRect().top + element.clientHeight,
+      );
+      expect(lowestEnd).toBeLessThanOrEqual(editorEnd + 1);
+    },
+  );
+}
 
 forEachAdapter(
   "tracked changes alone leave comments closed",
