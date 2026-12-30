@@ -499,3 +499,18 @@ test("reads a source comment anchor's unprefixed id as the reader does", () => {
   expect(inserted).toContain(end);
   expect(inserted).toContain("Paragraph 3");
 });
+
+test("every reported edit needs a written block, including edits below the body level", () => {
+  const table = (content: string) =>
+    `<w:tbl><w:tr><w:tc>${content}</w:tc></w:tr></w:tbl>`;
+  const originalXml = wrap(paragraph(1) + table(paragraph(2) + paragraph(3)));
+  const serializedXml = wrap(table(paragraph(2, "joined")) + paragraph(4));
+  const changedIds = new Set(["00000001", "00000002", "00000003", "00000004"]);
+  expect(splice({ originalXml, serializedXml, changedIds })).toContain(
+    "joined",
+  );
+  changedIds.add("00000005");
+  expect(declined({ originalXml, serializedXml, changedIds })).toBe(
+    "structuralDependentContent",
+  );
+});

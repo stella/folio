@@ -472,10 +472,21 @@ export const buildStructuralDocumentPatch = ({
       validation: fragmentValidation,
       target: { destination, placement },
     });
+  // Every changed paragraph must be in a block we write or remove. In
+  // particular, copying an unchanged host paragraph would also copy the
+  // original text of any text box nested inside it.
+  const unplaced = new Set(changed);
+  const accountFor = (block: BodyBlock, removed = false) => {
+    if (unplaced.size === 0) return;
+    for (const id of paragraphIds(block.element) ?? [])
+      if (!removed || !allCurrentIds.has(id)) unplaced.delete(id);
+  };
   const splices: XmlSplice[] = [];
   for (const [key, block] of before) {
-    if (!after.has(key))
+    if (!after.has(key)) {
+      accountFor(block, true);
       splices.push({ start: block.start, end: block.end, newXml: "" });
+    }
   }
   let pending: string[] = [];
   for (const [key, block] of after) {
@@ -485,14 +496,21 @@ export const buildStructuralDocumentPatch = ({
       if (!id || allSourceIds.has(id)) return decline("structuralReorder");
       const fragment = fragmentFor(block);
       if (fragment === null) return decline("structuralFragment");
+      accountFor(block);
       pending.push(fragment);
       continue;
     }
     const id = paraIdAttribute(block.element)?.toUpperCase();
-    const replacement =
-      (id !== undefined && changed.has(id)) || changedTables.has(barrierOf(key))
-        ? fragmentFor(block)
-        : originalXml.slice(original.start, original.end);
+    const rewrite =
+      (id !== undefined && changed.has(id)) ||
+      changedTables.has(barrierOf(key));
+    if (rewrite) {
+      accountFor(block);
+      accountFor(original, true);
+    }
+    const replacement = rewrite
+      ? fragmentFor(block)
+      : originalXml.slice(original.start, original.end);
     if (replacement === null) return decline("structuralFragment");
     if (
       pending.length > 0 ||
@@ -506,6 +524,7 @@ export const buildStructuralDocumentPatch = ({
     }
     pending = [];
   }
+  if (unplaced.size > 0) return decline("structuralDependentContent");
   if (pending.length > 0)
     splices.push({
       start: source.bodyEnd,
