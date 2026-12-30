@@ -1,0 +1,120 @@
+/* The toolbar over the document (`toolbarPlacement: "overlay"`), in both
+   adapters. Plain CSS in no layer, so it needs no host stylesheet and wins
+   over the utilities the bar wears in a row of its own.
+
+   The frame keeps its place in the column; `observeToolbarOverlay` measures
+   it and the document takes the height back. The surface is a layer of the
+   frame: a filter on the bar would also catch its menus.
+
+   The values start solid and turn see-through only where the blur exists and
+   is wanted: tools over unblurred text would not be readable. */
+.folio-toolbar-overlay {
+  --folio-toolbar-blur: 0px;
+  --folio-toolbar-saturation: 100%;
+  --folio-toolbar-tint: 100%;
+  --folio-toolbar-edge: 100%;
+  --folio-toolbar-fade: 0px;
+  --folio-toolbar-shadow:
+    0 1px 2px rgb(0 0 0 / 0.05), 0 6px 20px rgb(0 0 0 / 0.08);
+
+  position: relative;
+  z-index: 50;
+  isolation: isolate;
+  flex: none;
+  padding: 8px;
+  margin-block-end: calc(-1 * var(--folio-toolbar-inset, 0px));
+  margin-inline-end: var(--folio-toolbar-scrollbar, 0px);
+  /* The spacing around the bar belongs to the page beneath it. */
+  pointer-events: none;
+}
+
+.dark .folio-toolbar-overlay {
+  --folio-toolbar-shadow:
+    0 1px 2px rgb(0 0 0 / 0.2), 0 6px 20px rgb(0 0 0 / 0.3);
+}
+
+@supports (
+  (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))
+) {
+  .folio-toolbar-overlay {
+    --folio-toolbar-blur: 16px;
+    --folio-toolbar-saturation: 110%;
+    --folio-toolbar-tint: 70%;
+    --folio-toolbar-edge: 60%;
+    --folio-toolbar-fade: 3px;
+  }
+
+  .dark .folio-toolbar-overlay {
+    --folio-toolbar-tint: 74%;
+    --folio-toolbar-edge: 100%;
+  }
+}
+
+@media print, (prefers-reduced-transparency: reduce) {
+  .folio-toolbar-overlay,
+  .dark .folio-toolbar-overlay {
+    --folio-toolbar-blur: 0px;
+    --folio-toolbar-saturation: 100%;
+    --folio-toolbar-tint: 100%;
+    --folio-toolbar-edge: 100%;
+    --folio-toolbar-fade: 0px;
+  }
+}
+
+.folio-toolbar-overlay::before,
+.folio-toolbar-overlay::after {
+  content: "";
+  position: absolute;
+  inset: 8px;
+  z-index: -1;
+  border-radius: 12px;
+}
+
+/* On its own layer: the softened end would fade the shadow with it. */
+.folio-toolbar-overlay::after {
+  box-shadow: var(--folio-toolbar-shadow);
+}
+
+.folio-toolbar-overlay::before {
+  border: 1px solid
+    color-mix(
+      in srgb,
+      var(--doc-border, rgb(0 0 0 / 0.18)) var(--folio-toolbar-edge),
+      transparent
+    );
+  background: color-mix(
+    in srgb,
+    var(--doc-page, white) var(--folio-toolbar-tint),
+    transparent
+  );
+  -webkit-backdrop-filter: blur(var(--folio-toolbar-blur))
+    saturate(var(--folio-toolbar-saturation));
+  backdrop-filter: blur(var(--folio-toolbar-blur))
+    saturate(var(--folio-toolbar-saturation));
+  -webkit-mask-image: linear-gradient(
+    black calc(100% - var(--folio-toolbar-fade)),
+    transparent
+  );
+  mask-image: linear-gradient(
+    black calc(100% - var(--folio-toolbar-fade)),
+    transparent
+  );
+}
+
+.folio-toolbar-overlay > * {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+  pointer-events: auto;
+}
+
+@media (forced-colors: active) {
+  .folio-toolbar-overlay::before {
+    border-color: CanvasText;
+    background: Canvas;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+}

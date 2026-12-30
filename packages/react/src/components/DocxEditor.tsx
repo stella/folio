@@ -95,7 +95,6 @@ import { readReviewState } from "@stll/folio-core/controller/readReviewState";
 import {
   observeToolbarOverlay,
   TOOLBAR_INSET,
-  TOOLBAR_SCROLLBAR,
 } from "@stll/folio-core/controller/observeToolbarOverlay";
 import {
   bindRefWithViewPolicy,
@@ -5335,16 +5334,8 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
                       ref={toolbarFrameRef}
                       className={
                         isToolbarOverlay
-                          ? "pointer-events-none z-50 shrink-0 p-2 *:pointer-events-auto"
+                          ? "folio-toolbar-overlay"
                           : "z-50 shrink-0 p-2 [background:var(--doc-canvas-surface)]"
-                      }
-                      style={
-                        isToolbarOverlay
-                          ? {
-                              marginBottom: `calc(-1 * ${TOOLBAR_INSET})`,
-                              marginInlineEnd: TOOLBAR_SCROLLBAR,
-                            }
-                          : undefined
                       }
                     >
                       <DeferredToolbar

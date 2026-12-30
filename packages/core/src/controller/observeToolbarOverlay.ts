@@ -6,10 +6,9 @@ export type ToolbarPlacement = "row" | "overlay";
 
 /** Height the toolbar covers. Unset until measured, so the row layout holds. */
 export const TOOLBAR_INSET = "var(--folio-toolbar-inset, 0px)";
-/** Width of a scrollbar that takes room, which the toolbar leaves free. */
-export const TOOLBAR_SCROLLBAR = "var(--folio-toolbar-scrollbar, 0px)";
 
 const INSET_PROPERTY = "--folio-toolbar-inset";
+/** Width of a scrollbar that takes room, which the toolbar leaves free. */
 const SCROLLBAR_PROPERTY = "--folio-toolbar-scrollbar";
 
 type ToolbarOverlayOptions = {

@@ -44,7 +44,7 @@
       ref="toolbarShellRef"
       :class="[
         'docx-editor-vue__toolbar-shell',
-        { 'docx-editor-vue__toolbar-shell--overlay': isToolbarOverlay },
+        { 'folio-toolbar-overlay': isToolbarOverlay },
       ]"
     >
       <DocxEditorMenuBar
@@ -2278,6 +2278,7 @@ function redoActiveStory(): void {
 defineExpose(exposed);
 </script>
 
+<style src="@stll/folio-core/toolbar-overlay.css"></style>
 <style scoped>
 .docx-editor-vue {
   --doc-find-highlight: color-mix(
@@ -2299,20 +2300,14 @@ defineExpose(exposed);
 .docx-editor-vue__toolbar-shell {
   flex: 0 0 auto;
 }
-/* Measured, the height goes back to the document, which then starts beneath
-   the toolbar. Empty places let the pointer through to the page. */
-.docx-editor-vue__toolbar-shell--overlay {
-  position: relative;
-  z-index: 50;
-  margin-block-end: calc(-1 * var(--folio-toolbar-inset, 0px));
-  margin-inline-end: var(--folio-toolbar-scrollbar, 0px);
-  pointer-events: none;
-}
-.docx-editor-vue__toolbar-shell--overlay > :deep(*) {
-  pointer-events: auto;
+/* The bar scrolls sideways and has a surface of its own in a row; over the
+   document the frame carries the surface for the menu and the tools. */
+.folio-toolbar-overlay :deep(.basic-toolbar) {
+  margin: 0;
+  background: transparent;
 }
 /* A message stands above the toolbar, never beneath it. */
-.docx-editor-vue__toolbar-shell--overlay
+.folio-toolbar-overlay
   ~ :is(
     .docx-editor-vue__error,
     .docx-editor-vue__loading,

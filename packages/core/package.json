@@ -66,6 +66,7 @@
     "./layout-painter": "./src/layout-painter/index.ts",
     "./layout-bridge/engine/measuring": "./src/layout-bridge/engine/measuring/index.ts",
     "./hidden-editor.css": "./src/prosemirror/plugins/hiddenEditorLayoutWindow.css",
+    "./toolbar-overlay.css": "./src/styles/toolbar-overlay.css",
     "./prosemirror": "./src/prosemirror/index.ts",
     "./prosemirror/attrs": "./src/prosemirror/attrs/index.ts",
     "./prosemirror/conversion": "./src/prosemirror/conversion/index.ts",
