@@ -15,6 +15,7 @@ import type {
   Theme,
 } from "../types/document";
 import type { DeepReadonly } from "../types/documentModel";
+import { CSS_COLOR_NAMES } from "../utils/cssColorNames";
 import { pixelsToEmu } from "../utils/units";
 import {
   groupTextBoxText,
@@ -49,6 +50,7 @@ import { hasOtherVmlDrawing, vmlTextBoxParts } from "./vmlImageParser";
 import {
   cloneWithXmlnsDeclarations,
   findChildByLocalName,
+  findChildrenByLocalName,
   findDeep,
   getAttribute,
   getLocalName,
@@ -234,38 +236,69 @@ const parseVmlInsets = (
   };
 };
 
-const parseVmlFill = (shapeEl: XmlElement): Shape["fill"] =>
-  getAttribute(shapeEl, null, "filled")?.toLowerCase() === "f"
-    ? { type: "none" }
-    : undefined;
+const VML_OFF = new Set(["0", "f", "false"]);
+/** What VML draws where neither a shape nor its type states otherwise. */
+const VML_PAINTS = {
+  fill: { on: "filled", color: "fillcolor", initial: "FFFFFF" },
+  stroke: { on: "stroked", color: "strokecolor", initial: "000000" },
+} as const;
+/** What a `v:fill` or `v:stroke` may state beside one plain colour. */
+const PLAIN_VML_PAINT =
+  /^(?:(?:on|endcap|color2|o:detectmouseclick)=|(?:type|dashstyle)=solid$|joinstyle=miter$|opacity=1$)/u;
 
-const parseVmlOutline = (shapeEl: XmlElement): Shape["outline"] => {
-  if (
-    ["0", "f", "false"].includes(
-      getAttribute(shapeEl, null, "stroked")?.trim().toLowerCase() ?? "",
-    )
-  ) {
-    return undefined;
-  }
-  const rawColor = getAttribute(shapeEl, null, "strokecolor");
-  const colorMatch = rawColor?.match(/^#?([0-9a-f]{6})$/i);
-  const color = colorMatch?.at(1)?.toUpperCase();
-  const rawWidth = getAttribute(shapeEl, null, "strokeweight");
-  const widthPixels =
-    rawWidth === null || rawWidth === undefined
-      ? undefined
-      : vmlLengthToPixels(rawWidth);
-  const positiveWidthPixels =
-    widthPixels !== undefined && widthPixels > 0 ? widthPixels : undefined;
-  if (color === undefined && positiveWidthPixels === undefined) {
-    return undefined;
-  }
-  return {
-    ...(color === undefined ? {} : { color: { rgb: color } }),
-    ...(positiveWidthPixels === undefined
-      ? {}
-      : { width: pixelsToEmu(positiveWidthPixels) }),
-  };
+/** `#rrggbb`, `#rgb` or a name, each with or without a `[palette index]`. */
+const vmlColorToRgb = (value: string): string | undefined => {
+  const name = value
+    .replace(/\[[^\]]*\]\s*$/u, "")
+    .trim()
+    .toLowerCase();
+  const hex =
+    CSS_COLOR_NAMES.get(name === "window" ? "white" : name) ??
+    /^#?([0-9a-f]{6}|[0-9a-f]{3})$/u.exec(name)?.at(1);
+  const digits = hex?.length === 3 ? hex.replaceAll(/./gu, "$&$&") : hex;
+  return digits?.toUpperCase();
+};
+
+/** The first of a shape and the type it names to state `name`. */
+const statedVml = (owners: readonly XmlElement[], name: string) =>
+  owners
+    .map((owner) => getAttribute(owner, null, name))
+    .find((value) => value !== null);
+
+/** One colour, `none`, or undefined for a paint the model does not hold. */
+const parseVmlPaint = (
+  owners: readonly XmlElement[],
+  kind: keyof typeof VML_PAINTS,
+): "none" | { rgb: string } | undefined => {
+  const { on, color, initial } = VML_PAINTS[kind];
+  const children = owners.flatMap(
+    (owner) => findChildByLocalName(owner, kind) ?? [],
+  );
+  const off = new Set(
+    [statedVml(owners, on), statedVml(children, "on")]
+      .filter((value) => value !== undefined)
+      .map((value) => VML_OFF.has(value.trim().toLowerCase())),
+  );
+  if (off.has(true)) return off.has(false) ? undefined : "none";
+  const isPlain = children.every((child) =>
+    Object.entries(child.attributes ?? {}).every((attribute) =>
+      PLAIN_VML_PAINT.test(attribute.join("=")),
+    ),
+  );
+  const rgb = vmlColorToRgb(statedVml(owners, color) ?? initial);
+  return isPlain && rgb !== undefined ? { rgb } : undefined;
+};
+
+/** The line, `none`, or undefined for one the model does not hold. */
+const parseVmlOutline = (
+  owners: readonly XmlElement[],
+): "none" | NonNullable<Shape["outline"]> | undefined => {
+  const color = parseVmlPaint(owners, "stroke");
+  if (color === undefined || color === "none") return color;
+  const width = vmlLengthToPixels(statedVml(owners, "strokeweight") ?? "1px");
+  return width === undefined || width < 0
+    ? undefined
+    : { color, width: pixelsToEmu(width), join: "miter" };
 };
 
 const parseVmlTextAnchor = (
@@ -281,6 +314,18 @@ const parseVmlTextAnchor = (
     default:
       return undefined;
   }
+};
+
+/** `relativeHeight` of a drawing behind the text, less its negative `z-index`. */
+const VML_BEHIND_TEXT_HEIGHT = 503_316_480;
+
+/** `relativeHeight` is an unsigned 32-bit number. */
+const MAX_RELATIVE_HEIGHT = 0xff_ff_ff_ff;
+
+/** The anchor height a `z-index` stands for, on the side of the text it is on. */
+const vmlRelativeHeight = (zIndex: number): number => {
+  const height = zIndex < 0 ? zIndex + VML_BEHIND_TEXT_HEIGHT : zIndex;
+  return Math.min(Math.max(0, height), MAX_RELATIVE_HEIGHT);
 };
 
 const vmlWrapType = (
@@ -659,15 +704,31 @@ const parseVmlTextBoxShape = (
   const zIndex = Number.parseInt(style["z-index"] ?? "", 10);
   const margins = parseVmlInsets(textBoxEl);
   const anchor = parseVmlTextAnchor(textBoxStyle["v-text-anchor"]);
-  const fill = parseVmlFill(shapeEl);
-  const outline = parseVmlOutline(shapeEl);
-  const captured = hasOtherVmlDrawing(pictEl, shapeEl, contentEl);
+  const typeName = getAttribute(shapeEl, null, "type");
+  const owners = [
+    shapeEl,
+    ...findChildrenByLocalName(pictEl, "shapetype").filter(
+      (type) => `#${getAttribute(type, null, "id") ?? ""}` === typeName,
+    ),
+  ];
+  const fill = parseVmlPaint(owners, "fill");
+  const outline = parseVmlOutline(owners);
+  // A paint the model does not hold keeps the box as written.
+  const captured =
+    fill === undefined ||
+    outline === undefined ||
+    hasOtherVmlDrawing(pictEl, shapeEl, contentEl);
   const shape: Shape = {
     type: "shape",
     shapeType: "textBox",
     size: { width: pixelsToEmu(width), height: pixelsToEmu(height) },
-    ...(fill === undefined ? {} : { fill }),
-    ...(outline === undefined ? {} : { outline }),
+    ...(fill === undefined
+      ? {}
+      : {
+          fill:
+            fill === "none" ? { type: "none" } : { type: "solid", color: fill },
+        }),
+    ...(outline === undefined || outline === "none" ? {} : { outline }),
     wrap: { type: vmlWrapType(positioned, zIndex) },
     textBody: {
       content: parseTextBoxContent(
@@ -695,6 +756,8 @@ const parseVmlTextBoxShape = (
   if (id) {
     shape.id = id;
   }
+  if (positioned && Number.isFinite(zIndex))
+    shape.anchor = { relativeHeight: vmlRelativeHeight(zIndex) };
   if (positioned) {
     shape.position = {
       horizontal: {

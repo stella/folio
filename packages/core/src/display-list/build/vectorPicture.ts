@@ -22,6 +22,7 @@ import {
 import { pxToPt } from "../../layout-engine/measure/measureHelpers";
 import type { FontStyle } from "../../layout-engine/measure/measureTypes";
 import { directionOf } from "../../shaping/placeRun";
+import { CSS_COLOR_NAMES } from "../../utils/cssColorNames";
 import type {
   DisplayColor,
   DisplayMatrix,
@@ -123,33 +124,12 @@ const numbersIn = (raw: string): number[] =>
     .filter((part) => part !== "")
     .map(numberIn);
 
-/** CSS names the producers write. OOXML's highlight names differ: CSS green is dark. */
-const CSS_COLORS: ReadonlyMap<string, string> = new Map([
-  ["aqua", "00ffff"],
-  ["black", "000000"],
-  ["blue", "0000ff"],
-  ["fuchsia", "ff00ff"],
-  ["gray", "808080"],
-  ["green", "008000"],
-  ["grey", "808080"],
-  ["lime", "00ff00"],
-  ["maroon", "800000"],
-  ["navy", "000080"],
-  ["olive", "808000"],
-  ["purple", "800080"],
-  ["red", "ff0000"],
-  ["silver", "c0c0c0"],
-  ["teal", "008080"],
-  ["white", "ffffff"],
-  ["yellow", "ffff00"],
-]);
-
 const colorIn = (raw: string): DisplayColor | undefined => {
   const name = raw.trim().toLowerCase();
   if (name === "none") {
     return undefined;
   }
-  const hex = CSS_COLORS.get(name) ?? /^#([0-9a-f]+)$/u.exec(name)?.at(1);
+  const hex = CSS_COLOR_NAMES.get(name) ?? /^#([0-9a-f]+)$/u.exec(name)?.at(1);
   const digits =
     hex?.length === 3 ? [...hex].map((digit) => digit + digit).join("") : hex;
   if (digits?.length !== 6) {
