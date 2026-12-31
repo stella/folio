@@ -636,8 +636,16 @@ export const sequentialGroups = ({
     }
     for (const table of tablesWithRowRemovals) deletedTables.add(table);
   }
+  const appendedAfter = (id: string) =>
+    applied.some(
+      (operation) =>
+        blockIdOf(operation) === id &&
+        (operation.type === "insertAfterBlock" ||
+          (operation.type === "insertTable" && !insertsBefore(operation))),
+    );
   const retiringFinals = new Set<string>();
   const mergesBeforeRetirement = new Set<string>();
+  const noFollowingWords = new Set<string>();
   const finalBlocks = new Set<string>();
   const uncarriedFinals = new Set<string>();
   const closingRuns = new Map<string, AnyOperation>();
@@ -753,8 +761,11 @@ export const sequentialGroups = ({
           if (
             operation.type === "mergeBlockWithNext" &&
             blockIdOf(operation) === carrier.paragraph.id
-          )
+          ) {
             mergesBeforeRetirement.add(operation.id);
+            if (!placesInRun && !appendedAfter(last.id))
+              noFollowingWords.add(operation.id);
+          }
     }
     // A run the batch deletes back to its container's start or a table
     // collapses into its first paragraph. Run late, the final paragraph's
@@ -798,13 +809,6 @@ export const sequentialGroups = ({
         : sourceColumn;
     return [target.table.tableIndex, column];
   };
-  const appendedAfter = (id: string) =>
-    applied.some(
-      (operation) =>
-        blockIdOf(operation) === id &&
-        (operation.type === "insertAfterBlock" ||
-          (operation.type === "insertTable" && !insertsBefore(operation))),
-    );
   const carrierDeletions = new Map<string, number>();
   for (const operation of applied) {
     if (mode !== "direct" || operation.type !== "deleteBlock") continue;
@@ -1491,11 +1495,21 @@ export const sequentialGroups = ({
     );
   const retirementsAt =
     firstMergeOffset < 0 ? others.length : minRetirementsAt + firstMergeOffset;
-  return [
+  const planned = [
     ...annotations.map(({ operation }) => [operation]),
     ...others.slice(0, retirementsAt),
     ...retirements,
     ...others.slice(retirementsAt),
     ...columns.map(({ operation }) => [operation]),
   ];
+  if (noFollowingWords.size === 0) return planned;
+  return planned.map((group) =>
+    group.map((operation) => {
+      // A separator separates surviving paragraphs. A merge replayed before
+      // the final deletion still sees the words the batch removes.
+      if (!noFollowingWords.has(operation.id)) return operation;
+      const { separator: _separator, ...withoutSeparator } = operation;
+      return withoutSeparator;
+    }),
+  );
 };
