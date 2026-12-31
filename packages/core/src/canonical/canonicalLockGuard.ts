@@ -185,8 +185,11 @@ export const carryDrawingCaptures = (before: Document, after: Document) => {
         const item = entry.drawing;
         const capture = item.alternateContent;
         const xml = capture && originals.get(capture);
-        if (xml && !replayableShapeAlternateContent(item))
+        if (xml && !replayableShapeAlternateContent(item)) {
           item.alternateContent = refingerprint(item.shape, xml);
+          // A control around the drawing was signed with the old capture.
+          blockControls.delete(block);
+        }
       }
     }
   }
