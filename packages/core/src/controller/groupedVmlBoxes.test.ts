@@ -1158,6 +1158,7 @@ for (const lock of ["contentLocked", "sdtContentLocked"])
         if (node.type.name === "textBoxAnchor") drawing = at;
       });
       expect(drawing).toBeGreaterThan(0);
+      const standing = session.document;
       const read = heldHost(opened.document).capture;
       const captureAsRead = rewriteHost(now, ({ item }) => {
         item.alternateContent = read;
@@ -1238,6 +1239,17 @@ for (const lock of ["contentLocked", "sdtContentLocked"])
         unwrappedControl: removal,
         removedControl: removal,
       });
+      expect(session.document).toBe(standing);
+      for (const selectiveSave of [true, false]) {
+        const { buffer } = await serializeCanonicalSave({
+          snapshot: session.captureSaveSnapshot(),
+          featureFlags: { selectiveSave },
+        });
+        const xml = await savedBody(buffer);
+        for (const text of ["Held", "Alpha", "Bravo"])
+          expect(xml).toContain(text);
+        expect(xml.match(/<v:rect\b/gu)).toHaveLength(2);
+      }
     });
 
 test("a host edit before normalization stays edited on cloning and reopening", async () => {
