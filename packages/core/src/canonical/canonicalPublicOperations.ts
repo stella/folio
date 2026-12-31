@@ -14,7 +14,6 @@ import { commentAuthorIssue, trackedChangeAuthorIssue } from "@stll/docx-core";
 import {
   type BlockContent,
   CONTENT_CONTROL_LOCK,
-  lockedControlMessage,
   MAX_REVISION_ID,
   paragraphNumberingReference,
   type Table,
@@ -296,6 +295,7 @@ import {
 import { addJoinedParagraphReceipts } from "./canonicalJoinedReceipts";
 import {
   CANONICAL_ADMISSION,
+  lockMessage,
   lockViolationBetween,
 } from "./canonicalLockGuard";
 import { groundForDocumentOpRefusal } from "./canonicalRefusalGrounds";
@@ -8581,7 +8581,7 @@ export class CanonicalPublicOperations {
       if (locked !== null) {
         return declined({
           reason: CONTENT_CONTROL_LOCK,
-          message: `Refused: ${lockedControlMessage(locked)}`,
+          message: `Refused: ${lockMessage(locked)}`,
         });
       }
       const inInstruction = instructionViolationBetween({

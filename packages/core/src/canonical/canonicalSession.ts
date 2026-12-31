@@ -20,7 +20,6 @@ import { CellSelection } from "prosemirror-tables";
 import { hasIllegalXmlCharacters } from "@stll/docx-core";
 import {
   gridSpanInColumns,
-  lockedControlMessage,
   type LockedControlViolation,
   tableReviewGeometry,
   tableWithPhysicalColumns,
@@ -186,6 +185,7 @@ import {
   CANONICAL_ADMISSION,
   type CanonicalAdmission,
   carryDrawingCaptures,
+  lockMessage,
 } from "./canonicalLockGuard";
 import {
   type CanonicalMutationOps,
@@ -313,7 +313,7 @@ const lockRefusal = (violation: LockedControlViolation) =>
   Result.err(
     new CanonicalSessionError({
       ground: { rule: CANONICAL_RULE.contentControlLock },
-      message: `Refused: ${lockedControlMessage(violation)}`,
+      message: `Refused: ${lockMessage(violation)}`,
       reason: "refused",
     }),
   );

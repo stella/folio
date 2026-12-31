@@ -756,7 +756,7 @@ const explainSkipReason = (reason: string): string => {
     return "the document changed after these edits were proposed; re-read it and regenerate the edits against the current version.";
   }
   if (reason === "contentControlLock") {
-    return "the edit reaches inside a content control whose content is locked, or removes a control that is locked against removal (also by deleting the paragraph or text that holds it); nothing was applied. Leave that control as it is: edit only the text around it, or tell the user the document locks it.";
+    return "the edit reaches a locked part of the document: a content control whose content is locked, one that is locked against removal (also by deleting the paragraph or text that holds it), or a drawing kept as the file holds it; nothing was applied. Leave that part as it is: edit only the text around it, or tell the user it cannot be edited here.";
   }
   if (reason === "insideFieldInstruction") {
     return "the place is inside the code of a field that spans several paragraphs, where text shows nothing; nothing was applied. Insert before the field's first paragraph or after its last, which the message names.";
