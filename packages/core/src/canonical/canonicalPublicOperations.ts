@@ -1234,6 +1234,16 @@ const orderCanonicalBatch = <
       return left;
     }
     if (joinedFromBefore(doc, block) === null) return undefined;
+    // A merge of this block in the same batch extends the join onward; an
+    // insertion before it runs after the merge so it copies the joined
+    // paragraph's properties, as it does directly.
+    if (
+      item.operation.type === "insertBeforeBlock" &&
+      items.some(
+        ({ plan }) => plan.claim.type === "merge" && plan.block === block,
+      )
+    )
+      return undefined;
     // A whole deletion before this block leaves nothing joined to it. Its
     // own merge must then run before an insertion copies its formatting.
     return readsIncomingJoin(item) ? block : undefined;

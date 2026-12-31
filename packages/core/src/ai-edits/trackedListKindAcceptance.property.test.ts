@@ -27,6 +27,7 @@ import {
   propertyTestTimeout,
 } from "../../../../test/property-testing";
 import { createPendingPairDocument } from "../__tests__/listedOrderPairs";
+import { parseDocx } from "../docx/parser";
 import { createDocx } from "../docx/rezip";
 import { fromMarkdown } from "../markdown";
 import { FolioDocxReviewer } from "./headless";
@@ -634,6 +635,189 @@ describe("a suggested list edit beside another author's inserted break", () => {
       { text: "New clause batch-0.", kind: "listItem", listLevel: 0 },
       { text: "Closing  paragraph.", kind: "paragraph", numbered: false },
     ]);
+  });
+
+  test("insertBeforeBlock copies style, alignment, indents and numbering from a same-batch merge or deletion survivor and rejectAll restores the original", async () => {
+    const base = await numberedDocx();
+    const looks = async (reviewer: Reviewer) => {
+      const parsed = await parseDocx(await reviewer.toBuffer());
+      const byId = new Map(
+        parsed.package.document.content.flatMap((block) =>
+          block.type === "paragraph" && block.paraId !== undefined
+            ? [[block.paraId, block.formatting] as const]
+            : [],
+        ),
+      );
+      return textBlocks(reviewer).map((block) => {
+        const fmt = byId.get(block.id);
+        return {
+          text: block.text,
+          kind: block.kind,
+          styleId: block.styleId,
+          alignment: fmt?.alignment,
+          indentLeft: fmt?.indentLeft,
+          indentFirstLine: fmt?.indentFirstLine,
+          numbered: block.listReference !== undefined,
+        };
+      });
+    };
+
+    // (a) Break deleted by an earlier batch: result matches direct.
+    const earlierDeleted = await outcomes(base, {
+      earlier: [[{ type: "delete", at: 1 }]],
+      batch: [
+        {
+          type: "insertBefore",
+          at: 1,
+          numbering: undefined,
+          styleId: "Heading2",
+        },
+      ],
+    });
+    expect(earlierDeleted).not.toBeNull();
+    expect(earlierDeleted?.accepted).toEqual(earlierDeleted?.direct ?? []);
+
+    // (b) Same batch deleteBlock(Scope) + insertBeforeBlock(Scope), both orders.
+    for (const order of ["deleteFirst", "insertFirst"] as const) {
+      const direct = await open(base, "Direct");
+      const suggested = await open(base, "Suggested");
+      const scopeId = textBlocks(direct)[1]?.id;
+      const supplierId = textBlocks(direct)[2]?.id;
+      expect(scopeId).toBeDefined();
+      expect(supplierId).toBeDefined();
+      if (scopeId === undefined || supplierId === undefined) return;
+      // Give the follower distinct style, alignment, indents and no numbering.
+      const prep: FolioAIEditOperation[] = [
+        {
+          id: "prep",
+          type: "setBlockParagraphProperties",
+          blockId: supplierId,
+          properties: {
+            styleId: "Heading2",
+            alignment: "center",
+            indentation: { indentLeft: 720, indentFirstLine: 360 },
+            numbering: { kind: "none" },
+          },
+        },
+      ];
+      direct.applyOperations(prep, {
+        snapshot: direct.snapshot(),
+        mode: "direct",
+        undefinedReferences: "refuse",
+      });
+      suggested.applyOperations(prep, {
+        snapshot: suggested.snapshot(),
+        mode: "direct",
+        undefinedReferences: "refuse",
+      });
+      const beforeReject = await looks(suggested);
+      const del: FolioAIEditOperation = {
+        id: "del",
+        type: "deleteBlock",
+        blockId: scopeId,
+      };
+      const ins: FolioAIEditOperation = {
+        id: "ins",
+        type: "insertBeforeBlock",
+        blockId: scopeId,
+        text: "Inserted before deleted Scope.",
+      };
+      const ops = order === "deleteFirst" ? [del, ins] : [ins, del];
+      direct.applyOperations(ops, {
+        snapshot: direct.snapshot(),
+        mode: "direct",
+        undefinedReferences: "refuse",
+      });
+      suggested.applyOperations(ops, {
+        snapshot: suggested.snapshot(),
+        mode: "tracked-changes",
+        undefinedReferences: "refuse",
+      });
+      const forReject = await open(await suggested.toBuffer(), "Reviewer");
+      forReject.rejectAll();
+      expect(await looks(forReject)).toEqual(beforeReject);
+      suggested.acceptAll();
+      expect(await looks(suggested)).toEqual(await looks(direct));
+    }
+
+    // (c) Merge chain of two (earlier merge Scope -> Supplier, then same-batch
+    // merge Supplier -> Deposit with style, alignment, indents, numbering +
+    // insertBeforeBlock), and (d) rejectAll gives the old document back.
+    const round1 = await open(base, "Reviewer 1");
+    const r1Scope = textBlocks(round1)[1]?.id;
+    expect(r1Scope).toBeDefined();
+    if (r1Scope === undefined) return;
+    round1.applyOperations(
+      [
+        {
+          id: "m1",
+          type: "mergeBlockWithNext",
+          blockId: r1Scope,
+          separator: " ",
+        },
+      ],
+      {
+        snapshot: round1.snapshot(),
+        mode: "tracked-changes",
+        undefinedReferences: "refuse",
+      },
+    );
+    const pendingChain = await round1.toBuffer();
+    const suggestedChain = await open(pendingChain, "Batch reviewer");
+    const directChain = await open(pendingChain, "Direct reviewer");
+    directChain.acceptAll();
+    const beforeChain = await looks(await open(base, "Original"));
+    const supplier = textBlocks(suggestedChain)[2]?.id;
+    const directTarget = textBlocks(directChain)[1]?.id;
+    expect(supplier).toBeDefined();
+    expect(directTarget).toBeDefined();
+    if (supplier === undefined || directTarget === undefined) return;
+    const makeBatch = (blockId: string): FolioAIEditOperation[] => [
+      {
+        id: "m2",
+        type: "mergeBlockWithNext",
+        blockId,
+        separator: " ",
+        mergedParagraphProperties: {
+          styleId: "Heading2",
+          alignment: "right",
+          indentation: { indentLeft: 480, indentFirstLine: -240 },
+          numbering: { kind: "none" },
+        },
+      },
+      {
+        id: "ins",
+        type: "insertBeforeBlock",
+        blockId,
+        text: "Inserted before merge chain.",
+        styleId: "Heading2",
+      },
+    ];
+    directChain.applyOperations(makeBatch(directTarget), {
+      snapshot: directChain.snapshot(),
+      mode: "direct",
+      undefinedReferences: "refuse",
+    });
+    suggestedChain.applyOperations(makeBatch(supplier), {
+      snapshot: suggestedChain.snapshot(),
+      mode: "tracked-changes",
+      undefinedReferences: "refuse",
+    });
+    const chainReject = await open(await suggestedChain.toBuffer(), "Reviewer");
+    chainReject.rejectAll();
+    expect(await looks(chainReject)).toEqual(beforeChain);
+    suggestedChain.acceptAll();
+    const acceptedChain = await looks(suggestedChain);
+    expect(acceptedChain).toEqual(await looks(directChain));
+    expect(
+      acceptedChain.find((b) => b.text === "Inserted before merge chain."),
+    ).toMatchObject({
+      styleId: "Heading2",
+      alignment: "right",
+      indentLeft: 480,
+      indentFirstLine: -240,
+      numbered: false,
+    });
   });
 
   test(
