@@ -33,20 +33,24 @@
 import { XmlResourceLimitError } from "@stll/docx-core/xml/limits";
 
 import type { Image } from "../types/document";
-import type { XmlElement } from "./xmlParser";
+import {
+  NAMESPACES,
+  resolveAttributeNamespaceUri,
+  type XmlElement,
+} from "./xmlParser";
 
 /**
  * A package's bound on captured groups: the score of each times the groups
- * around it. Far above what documents in use hold.
+ * around it. An un-nested group counts a twentieth. Far above what documents
+ * in use hold.
  */
-export const NESTED_CAPTURE_LIMIT = 1_000_000;
-const ELEMENT_SCORE = 64;
-const LONG_ATTRIBUTE_LENGTH = 40;
+export const NESTED_CAPTURE_LIMIT = 2_000_000;
+const ELEMENT_SCORE = 200;
+const LEAST_ATTRIBUTE_SCORE = 40;
+/** The weight of a group with no group around it. */
+export const OUTERMOST_WEIGHT = 0.05;
 
-/**
- * What a group holds: its elements, text and long attribute values. The ids,
- * namespace bindings and names a save rewrites do not count.
- */
+/** What a group holds, counted so that a save cannot raise it. */
 const captureScore = (node: XmlElement): number => {
   if (node.type === "text") return String(node.text ?? "").length;
   const { name: tag = "", attributes = {}, elements = [] } = node;
@@ -55,9 +59,11 @@ const captureScore = (node: XmlElement): number => {
   if (tag.endsWith("tc") && elements.at(-1)?.name !== `${tag.slice(0, -2)}p`)
     score += ELEMENT_SCORE;
   for (const [name, value] of Object.entries(attributes)) {
-    const { length } = String(value);
-    if (length > LONG_ATTRIBUTE_LENGTH && !/^xmlns(?::|$)/u.test(name))
-      score += length;
+    // A save may add or change these.
+    if (/^(?:xmlns(?::.+)?|xml:space)$/u.test(name)) continue;
+    const uri = resolveAttributeNamespaceUri(node, name);
+    if (uri === NAMESPACES.w14 && /:(?:para|text)Id$/u.test(name)) continue;
+    score += Math.max(LEAST_ATTRIBUTE_SCORE, String(value).length);
   }
   return elements.reduce((sum, child) => sum + captureScore(child), score);
 };
@@ -321,7 +327,8 @@ export const createPackagePreviewBudget = (
       release(discarded, new WeakSet());
     },
     withinCapture: (group) => {
-      if (around > 0) observed += captureScore(group) * around;
+      const weight = around > 0 ? around : OUTERMOST_WEIGHT;
+      observed += Math.round(captureScore(group) * weight);
       if (observed > allowed)
         throw new XmlResourceLimitError({
           message: "This document exceeds the limit for grouped drawings.",

@@ -11,17 +11,22 @@ import { ZipArchive } from "@stll/docx-core/zip";
 import { FolioDocxReviewer } from "../ai-edits/headless";
 import { openCanonicalDocxSession } from "../canonical/canonicalRoomBase";
 import { serializeCanonicalSave } from "./canonicalSave";
-import { parseDocumentBody } from "./documentParser";
+import { parseDocumentBodyTree } from "./documentParser";
 import {
   getDocxSummary,
   getDocxVariables,
   parseDocx,
   parseDocxWithPreviewBudget,
 } from "./parser";
-import { NESTED_CAPTURE_LIMIT } from "./previewBudget";
+import {
+  NESTED_CAPTURE_LIMIT,
+  OUTERMOST_WEIGHT,
+  standalonePreviewLedger,
+} from "./previewBudget";
 import { createDocx, createEmptyDocx } from "./rezip";
 import * as shapeCaptures from "./shapeAlternateContent";
 import * as verbatimCapture from "./verbatimCapture";
+import { parseXml } from "./xmlParser";
 
 const OFFICE =
   "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
@@ -29,7 +34,19 @@ const NAMESPACES = `xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/
 const MESSAGE = "This document exceeds the limit for grouped drawings.";
 
 /** What one element is charged, stated here rather than read. */
-const ELEMENT_SCORE = 64;
+const ELEMENT_SCORE = 200;
+
+/** What a group is charged, from markup spelled as the tests spell it. */
+const charge = (pict: string, around: number): number => {
+  const elements = pict.match(/<[a-z]/gu)?.length ?? 0;
+  const characters = pict.replaceAll(/<[^>]*>/gu, "").replaceAll("&amp;", "&");
+  let score = elements * ELEMENT_SCORE + characters.length;
+  for (const [, name = "", value = ""] of pict.matchAll(
+    / ([\w:]+)="([^"]*)"/gu,
+  ))
+    if (!/^(?:w14:|xmlns)/u.test(name)) score += Math.max(40, value.length);
+  return Math.round(score * (around === 0 ? OUTERMOST_WEIGHT : around));
+};
 
 type Chain = { xml: string; score: number };
 
@@ -51,11 +68,7 @@ const chain = (depth: number, value: string): Chain => {
   let score = 0;
   for (let around = depth - 1; around >= 0; around -= 1) {
     const pict = `<w:pict><v:group style="width:300pt;height:60pt"><v:rect style="width:100pt;height:50pt"><v:textbox><w:txbxContent>${content}</w:txbxContent></v:textbox></v:rect><v:oval style="width:20pt;height:20pt"/></v:group></w:pict>`;
-    const count = pict.match(/<[a-z]/gu)?.length ?? 0;
-    const characters = pict
-      .replaceAll(/<[^>]*>/gu, "")
-      .replaceAll("&amp;", "&");
-    score += (count * ELEMENT_SCORE + characters.length) * around;
+    score += charge(pict, around);
     if (around === 0) return { xml: paragraph(run(pict)), score };
     content = `<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="4000"/></w:tblGrid><w:tr><w:tc>${paragraph(run(pict))}</w:tc></w:tr></w:tbl>${paragraph(text("after"))}`;
   }
@@ -179,16 +192,14 @@ const expectScore = async (
 const LONG_TEXT = "x".repeat(Math.ceil(NESTED_CAPTURE_LIMIT / 28));
 
 describe("nested captured groups", () => {
-  test("groups that do not nest cost nothing", async () => {
+  test("groups that do not nest are charged a twentieth", async () => {
     const groups = repeated(200, () => chain(1, "x".repeat(6000)));
-    expect(groups.score).toBe(0);
-    expect(groups.xml.length).toBeGreaterThan(NESTED_CAPTURE_LIMIT);
     const bytes = await packageOf({ body: groups.xml });
     await open(bytes);
-    await openAtLimit(bytes, 0);
+    await expectScore(bytes, groups.score);
   });
 
-  test("an ordinary box in a group and an alternate content box around one cost nothing", async () => {
+  test("an ordinary box in a group and an alternate content box around one add no nesting", async () => {
     const box = paragraph(
       run(
         `<w:pict><v:rect style="width:100pt;height:50pt"><v:textbox><w:txbxContent>${paragraph(text("Box"))}</w:txbxContent></v:textbox></v:rect></w:pict>`,
@@ -199,12 +210,90 @@ describe("nested captured groups", () => {
       "<w:txbxContent>",
       `<w:txbxContent>${inCell}`,
     );
-    const alternate = `<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><mc:Choice xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape" Requires="wps"><w:drawing><wp:inline xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"><wp:extent cx="914400" cy="914400"/><wp:docPr id="1" name="Box"/><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"><wps:wsp><wps:spPr/><wps:txbx><w:txbxContent><w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="4000"/></w:tblGrid><w:tr><w:tc>${chain(1, "Inner").xml}</w:tc></w:tr></w:tbl>${paragraph(text("after"))}</w:txbxContent></wps:txbx><wps:bodyPr/></wps:wsp></a:graphicData></a:graphic></wp:inline></w:drawing></mc:Choice><mc:Fallback><w:pict/></mc:Fallback></mc:AlternateContent>`;
-    await openAtLimit(
+    const inner = chain(1, "Inner");
+    const alternate = `<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><mc:Choice xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape" Requires="wps"><w:drawing><wp:inline xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"><wp:extent cx="914400" cy="914400"/><wp:docPr id="1" name="Box"/><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"><wps:wsp><wps:spPr/><wps:txbx><w:txbxContent><w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="4000"/></w:tblGrid><w:tr><w:tc>${inner.xml}</w:tc></w:tr></w:tbl>${paragraph(text("after"))}</w:txbxContent></wps:txbx><wps:bodyPr/></wps:wsp></a:graphicData></a:graphic></wp:inline></w:drawing></mc:Choice><mc:Fallback><w:pict/></mc:Fallback></mc:AlternateContent>`;
+    const pict = around.slice(
+      around.indexOf("<w:pict>"),
+      around.lastIndexOf("</w:pict>") + "</w:pict>".length,
+    );
+    await expectScore(
       await packageOf({ body: `${around}${paragraph(run(alternate))}` }),
-      0,
+      charge(pict, 0) + inner.score,
     );
   });
+
+  test("a thousand ordinary groups open, and one far larger group does not", async () => {
+    const ordinary = repeated(1000, () => chain(1, "An ordinary label"));
+    expect(ordinary.score).toBe(97_000);
+    const bytes = await packageOf({ body: ordinary.xml });
+    await open(bytes);
+    await expectScore(bytes, ordinary.score);
+    const large = chain(1, "x").xml.replace(
+      "<w:t>x</w:t>",
+      "<w:br/>".repeat(250_000),
+    );
+    const over = await packageOf({ body: large });
+    expect((await refusalOf(() => open(over))).limit).toBe("captured-drawings");
+  });
+
+  test("two thousand real plain groups fit", () => {
+    // The highest score a plain group of a real document was measured at.
+    const group = 17_000;
+    expect(2000 * Math.round(group * OUTERMOST_WEIGHT)).toBeLessThan(
+      NESTED_CAPTURE_LIMIT,
+    );
+  });
+
+  test("many short attributes in a nested group are caught", async () => {
+    const attributes = Array.from(
+      { length: 5000 },
+      (_, index) => ` a${index}="x"`,
+    );
+    const over = await packageOf({
+      body: chain(8, "x").xml.replace("<w:t>", `<w:t${attributes.join("")}>`),
+    });
+    expect((await refusalOf(() => open(over))).limit).toBe("captured-drawings");
+  });
+
+  test.each([
+    {
+      name: "an empty cell",
+      markup:
+        "<w:tbl><w:tblPr/><w:tblGrid><w:gridCol/></w:tblGrid><w:tr><w:tc/></w:tr></w:tbl>",
+      closing: ELEMENT_SCORE,
+    },
+    {
+      name: "deleted live text",
+      markup:
+        '<w:p><w:del w:id="1" w:author="A"><w:r><w:t>old</w:t></w:r></w:del></w:p>',
+      closing: 0,
+    },
+  ])(
+    "$name in a nested group opens at its score after a save",
+    async ({ markup, closing }) => {
+      const nested = chain(2, "Text");
+      const at =
+        nested.xml.lastIndexOf("<w:txbxContent>") + "<w:txbxContent>".length;
+      let bytes = await packageOf({
+        body: `${nested.xml.slice(0, at)}${markup}${nested.xml.slice(at)}`,
+      });
+      const outer = charge(
+        `${nested.xml.slice(nested.xml.indexOf("<w:pict>"), at)}${markup}${nested.xml.slice(at, nested.xml.lastIndexOf("</w:pict>"))}</w:pict>`,
+        0,
+      );
+      const innerStart = nested.xml.lastIndexOf("<w:pict>");
+      const innerEnd = nested.xml.indexOf("</w:pict>");
+      const inner = charge(
+        `${nested.xml.slice(innerStart, at)}${markup}${nested.xml.slice(at, innerEnd)}</w:pict>`,
+        1,
+      );
+      const score =
+        outer + inner + Math.round(closing * OUTERMOST_WEIGHT) + closing;
+      await expectScore(bytes, score);
+      bytes = new Uint8Array(await createDocx(await openAtLimit(bytes, score)));
+      await expectScore(bytes, score);
+    },
+  );
 
   test.each([2, 3])(
     "a depth %i document keeps its score through three saves",
@@ -322,7 +411,7 @@ describe("nested captured groups", () => {
       });
     await expectScore(
       await withAttribute(`title="${"x".repeat(500)}"`),
-      nested.score + 500,
+      nested.score + 500 + 500 * OUTERMOST_WEIGHT,
     );
     await expectScore(
       await withAttribute(`xmlns:x="urn:${"x".repeat(500)}"`),
@@ -359,9 +448,17 @@ describe("nested captured groups", () => {
     const { xml, score } = chain(8, LONG_TEXT);
     expect(score).toBeGreaterThan(NESTED_CAPTURE_LIMIT);
     expect(
-      parseDocumentBody(
-        `<w:document ${NAMESPACES}><w:body>${xml}</w:body></w:document>`,
-      ).content,
+      parseDocumentBodyTree({
+        doc: parseXml(
+          `<w:document ${NAMESPACES}><w:body>${xml}</w:body></w:document>`,
+        ),
+        styles: null,
+        theme: null,
+        numbering: null,
+        rels: null,
+        media: null,
+        previews: standalonePreviewLedger(),
+      }).content,
     ).toHaveLength(1);
   });
 });

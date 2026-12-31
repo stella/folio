@@ -37,7 +37,10 @@ import { parseBlockContent } from "./blockContentParser";
 import type { NumberingMap } from "./numberingParser";
 import { getParagraphText } from "./paragraphParser";
 import type { ParseContext } from "./parseContext";
-import { type PreviewLedger, standalonePreviewLedger } from "./previewBudget";
+import {
+  createPackagePreviewBudget,
+  type PreviewLedger,
+} from "./previewBudget";
 import { parseSectionProperties } from "./sectionParser";
 import type { StyleMap } from "./styleParser";
 import { parseThemeColorAttribute } from "./themeColorAttribute";
@@ -381,7 +384,7 @@ export const parseFinalBodySectionProperties = (
  * @param media - Media files
  * @param context - Where normalisations are reported
  * @param previews - The ledger of the package this body belongs to; a body
- *   read on its own charges its previews to no package
+ *   read on its own keeps the bounds of a package of its own
  * @returns DocumentBody with content, sections, and template variables
  */
 export function parseDocumentBody(
@@ -392,7 +395,7 @@ export function parseDocumentBody(
   rels: RelationshipMap | null = null,
   media: Map<string, MediaFile> | null = null,
   context?: ParseContext,
-  previews: PreviewLedger = standalonePreviewLedger(),
+  previews: PreviewLedger = createPackagePreviewBudget().ledger,
 ): DocumentBody {
   if (!xml) return { content: [] };
   return parseDocumentBodyTree({
