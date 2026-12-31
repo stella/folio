@@ -918,17 +918,14 @@ const orderCanonicalBatch = <
   collapsedRunStarts: ReadonlySet<T>;
 } => {
   const deletionOf = new Map<number, T>();
-  const mergeOrderOf = new Map<number, number>();
+  const propertyMergedBlocks = new Set<number>();
   const retirementOf = new Map<number, T>();
   const splitsOf = new Map<number, T[]>();
   const directTableDeletionOf = new Map<number, T>();
   for (const item of items) {
     const { claim, block } = item.plan;
-    if (claim.type === "merge" && claim.setsProperties) {
-      const existing = mergeOrderOf.get(block);
-      if (existing === undefined || item.plan.address.inputIndex < existing)
-        mergeOrderOf.set(block, item.plan.address.inputIndex);
-    }
+    if (claim.type === "merge" && claim.setsProperties)
+      propertyMergedBlocks.add(block);
     if (claim.type === "deleteBlock") {
       deletionOf.set(block, item);
       // A closing suggestion retires its predecessor's break, even across
@@ -1240,14 +1237,12 @@ const orderCanonicalBatch = <
       return left;
     }
     if (joinedFromBefore(doc, block) === null) return undefined;
-    // A merge of this block listed earlier in the same batch extends the join
-    // onward; an insertion before it runs after the merge so it copies the
-    // joined paragraph's properties, as it does directly.
-    const mergeInputIndex = mergeOrderOf.get(block);
+    // A merge of this block with explicit properties in the same batch extends
+    // the join onward; an insertion before it runs after the merge so it
+    // copies the joined paragraph's properties, as it does directly.
     if (
       item.operation.type === "insertBeforeBlock" &&
-      mergeInputIndex !== undefined &&
-      mergeInputIndex < item.plan.address.inputIndex
+      propertyMergedBlocks.has(block)
     )
       return undefined;
     // A whole deletion before this block leaves nothing joined to it. Its

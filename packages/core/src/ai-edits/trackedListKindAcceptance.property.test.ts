@@ -742,7 +742,8 @@ describe("a suggested list edit beside another author's inserted break", () => {
 
     // (c) Merge chain of two (earlier merge Scope -> Supplier, then same-batch
     // merge Supplier -> Deposit with style, alignment, indents, numbering +
-    // insertBeforeBlock), and (d) rejectAll gives the old document back.
+    // insertBeforeBlock, in BOTH orders), and (d) rejectAll gives the old
+    // document back.
     const round1 = await open(base, "Reviewer 1");
     const r1Scope = textBlocks(round1)[1]?.id;
     expect(r1Scope).toBeDefined();
@@ -763,61 +764,69 @@ describe("a suggested list edit beside another author's inserted break", () => {
       },
     );
     const pendingChain = await round1.toBuffer();
-    const suggestedChain = await open(pendingChain, "Batch reviewer");
-    const directChain = await open(pendingChain, "Direct reviewer");
-    directChain.acceptAll();
     const beforeChain = await looks(await open(base, "Original"));
-    const supplier = textBlocks(suggestedChain)[2]?.id;
-    const directTarget = textBlocks(directChain)[1]?.id;
-    expect(supplier).toBeDefined();
-    expect(directTarget).toBeDefined();
-    if (supplier === undefined || directTarget === undefined) return;
-    const makeBatch = (blockId: string): FolioAIEditOperation[] => [
-      {
-        id: "m2",
-        type: "mergeBlockWithNext",
-        blockId,
-        separator: " ",
-        mergedParagraphProperties: {
+    for (const order of ["mergeFirst", "insertFirst"] as const) {
+      const suggestedChain = await open(pendingChain, "Batch reviewer");
+      const directChain = await open(pendingChain, "Direct reviewer");
+      directChain.acceptAll();
+      const supplier = textBlocks(suggestedChain)[2]?.id;
+      const directTarget = textBlocks(directChain)[1]?.id;
+      expect(supplier).toBeDefined();
+      expect(directTarget).toBeDefined();
+      if (supplier === undefined || directTarget === undefined) return;
+      const makeBatch = (blockId: string): FolioAIEditOperation[] => {
+        const mergeOp: FolioAIEditOperation = {
+          id: "m2",
+          type: "mergeBlockWithNext",
+          blockId,
+          separator: " ",
+          mergedParagraphProperties: {
+            styleId: "Heading2",
+            alignment: "right",
+            indentation: { indentLeft: 480, indentFirstLine: -240 },
+            numbering: { kind: "none" },
+          },
+        };
+        const insertOp: FolioAIEditOperation = {
+          id: "ins",
+          type: "insertBeforeBlock",
+          blockId,
+          text: "Inserted before merge chain.",
           styleId: "Heading2",
-          alignment: "right",
-          indentation: { indentLeft: 480, indentFirstLine: -240 },
-          numbering: { kind: "none" },
-        },
-      },
-      {
-        id: "ins",
-        type: "insertBeforeBlock",
-        blockId,
-        text: "Inserted before merge chain.",
+        };
+        return order === "mergeFirst"
+          ? [mergeOp, insertOp]
+          : [insertOp, mergeOp];
+      };
+      directChain.applyOperations(makeBatch(directTarget), {
+        snapshot: directChain.snapshot(),
+        mode: "direct",
+        undefinedReferences: "refuse",
+      });
+      suggestedChain.applyOperations(makeBatch(supplier), {
+        snapshot: suggestedChain.snapshot(),
+        mode: "tracked-changes",
+        undefinedReferences: "refuse",
+      });
+      const chainReject = await open(
+        await suggestedChain.toBuffer(),
+        "Reviewer",
+      );
+      chainReject.rejectAll();
+      expect(await looks(chainReject)).toEqual(beforeChain);
+      suggestedChain.acceptAll();
+      const acceptedChain = await looks(suggestedChain);
+      expect(acceptedChain).toEqual(await looks(directChain));
+      expect(
+        acceptedChain.find((b) => b.text === "Inserted before merge chain."),
+      ).toMatchObject({
         styleId: "Heading2",
-      },
-    ];
-    directChain.applyOperations(makeBatch(directTarget), {
-      snapshot: directChain.snapshot(),
-      mode: "direct",
-      undefinedReferences: "refuse",
-    });
-    suggestedChain.applyOperations(makeBatch(supplier), {
-      snapshot: suggestedChain.snapshot(),
-      mode: "tracked-changes",
-      undefinedReferences: "refuse",
-    });
-    const chainReject = await open(await suggestedChain.toBuffer(), "Reviewer");
-    chainReject.rejectAll();
-    expect(await looks(chainReject)).toEqual(beforeChain);
-    suggestedChain.acceptAll();
-    const acceptedChain = await looks(suggestedChain);
-    expect(acceptedChain).toEqual(await looks(directChain));
-    expect(
-      acceptedChain.find((b) => b.text === "Inserted before merge chain."),
-    ).toMatchObject({
-      styleId: "Heading2",
-      alignment: "right",
-      indentLeft: 480,
-      indentFirstLine: -240,
-      numbered: false,
-    });
+        alignment: "right",
+        indentLeft: 480,
+        indentFirstLine: -240,
+        numbered: false,
+      });
+    }
   });
 
   test(
