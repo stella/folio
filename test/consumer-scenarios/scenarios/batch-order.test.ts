@@ -1796,3 +1796,62 @@ test("direct final deletion with a property edit and insertion on its kept carri
     );
   }
 });
+
+test("empty mergedParagraphProperties follows the product !== undefined rule in sequentialGroups and is rejected by batch validation", async () => {
+  const preRows: Row[] = [
+    { id: "A", text: "First.", kind: "paragraph" },
+    { id: "B", text: "Second.", kind: "paragraph" },
+    { id: "C", text: "Third.", kind: "paragraph" },
+  ];
+  const insert = {
+    id: "ins",
+    type: "insertBeforeBlock" as const,
+    blockId: "B",
+    text: "Inserted.",
+  };
+  const mergeEmpty = {
+    id: "m",
+    type: "mergeBlockWithNext" as const,
+    blockId: "B",
+    mergedParagraphProperties: {},
+  };
+  const groups = sequentialGroups({
+    mode: "tracked-changes",
+    preRows,
+    joinsInto: pendingJoinTargets({
+      rows: preRows,
+      markDeleted: new Set(["A"]),
+      wordsDeleted: new Set(),
+    }),
+    applied: [insert, mergeEmpty],
+  });
+  assert.deepEqual(
+    groups.flat().map(({ id }) => id),
+    ["m", "ins"],
+  );
+
+  const reviewer = await openReviewer(
+    await packDocument(fromMarkdown("First.\n\nSecond.")),
+  );
+  const firstId = reviewer.getContent()[0]?.id;
+  assert.ok(firstId);
+  assert.throws(
+    () =>
+      reviewer.applyDocumentOperations(
+        {
+          version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+          mode: "tracked-changes",
+          operations: [
+            {
+              id: "m",
+              type: "mergeBlockWithNext",
+              blockId: firstId,
+              mergedParagraphProperties: {},
+            },
+          ],
+        },
+        { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
+      ),
+    /expected at least one property to set/,
+  );
+});

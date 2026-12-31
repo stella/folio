@@ -918,11 +918,14 @@ const orderCanonicalBatch = <
   collapsedRunStarts: ReadonlySet<T>;
 } => {
   const deletionOf = new Map<number, T>();
+  const propertyMergedBlocks = new Set<number>();
   const retirementOf = new Map<number, T>();
   const splitsOf = new Map<number, T[]>();
   const directTableDeletionOf = new Map<number, T>();
   for (const item of items) {
     const { claim, block } = item.plan;
+    if (claim.type === "merge" && claim.setsProperties)
+      propertyMergedBlocks.add(block);
     if (claim.type === "deleteBlock") {
       deletionOf.set(block, item);
       // A closing suggestion retires its predecessor's break, even across
@@ -1234,6 +1237,14 @@ const orderCanonicalBatch = <
       return left;
     }
     if (joinedFromBefore(doc, block) === null) return undefined;
+    // A merge of this block with explicit properties in the same batch extends
+    // the join onward; an insertion before it runs after the merge so it
+    // copies the joined paragraph's properties, as it does directly.
+    if (
+      item.operation.type === "insertBeforeBlock" &&
+      propertyMergedBlocks.has(block)
+    )
+      return undefined;
     // A whole deletion before this block leaves nothing joined to it. Its
     // own merge must then run before an insertion copies its formatting.
     return readsIncomingJoin(item) ? block : undefined;
