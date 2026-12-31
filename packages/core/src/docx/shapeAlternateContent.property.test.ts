@@ -29,7 +29,10 @@ import type { Document, Paragraph, ShapeContent } from "../types/document";
 import { canonicalJson } from "../utils/canonicalJson";
 import { parseDocx } from "./parser";
 import { createEmptyDocx, repackDocx } from "./rezip";
-import { replayableShapeAlternateContent } from "./shapeAlternateContent";
+import {
+  drawingFingerprint,
+  replayableShapeAlternateContent,
+} from "./shapeAlternateContent";
 import { captureVerbatimXml } from "./verbatimCapture";
 import {
   cloneWithXmlnsDeclarations,
@@ -497,4 +500,20 @@ test("a stored two-branch drawing still matches its original canonical spelling"
   expect(replayableShapeAlternateContent(box)).toBe(original);
   expect(shapesOf(parsed)[0]?.alternateContent).toEqual(box.alternateContent);
   expect(await savedDocumentPart(snapshot)).toContain(original);
+});
+
+test("only a captured picture leaves its own comparison texts out", () => {
+  const texts = { fingerprint: "f", verbatimFingerprint: "v", other: "o" };
+  for (const key of ["xml", "verbatimXml"]) {
+    expect(drawingFingerprint({ [key]: "<w:pict/>", ...texts })).toBe(
+      canonicalJson({
+        [key]: "<w:pict/>",
+        fingerprint: null,
+        verbatimFingerprint: null,
+        other: "o",
+      }),
+    );
+    const whole = { [key]: "<mc:AlternateContent/>", ...texts };
+    expect(drawingFingerprint(whole)).toBe(canonicalJson(whole));
+  }
 });
