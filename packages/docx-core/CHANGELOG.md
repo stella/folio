@@ -1,5 +1,27 @@
 # @stll/docx-core
 
+## 0.67.0
+
+### Minor Changes
+
+- [#5173](https://github.com/stella/folio/pull/5173) [`efda2a2`](https://github.com/stella/folio/commit/efda2a2baabbad8c0452e7e7027ec9e7fcaff0c0) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Refuse documents whose nested drawing groups exceed a fixed limit.
+
+- [#5148](https://github.com/stella/folio/pull/5148) [`a478725`](https://github.com/stella/folio/commit/a478725ee4946c9d4c2fa719901b713ba2ef8a6c) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Use the same ownership rule for inserted and moved paragraph breaks when ordering and applying tracked merges. The new `isOwnAddedParagraphMark` helper in `@stll/docx-core/ops` exposes this rule.
+
+- [#5151](https://github.com/stella/folio/pull/5151) [`304839b`](https://github.com/stella/folio/commit/304839bfc9025d8414a992a1381df91bd3e7b42a) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Use `openEditorDocx` from `@stll/folio-core/docx/openEditorDocx` to open Agile-encrypted DOCX files in read-only core sessions. Check protection with `isProtectedDocument(document)` from `@stll/docx-core/model`. The React and Vue editors still refuse these files.
+
+### Patch Changes
+
+- [#5171](https://github.com/stella/folio/pull/5171) [`53751be`](https://github.com/stella/folio/commit/53751be72897be44dacfe3df78c461434c1ed536) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Open documents with many nested drawings faster.
+
+- [#5155](https://github.com/stella/folio/pull/5155) [`a8d2de2`](https://github.com/stella/folio/commit/a8d2de2c2084727df39d239c8cea70867a6cfbb0) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Return the same refusal for paragraph edits as for typing when a note no longer exists in a shared document.
+
+- [#5155](https://github.com/stella/folio/pull/5155) [`a8d2de2`](https://github.com/stella/folio/commit/a8d2de2c2084727df39d239c8cea70867a6cfbb0) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep bookmarks in the same place when rejecting adjacent insertions together as when rejecting them individually.
+
+- [#5156](https://github.com/stella/folio/pull/5156) [`ec26905`](https://github.com/stella/folio/commit/ec269059edd8ba618303f0bb2d8c27fb923f766b) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Hosts that switch on room errors can keep serving after `submissionFailed` and should restore the Yjs authority from its journal after `authorityStopped`. A client receives the existing `invalidOperation` refusal if a submission cannot be prepared.
+
+  A Yjs room now returns its handle even if the host’s error callback throws while starting, and a plain room continues after a callback throws on an invalid request. In those cases and when reporting submission or authority failures, the host’s exception goes to `globalThis.reportError` or, where unavailable, `console.error`.
+
 ## 0.66.1
 
 ### Patch Changes
