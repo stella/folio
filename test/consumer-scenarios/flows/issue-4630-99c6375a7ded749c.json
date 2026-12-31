@@ -1,0 +1,83 @@
+{
+  "version": 1,
+  "title": "#4630: pending-deleted paragraph parts an insertion gap",
+  "kind": "random",
+  "generation": "targeted",
+  "fixture": "styleNumbered",
+  "mode": "tracked-changes",
+  "seed": 422366342,
+  "steps": [
+    {
+      "action": "story batch",
+      "seed": 1622096485,
+      "atomic": false,
+      "operations": [
+        {
+          "type": "insertBeforeBlock",
+          "blockId": "7735D914",
+          "text": "Payment"
+        },
+        {
+          "type": "commentOnRange",
+          "range": {
+            "type": "textRange",
+            "story": "main",
+            "blockId": "31617F9A",
+            "startOffset": 0,
+            "endOffset": 11,
+            "selectedTextHash": "hmk415m"
+          },
+          "comment": {
+            "text": "Warranty"
+          }
+        }
+      ]
+    },
+    {
+      "action": "suggest_changes",
+      "seed": 2630003037,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "31617F9A"
+        }
+      ]
+    },
+    {
+      "action": "accept all",
+      "seed": 2438179446
+    },
+    {
+      "action": "story batch",
+      "seed": 4269745259,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "483CD5EB"
+        }
+      ],
+      "atomic": false
+    },
+    {
+      "action": "core batch",
+      "seed": 3573968392,
+      "atomic": false,
+      "operations": [
+        {
+          "type": "insertBeforeBlock",
+          "blockId": "@4",
+          "text": "Clause"
+        },
+        {
+          "type": "insertTable",
+          "blockId": "5E88C024",
+          "rows": [
+            ["Term", "Value"],
+            ["Period", "12 months"]
+          ]
+        }
+      ]
+    }
+  ],
+  "origin": "shrunk from random flow seed 422366342"
+}

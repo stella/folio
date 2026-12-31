@@ -1,0 +1,43 @@
+{
+  "version": 1,
+  "kind": "random",
+  "generation": "targeted",
+  "fixture": "comments",
+  "mode": "tracked-changes",
+  "seed": 769045153,
+  "steps": [
+    {
+      "action": "story batch",
+      "seed": 1968775296,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "5E88C024"
+        }
+      ],
+      "atomic": true
+    },
+    {
+      "action": "accept one",
+      "seed": 73268286
+    },
+    {
+      "action": "story batch",
+      "seed": 2408787375,
+      "atomic": true,
+      "operations": [
+        {
+          "type": "insertBeforeBlock",
+          "blockId": "483CD5EB",
+          "text": "Delivery"
+        },
+        {
+          "type": "insertAfterBlock",
+          "blockId": "31617F9A",
+          "text": "Schedule"
+        }
+      ]
+    }
+  ],
+  "origin": "shrunk from random flow seed 769045153"
+}

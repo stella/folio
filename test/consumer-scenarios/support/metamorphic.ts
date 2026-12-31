@@ -1299,6 +1299,79 @@ const replayTargets = ({
   return operations.map((operation) => replayTarget(rows, operation));
 };
 
+const blockInsertionAnchor = (
+  operation: AnyOperation,
+): { blockId: string; side: "before" | "after" } | undefined => {
+  if (operation.type === "insertBeforeBlock")
+    return { blockId: operation.blockId, side: "before" };
+  if (operation.type === "insertAfterBlock")
+    return { blockId: operation.blockId, side: "after" };
+  if (
+    operation.type === "insertTable" ||
+    operation.type === "insertSignatureTable"
+  )
+    return {
+      blockId: operation.blockId,
+      side: operation.position === "before" ? "before" : "after",
+    };
+  return undefined;
+};
+
+/**
+ * Whether `operations` (in request order) puts a block before `B` ahead of
+ * one after `A` where `A` and `B` are adjacent in `direct` but separated by a
+ * pending-deleted paragraph in `other`. Per `insertionGap`, a pending-deleted
+ * paragraph parts the two sides so rejecting leaves each block where it was
+ * put, whereas direct mode shares one gap and orders them in request order.
+ */
+const pendingDeletedParagraphPartsGap = (
+  direct: Reviewer,
+  other: Reviewer,
+  story: Story,
+  operations: readonly AnyOperation[],
+): boolean => {
+  if (story.type !== "main") return false;
+  const anchors = operations.flatMap((op, index) => {
+    const anchor = blockInsertionAnchor(op);
+    return anchor === undefined ? [] : [{ ...anchor, index }];
+  });
+  if (anchors.length < 2) return false;
+  const directBlocks = direct.toDocument().package.document.content;
+  const otherBlocks = other.toDocument().package.document.content;
+  const indexOf = (
+    blocks: readonly (typeof directBlocks)[number][],
+    blockId: string,
+  ): number =>
+    blocks.findIndex(
+      (block) => block.type === "paragraph" && block.paraId === blockId,
+    );
+  for (const first of anchors) {
+    if (first.side !== "before") continue;
+    for (const second of anchors) {
+      if (second.side !== "after" || second.index <= first.index) continue;
+      const directA = indexOf(directBlocks, second.blockId);
+      const directB = indexOf(directBlocks, first.blockId);
+      if (directA < 0 || directB !== directA + 1) continue;
+      const otherA = indexOf(otherBlocks, second.blockId);
+      const otherB = indexOf(otherBlocks, first.blockId);
+      if (otherA < 0 || otherB <= otherA + 1) continue;
+      const partedByParagraph = otherBlocks
+        .slice(otherA + 1, otherB)
+        .some((block) => {
+          if (block.type !== "paragraph") return false;
+          const mark = block.pPrMark;
+          return (
+            mark?.kind === "del" ||
+            mark?.kind === "moveFrom" ||
+            mark?.deletion !== undefined
+          );
+        });
+      if (partedByParagraph) return true;
+    }
+  }
+  return false;
+};
+
 /** Operations that put new content at a block boundary. */
 const BOUNDARY_INSERTIONS: ReadonlySet<string> = new Set([
   "insertAfterBlock",
@@ -1450,6 +1523,23 @@ const replayInto = (
     comparingSuggested && shadows.suggested
       ? targetsBefore(shadows.suggested)
       : [];
+  const trackedPartedGap =
+    shadows.parted === null &&
+    pendingDeletedParagraphPartsGap(
+      shadows.direct,
+      shadows.tracked,
+      story,
+      operations,
+    );
+  const suggestedPartedGap =
+    comparingSuggested &&
+    shadows.suggested !== null &&
+    pendingDeletedParagraphPartsGap(
+      shadows.direct,
+      shadows.suggested,
+      story,
+      operations,
+    );
   if (
     shadows.parted === null &&
     operations.some((operation) => BOUNDARY_INSERTIONS.has(operation.type))
@@ -1497,6 +1587,13 @@ const replayInto = (
           "an operation names a block that reads otherwise suggested than directly",
         detail: `${context}: ${differing.map(({ id }) => id).join(", ")}`,
       };
+    } else if (suggestedPartedGap) {
+      shadows.suggestedParted = {
+        kind: "skipped",
+        reason:
+          "a pending-deleted paragraph parts an insertion gap whose sides meet directly",
+        detail: `${context}: insertions on opposite sides of a pending-deleted paragraph`,
+      };
     }
   }
   if (applied.size === 0) return false;
@@ -1517,6 +1614,15 @@ const replayInto = (
         reason:
           "an operation names a block that reads otherwise tracked than directly",
         detail: `${context}: ${differing.map(({ id }) => id).join(", ")} name blocks that read otherwise`,
+      };
+      return true;
+    }
+    if (trackedPartedGap) {
+      shadows.parted = {
+        kind: "skipped",
+        reason:
+          "a pending-deleted paragraph parts an insertion gap whose sides meet directly",
+        detail: `${context}: insertions on opposite sides of a pending-deleted paragraph`,
       };
       return true;
     }
