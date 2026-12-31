@@ -28,7 +28,7 @@
       "seed": 554427942,
       "path": "138:5:4:6:11:13:10:15:15:19:23:29:29:30:37:37",
       "digest": "559bd598",
-      "counterexample": "[[\"direct\",\"suggesting\",\"direct\"],[{\"type\":\"type\",\"peer\":1,\"at\":0},{\"type\":\"type\",\"peer\":0,\"at\":\"caret\"},{\"type\":\"type\",\"peer\":1,\"at\":0},{\"type\":\"type\",\"peer\":1,\"at\":0},{\"type\":\"type\",\"peer\":1,\"at\":0},{\"type\":\"deliverAll\"},{\"type\":\"type\",\"peer\":0,\"at\":0},{\"type\":\"delete\",\"peer\":0,\"at\":32,\"length\":4},{\"type\":\"type\",\"peer\":2,\"at\":1},{\"type\":\"deliver\",\"hop\":8},{\"type\":\"type\",\"peer\":0,\"at\":\"caret\"},{\"type\":\"type\",\"peer\":1,\"at\":10}],\"\"]",
+      "counterexample": "[[\"direct\",\"suggesting\",\"direct\"],[{\"type\":\"type\",\"peer\":1,\"at\":0},{\"type\":\"type\",\"peer\":0,\"at\":\"caret\"},{\"type\":\"type\",\"peer\":1,\"at\":0},{\"type\":\"type\",\"peer\":1,\"at\":0},{\"type\":\"type\",\"peer\":1,\"at\":0},{\"type\":\"deliverAll\"},{\"type\":\"type\",\"peer\":0,\"at\":0},{\"type\":\"delete\",\"peer\":0,\"at\":32,\"length\":4},{\"type\":\"type\",\"peer\":2,\"at\":1},{\"type\":\"deliver\",\"hop\":8},{\"type\":\"type\",\"peer\":0,\"at\":\"caret\"},{__proto__:null,\"type\":\"type\",\"peer\":1,\"at\":10}],\"\"]",
       "note": "#5146: queued typing rebases over a split deletion.",
       "date": "2026-12-31"
     }
