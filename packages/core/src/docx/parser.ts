@@ -540,7 +540,7 @@ export async function parseDocxWithPreviewBudget(
     createParseWarningCollector();
   // One preview ledger per parse, for the same reason: every part parser
   // registers the previews it builds here, and the budget charges only these.
-  const previews = createPackagePreviewBudget();
+  const previews = createPackagePreviewBudget(previewBudget.nestedCaptures);
 
   try {
     const timeStage = <T>(_name: string, fn: () => T): T => fn();

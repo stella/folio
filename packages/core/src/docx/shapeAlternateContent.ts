@@ -30,21 +30,13 @@ const DERIVED = /^(?:verbatimFingerprint|fingerprint|shapeFingerprint)$/u;
 
 // A parent already includes the child's model and XML. Quoting each child's
 // derived fingerprints again would multiply escaping at each level.
-const drawingData = (value: unknown): unknown => {
-  if (Array.isArray(value)) return value.map(drawingData);
-  if (value === null || typeof value !== "object") return value;
-  const { verbatimXml, xml } = value as Record<string, unknown>;
-  const source = verbatimXml ?? xml;
-  const pict = typeof source === "string" && PICT.test(source);
-  return Object.fromEntries(
-    Object.entries(value).map(([key, child]) => [
-      key,
-      pict && DERIVED.test(key) ? null : drawingData(child),
-    ]),
-  );
+const derivedKeysOf = (value: object): RegExp | undefined => {
+  const source: unknown =
+    Reflect.get(value, "verbatimXml") ?? Reflect.get(value, "xml");
+  return typeof source === "string" && PICT.test(source) ? DERIVED : undefined;
 };
 export const drawingFingerprint = (value: unknown): string =>
-  canonicalJson(drawingData(value));
+  canonicalJson(value, derivedKeysOf);
 
 const shapeStructureFingerprint = (shape: Shape): string => {
   const { textBody, ...shapeProperties } = shape;

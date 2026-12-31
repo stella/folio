@@ -30,7 +30,95 @@
  * with.
  */
 
+import { XmlResourceLimitError } from "@stll/docx-core/xml/limits";
+
 import type { Image } from "../types/document";
+import {
+  impliesCellParagraph,
+  isWordprocessingElement,
+} from "./cellParagraphs";
+import {
+  getLocalName,
+  NAMESPACES,
+  OOXML_NAMESPACE_SCOPE,
+  resolveAttributeNamespaceUri,
+  type XmlElement,
+} from "./xmlParser";
+
+/**
+ * A package's bound on captured groups: the score of each times the groups
+ * around it. An un-nested group counts a twentieth. Far above what documents
+ * in use hold.
+ */
+export const NESTED_CAPTURE_LIMIT = 2_000_000;
+const ELEMENT_SCORE = 200;
+const LEAST_ATTRIBUTE_SCORE = 40;
+/** The weight of a group with no group around it. */
+export const OUTERMOST_WEIGHT = 0.05;
+
+/** A declaration, however short: a save spells one namespace for another. */
+const LEAST_DECLARATION_SCORE = 100;
+/** What an element's own score covers of its name and of a paragraph's id. */
+const COVERED_NAME_LENGTH = 40;
+const COVERED_ID_LENGTH = 64;
+/** An unusable id is replaced by one of this length. */
+const LEAST_ID_LENGTH = 8;
+/** What a group's elements cover of the declarations written on it. */
+const COVERED_GROUP_DECLARATIONS_LENGTH = 2000;
+/** Room for the id namespace on a paragraph that declares namespaces. */
+const PARAGRAPH_DECLARATIONS_SCORE = 200;
+const beyond = (length: number, covered: number): number =>
+  Math.max(0, length - covered);
+
+/**
+ * What a group holds, counted so that a save cannot raise it: whatever a save
+ * may write is charged whether it is there or not. That is a cell's missing
+ * paragraph, a paragraph's ids with the namespace they need, and declarations
+ * on the group itself: those in `inherited`, which it takes from around it,
+ * and a covered amount of others and of the one its paragraphs' ids need.
+ */
+const captureScore = (
+  node: XmlElement,
+  inherited?: Record<string, string>,
+): number => {
+  if (node.type === "text") return String(node.text ?? "").length;
+  const { name: tag = "", attributes = {}, elements = [] } = node;
+  const element = ELEMENT_SCORE + beyond(tag.length, COVERED_NAME_LENGTH);
+  let score = impliesCellParagraph(node) ? element * 2 : element;
+  const isParagraph = isWordprocessingElement(node, "p");
+  const ids = new Set(isParagraph ? ["paraId", "textId"] : []);
+  let declares = false;
+  const lengths = { idDeclarations: 0, groupDeclarations: 0 };
+  for (const [name, value] of Object.entries({ ...attributes, ...inherited })) {
+    const text = String(value);
+    const length = name.length + text.length;
+    if (/^xmlns(?::|$)/u.test(name)) {
+      declares = true;
+      if (
+        inherited !== undefined &&
+        (!Object.hasOwn(inherited, name) || text === NAMESPACES.w14)
+      ) {
+        // A save may write any usual declaration on the group: a fixed few.
+        if (OOXML_NAMESPACE_SCOPE.bindings.get(name.slice(6)) !== text)
+          lengths.groupDeclarations += length;
+      } else if (isParagraph && value === NAMESPACES.w14)
+        lengths.idDeclarations += length;
+      else score += Math.max(LEAST_DECLARATION_SCORE, length);
+    } else if (
+      resolveAttributeNamespaceUri(node, name) === NAMESPACES.w14 &&
+      ids.delete(getLocalName(name))
+    )
+      score += beyond(
+        name.length + Math.max(LEAST_ID_LENGTH, text.length),
+        COVERED_ID_LENGTH,
+      );
+    else score += Math.max(LEAST_ATTRIBUTE_SCORE, length);
+  }
+  if (isParagraph && declares)
+    score += Math.max(PARAGRAPH_DECLARATIONS_SCORE, lengths.idDeclarations);
+  score += beyond(lengths.groupDeclarations, COVERED_GROUP_DECLARATIONS_LENGTH);
+  return elements.reduce((sum, child) => sum + captureScore(child), score);
+};
 
 /**
  * A preview the model carries as image data in `src`.
@@ -179,7 +267,7 @@ type SourceBackedKindName = {
  * change what the budget does to a descriptor.
  */
 export type PreviewBudgetOverrides = Partial<
-  Record<SourceBackedKindName, number>
+  Record<SourceBackedKindName | "nestedCaptures", number>
 >;
 
 /**
@@ -208,6 +296,11 @@ export type PreviewLedger = {
    * so it spends no allowance. Walks only `discarded`.
    */
   readonly release: (discarded: unknown) => void;
+  /** Charge a captured group before its content is read with the result. */
+  readonly withinCapture: (
+    group: XmlElement,
+    inherited: Record<string, string>,
+  ) => PreviewLedger;
 };
 
 /** One parse's ledger, and the budget that charges it. */
@@ -243,7 +336,10 @@ type LedgerEntry = {
  * retaining more than the cap; the budget's tests pin that a package's ledger
  * holds exactly the previews its model carries.
  */
-export const createPackagePreviewBudget = (): PackagePreviewBudget => {
+export const createPackagePreviewBudget = (
+  allowed: number = NESTED_CAPTURE_LIMIT,
+): PackagePreviewBudget => {
+  let observed = 0;
   const entries: LedgerEntry[] = [];
   const registered = new WeakSet<object>();
   const released = new WeakSet<object>();
@@ -268,25 +364,38 @@ export const createPackagePreviewBudget = (): PackagePreviewBudget => {
       release(child, seen);
     }
   };
-  return {
-    ledger: {
-      svgImage: (kind, svg, frame) => {
-        const { srcPrefix, mimeType, filename } = PREVIEW_KINDS[kind];
-        const image: Image = {
-          type: "image",
-          src: `${srcPrefix}${encodeURIComponent(svg)}`,
-          mimeType,
-          filename,
-          ...frame,
-        };
-        entries.push({ kind, image });
-        registered.add(image);
-        return image;
-      },
-      release: (discarded) => {
-        release(discarded, new WeakSet());
-      },
+  const ledgerWithin = (around: number): PreviewLedger => ({
+    svgImage: (kind, svg, frame) => {
+      const { srcPrefix, mimeType, filename } = PREVIEW_KINDS[kind];
+      const image: Image = {
+        type: "image",
+        src: `${srcPrefix}${encodeURIComponent(svg)}`,
+        mimeType,
+        filename,
+        ...frame,
+      };
+      entries.push({ kind, image });
+      registered.add(image);
+      return image;
     },
+    release: (discarded) => {
+      release(discarded, new WeakSet());
+    },
+    withinCapture: (group, inherited) => {
+      const weight = around > 0 ? around : OUTERMOST_WEIGHT;
+      observed += Math.round(captureScore(group, inherited) * weight);
+      if (observed > allowed)
+        throw new XmlResourceLimitError({
+          message: "This document exceeds the limit for grouped drawings.",
+          limit: "captured-drawings",
+          observed,
+          allowed,
+        });
+      return ledgerWithin(around + 1);
+    },
+  });
+  return {
+    ledger: ledgerWithin(0),
     enforce: (overrides = {}) => {
       const remaining = new Map<SourceBackedKindName, number>();
       for (const { kind, image } of entries) {
@@ -311,8 +420,8 @@ export const createPackagePreviewBudget = (): PackagePreviewBudget => {
 };
 
 /**
- * A ledger for a read that builds no package: one part parsed on its own,
- * whose previews no package budget charges.
+ * A ledger for a read that builds no package: one part parsed on its own, as
+ * a save does, whose previews and captures no package budget charges.
  */
 export const standalonePreviewLedger = (): PreviewLedger =>
-  createPackagePreviewBudget().ledger;
+  createPackagePreviewBudget(Infinity).ledger;

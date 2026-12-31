@@ -1874,9 +1874,6 @@
   "packages/core/src/style-sets/styleSetNormalization.ts": {
     "typescript(no-unnecessary-condition) a3516c9d4835be7f": 1
   },
-  "packages/core/src/utils/canonicalJson.ts": {
-    "typescript(no-unnecessary-condition) e254033c7213c9f6": 1
-  },
   "packages/core/src/utils/clipboard.ts": {
     "typescript(no-deprecated) 127791613b32dede": 1
   },

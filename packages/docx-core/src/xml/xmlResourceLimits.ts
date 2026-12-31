@@ -86,6 +86,7 @@ type XmlResourceLimitKind =
   | "package-elements"
   | "package-attributes"
   | "captured-namespaces"
+  | "captured-drawings"
   | "syntax";
 
 /** XML input exceeded a parser resource bound or could not be scanned safely. */

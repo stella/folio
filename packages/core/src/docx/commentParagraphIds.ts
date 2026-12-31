@@ -15,8 +15,8 @@ import { PARSE_WARNING_CODES } from "@stll/docx-core/model";
 import { parseStreamingXmlWithSourceRanges } from "@stll/docx-core/xml";
 
 import type { Comment, Paragraph } from "../types/document";
+import { isWordprocessingElement } from "./cellParagraphs";
 import {
-  isWordprocessingElement,
   type MintContext,
   mintParaId,
   paragraphMintKeys,

@@ -38,6 +38,7 @@ import { createDocx, createEmptyDocx } from "../docx/rezip";
 import { replayableShapeAlternateContent } from "../docx/shapeAlternateContent";
 import { replaceFindMatches } from "../prosemirror/replaceFindMatches";
 import type { ShapeContent } from "../types/content";
+import type { Document } from "../types/document";
 import { readModel } from "../types/documentModel";
 import { createDefaultFindOptions, findInDocument } from "../utils/findReplace";
 import { canonicalCopy, prepareCanonicalPaste } from "./canonicalClipboard";
@@ -1038,6 +1039,218 @@ for (const [kind, inline] of Object.entries({
         await check(await createDocx(reviewer.toDocument()));
       },
     );
+
+const HELD_CONTROL = 97;
+const openHeldControl = async (lock: string) => {
+  const { bytes } = await fixture("body", withBoxContent("", emptyCell));
+  const zip = await ZipArchive.read(bytes);
+  zip.set(
+    "word/document.xml",
+    (await savedBody(bytes))
+      .replace(
+        "<w:r><w:pict>",
+        `<w:sdt><w:sdtPr><w:id w:val="${String(HELD_CONTROL)}"/>${lock && `<w:lock w:val="${lock}"/>`}</w:sdtPr><w:sdtContent><w:r><w:t>Held</w:t></w:r><w:r><w:pict>`,
+      )
+      .replace(
+        "</w:pict></w:r></w:p><w:sectPr>",
+        "</w:pict></w:r></w:sdtContent></w:sdt></w:p><w:sectPr>",
+      ),
+  );
+  const { session, document } = (
+    await openCanonicalDocxSession((await zip.generate()).slice().buffer)
+  ).unwrap();
+  return {
+    document,
+    session,
+    state: EditorState.create({ doc: session.projection.doc }),
+  };
+};
+type HeldSession = Pick<
+  Awaited<ReturnType<typeof openHeldControl>>,
+  "session" | "state"
+>;
+const typeBefore = ({ session, state }: HeldSession, word: string) => {
+  const from = positionOfText(state, word);
+  return session.prepareReplace(state, {
+    from,
+    to: from,
+    text: "X",
+    semantic: "typing",
+  });
+};
+const published = (
+  { session, state }: HeldSession,
+  commit: ReturnType<typeof typeBefore>,
+): HeldSession => ({
+  session,
+  state: publishCanonicalProjection({
+    session,
+    state,
+    commit: commit.unwrap(),
+  }).unwrap().state,
+});
+
+for (const lock of ["", "contentLocked", "sdtContentLocked"])
+  test(
+    "typing beside a rebuilt group in a control held by " + (lock || "no lock"),
+    async () => {
+      const opened = await openHeldControl(lock);
+      const once = published(opened, typeBefore(opened, "Host"));
+      const twice = published(once, typeBefore(once, "XHost"));
+      const back = published(twice, twice.session.prepareUndo(twice.state));
+      expect(back.state.doc.textContent).toBe(once.state.doc.textContent);
+      const again = published(back, back.session.prepareRedo(back.state));
+      expect(again.state.doc.textContent).toBe(twice.state.doc.textContent);
+      const xml = await savedBody(
+        await createDocx(readModel(again.session.document)),
+      );
+      expect(xml).toContain("XXHost");
+      expect(xml).toContain("Bravo");
+    },
+  );
+
+const heldHost = (document: Document) => {
+  const host = document.package.document.content[1];
+  if (host?.type !== "paragraph") return panic("Missing host");
+  const held = host.content.find((item) => item.type === "inlineSdt");
+  if (held?.type !== "inlineSdt") return panic("Missing control");
+  for (const run of held.content)
+    if (run.type === "run")
+      for (const item of run.content)
+        if (item.type === "shape" && item.alternateContent)
+          return { host, item, capture: item.alternateContent };
+  return panic("Missing grouped shape");
+};
+/** The operation giving the host paragraph what `change` makes of it. */
+const rewriteHost = (
+  { session }: HeldSession,
+  change: (held: ReturnType<typeof heldHost>) => void,
+): DocumentOp => {
+  const { host } = heldHost(readModel(session.document));
+  const copy = structuredClone(readModel(session.document));
+  const next = heldHost(copy);
+  change(next);
+  return {
+    type: DOCUMENT_OP_TYPES.REPLACE_INLINE,
+    story: "main",
+    blockId: host.paraId ?? panic("Missing host id"),
+    expected: host.content,
+    content: next.host.content,
+  };
+};
+const applyOp = ({ session, state }: HeldSession, op: DocumentOp) => {
+  const anchor = session.projection.inputAddressAt(2).unwrap();
+  return session.prepareOps(state, [op], {
+    type: "text",
+    anchor,
+    head: anchor,
+  });
+};
+
+for (const lock of ["contentLocked", "sdtContentLocked"])
+  for (const prior of [undefined, "Tail", "Host"])
+    test(`${lock} holds a rebuilt group ${prior ? "after typing in " + prior : "at once"}`, async () => {
+      const opened = await openHeldControl(lock);
+      const now = prior ? published(opened, typeBefore(opened, prior)) : opened;
+      const { session, state } = now;
+      let drawing = -1;
+      state.doc.descendants((node, at) => {
+        if (node.type.name === "textBoxAnchor") drawing = at;
+      });
+      expect(drawing).toBeGreaterThan(0);
+      const standing = session.document;
+      const read = heldHost(opened.document).capture;
+      const captureAsRead = rewriteHost(now, ({ item }) => {
+        item.alternateContent = read;
+      });
+      const attempts = {
+        text: typeBefore(now, "Held"),
+        box: typeBefore(now, "Alpha"),
+        deletedDrawing: session.prepareReplace(state, {
+          from: drawing,
+          to: drawing + 1,
+          text: "",
+          semantic: "typing",
+        }),
+        replacedDrawing: applyOp(
+          now,
+          rewriteHost(now, ({ item, capture }) => {
+            item.alternateContent = {
+              ...capture,
+              verbatimXml: capture.verbatimXml.replace("Bravo", "Other"),
+            };
+          }),
+        ),
+        resizedDrawing: applyOp(
+          now,
+          rewriteHost(now, ({ item }) => {
+            item.shape.size.width += 1;
+          }),
+        ),
+        captureAsRead: applyOp(now, captureAsRead),
+        captureAsReadByPeer: session.prepareRemote(state, {
+          type: "rebased",
+          batches: [
+            {
+              kind: CLIENT_BATCH_KINDS.EDIT,
+              schema: DOCUMENT_OP_SCHEMA_VERSION,
+              opId: "peer-1",
+              actor: "peer",
+              revision: 1,
+              baseRev: 0,
+              ops: [captureAsRead],
+            },
+          ],
+        }),
+        unwrappedControl: applyOp(
+          now,
+          rewriteHost(now, ({ host }) => {
+            host.content = host.content.flatMap((item) =>
+              item.type === "inlineSdt" ? item.content : [item],
+            );
+          }),
+        ),
+        removedControl: applyOp(
+          now,
+          rewriteHost(now, ({ host }) => {
+            host.content = host.content.filter(
+              (item) => item.type !== "inlineSdt",
+            );
+          }),
+        ),
+      };
+      const refused = Object.fromEntries(
+        Object.entries(attempts).map(([name, result]) => [
+          name,
+          result.isErr() ? (result.error.ground?.rule ?? "other") : "allowed",
+        ]),
+      );
+      const held = "contentControlLock";
+      // `contentLocked` lets the whole control go, as Word does.
+      const removal = lock === "contentLocked" ? "allowed" : held;
+      expect(refused).toEqual({
+        text: held,
+        box: held,
+        deletedDrawing: held,
+        replacedDrawing: held,
+        resizedDrawing: held,
+        captureAsRead: held,
+        captureAsReadByPeer: held,
+        unwrappedControl: removal,
+        removedControl: removal,
+      });
+      expect(session.document).toBe(standing);
+      for (const selectiveSave of [true, false]) {
+        const { buffer } = await serializeCanonicalSave({
+          snapshot: session.captureSaveSnapshot(),
+          featureFlags: { selectiveSave },
+        });
+        const xml = await savedBody(buffer);
+        for (const text of ["Held", "Alpha", "Bravo"])
+          expect(xml).toContain(text);
+        expect(xml.match(/<v:rect\b/gu)).toHaveLength(2);
+      }
+    });
 
 test("a host edit before normalization stays edited on cloning and reopening", async () => {
   const { bytes } = await fixture("body", withBoxContent("", emptyCell));

@@ -374,18 +374,10 @@ const referencedNamespacePrefixes = (
   return prefixes;
 };
 
-/**
- * Serialize parsed markup for replay inside a rebuilt Transitional part.
- *
- * Every verbatim capture goes through here — a lint rule keeps
- * {@link elementToXml} out of reach of the parsers — so a replay path added
- * later cannot skip the conversion. Markup that binds no Strict namespace,
- * anywhere in scope or in the fragment itself, is serialized once and returned
- * unchanged.
- */
-const materializeInheritedNamespaceBindings = (
+/** The declarations markup inherits and uses, which a capture adds to it. */
+export const inheritedNamespaceDeclarations = (
   element: XmlElement,
-): XmlElement => {
+): Record<string, string> => {
   const additions: Record<string, string> = {};
   const rootAttributes = element.attributes ?? {};
 
@@ -461,10 +453,26 @@ const materializeInheritedNamespaceBindings = (
   };
 
   visit(element, new Set());
+  return additions;
+};
+
+/**
+ * Serialize parsed markup for replay inside a rebuilt Transitional part.
+ *
+ * Every verbatim capture goes through here — a lint rule keeps
+ * {@link elementToXml} out of reach of the parsers — so a replay path added
+ * later cannot skip the conversion. Markup that binds no Strict namespace,
+ * anywhere in scope or in the fragment itself, is serialized once and returned
+ * unchanged.
+ */
+const materializeInheritedNamespaceBindings = (
+  element: XmlElement,
+): XmlElement => {
+  const additions = inheritedNamespaceDeclarations(element);
   if (Object.keys(additions).length === 0) return element;
   chargeCopiedNamespaceDeclarations(element, additions);
   return cloneElement(element, {
-    attributes: { ...rootAttributes, ...additions },
+    attributes: { ...element.attributes, ...additions },
   });
 };
 

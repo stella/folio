@@ -83,6 +83,10 @@ import { resolveNamespaceUri } from "@stll/docx-core/xml/namespaces";
 import { readDocxZip } from "@stll/docx-core/zip";
 
 import { deterministicHexId, isValidHexId } from "../utils/hexId";
+import {
+  impliesCellParagraph,
+  isWordprocessingElement,
+} from "./cellParagraphs";
 import { resolvePackageRelationshipTarget } from "./packageParts";
 import {
   PACKAGE_RELATIONSHIPS_PART,
@@ -146,6 +150,7 @@ const W14_NAMESPACE_URI =
 const MC_NAMESPACE_URI =
   "http://schemas.openxmlformats.org/markup-compatibility/2006";
 const MC_IGNORABLE_W14 = "w14";
+const LONGEST_REUSED_PREFIX = 32;
 const DIGITAL_SIGNATURE_PART_PREFIX = "_xmlsignatures/";
 /** Word reads an all-zero `w14:paraId` as "no id assigned". */
 const RESERVED_ZERO_ID_PATTERN = /^0*$/u;
@@ -422,6 +427,8 @@ export const spellingCollector = (xml: string, partPath: string) => {
       for (const [prefix, boundUri] of rootElement.namespaceScope?.bindings ??
         []) {
         if (prefix === "" || boundUri !== uri) continue;
+        // Written on every paragraph, so a long one is not taken up.
+        if (prefix.length > LONGEST_REUSED_PREFIX) continue;
         if (uri !== W14_NAMESPACE_URI || bindings.get(prefix)?.size === 1)
           return prefix;
       }
@@ -484,41 +491,6 @@ const scanPartSpelling = (xml: string, partPath: string): PartSpelling => {
   return spelling;
 };
 
-export const isWordprocessingElement = (
-  element: XmlElement,
-  localName: string,
-): boolean =>
-  getLocalName(element.name ?? "") === localName &&
-  WORDPROCESSINGML_NAMESPACE_URIS.has(getNamespaceUri(element) ?? "");
-
-/**
- * The block that decides whether a cell ends in a paragraph, as the parser
- * reads it: the last paragraph or table among the cell's children, content
- * controls and custom XML elements read through.
- */
-const lastFlowBlock = (
-  children: readonly XmlElement[],
-): "paragraph" | "table" | undefined => {
-  for (let index = children.length - 1; index >= 0; index -= 1) {
-    const child = children[index];
-    if (child === undefined) continue;
-    if (isWordprocessingElement(child, "p")) return "paragraph";
-    if (isWordprocessingElement(child, "tbl")) return "table";
-    if (isWordprocessingElement(child, "sdt")) {
-      const content = getChildElements(child).find((element) =>
-        isWordprocessingElement(element, "sdtContent"),
-      );
-      const nested = content && lastFlowBlock(getChildElements(content));
-      if (nested !== undefined) return nested;
-    }
-    if (isWordprocessingElement(child, "customXml")) {
-      const nested = lastFlowBlock(getChildElements(child));
-      if (nested !== undefined) return nested;
-    }
-  }
-  return undefined;
-};
-
 /** A place in a story part that holds a paragraph. */
 export type StoryParagraphSlot =
   | { type: "paragraph"; element: XmlElement }
@@ -543,10 +515,7 @@ export const storyParagraphSlots = (root: XmlElement): StoryParagraphSlot[] => {
       slots.push({ type: "paragraph", element });
     const children = getChildElements(element);
     for (const child of children) visit(child);
-    if (
-      isWordprocessingElement(element, "tc") &&
-      lastFlowBlock(children) !== "paragraph"
-    )
+    if (impliesCellParagraph(element))
       slots.push({ type: "impliedCellParagraph", cell: element });
   };
   visit(root);
