@@ -5632,11 +5632,23 @@ export const compareComments = (
     );
     const anchor =
       inside === undefined ? predicted : (predicted ?? comment.anchor) + inside;
-    const owner =
+    const startRow =
+      inside === undefined
+        ? undefined
+        : model.rows.find((row) => row.pre?.id === comment.blockId);
+    let owner: string | undefined;
+    if (
       view.type === "pending-join" &&
       view.destinationPrediction.type === "exact"
-        ? acceptedOwnerId(model, view.row)
-        : undefined;
+    ) {
+      owner = acceptedOwnerId(model, view.row);
+    } else if (
+      startRow !== undefined &&
+      !startRow.removed &&
+      startRow.splits.length === 0
+    ) {
+      owner = acceptedOwnerId(model, startRow);
+    }
     const index = remaining.findIndex(
       ({ id, text, blockId, anchor: actualAnchor }) =>
         id === comment.id &&
@@ -6253,6 +6265,26 @@ export const assertSavedCommentRangesMatch = async (
   const walkBlocks = (blocks: readonly unknown[]): void => {
     for (const block of blocks) {
       if (!isRecord(block)) continue;
+      if (
+        block["type"] === "commentRangeStart" &&
+        typeof block["id"] === "number"
+      ) {
+        if (byId.has(block["id"])) {
+          open.add(block["id"]);
+          sawStart.add(block["id"]);
+        }
+        continue;
+      }
+      if (
+        block["type"] === "commentRangeEnd" &&
+        typeof block["id"] === "number"
+      ) {
+        if (byId.has(block["id"])) {
+          open.delete(block["id"]);
+          sawEnd.add(block["id"]);
+        }
+        continue;
+      }
       if (block["type"] === "table" && Array.isArray(block["rows"])) {
         for (const row of block["rows"])
           if (isRecord(row) && Array.isArray(row["cells"]))

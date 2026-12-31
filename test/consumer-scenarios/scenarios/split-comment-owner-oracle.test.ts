@@ -262,3 +262,65 @@ test("assertSavedCommentRangesMatch fails when live range differs from saved com
   });
   assert.equal(checked, true);
 });
+
+test("compareComments rejects a comment moved to an unrelated paragraph with matching extended quote", () => {
+  const row = (id: string, text: string) => ({
+    id,
+    kind: "paragraph" as const,
+    text,
+  });
+  const rowA = row("A", "A");
+  const rowBlank = row("BLANK", "");
+  const rowB = row("B", "");
+  const rowAX = row("AX", "AX");
+  const model = modelOf(
+    [rowA, rowBlank, rowB, rowAX],
+    [rowA, rowBlank, rowB, rowAX],
+    {
+      type: "marked",
+      ids: new Set(["B"]),
+      emptyIds: new Set(["B"]),
+      deletedContentIds: new Set(["B"]),
+    },
+  );
+  model.mode = "tracked-changes";
+  expectOperation(model, {
+    type: "insertAfterBlock",
+    blockId: "BLANK",
+    text: "X",
+  });
+  const before = {
+    id: 1,
+    text: "Note",
+    blockId: "A",
+    anchor: "A",
+  };
+  const live = {
+    ...before,
+    anchor: "AB",
+    range: { start: 0, endBlockId: "B" },
+  };
+  const afterRows = [rowA, row("X", "X"), rowAX];
+  // Anchored to surviving A with extended quote "AX": passes.
+  assert.deepEqual(
+    compareComments(
+      model,
+      [before],
+      [{ id: 1, text: "Note", blockId: "A", anchor: "AX" }],
+      afterRows,
+      [live],
+      "tracked-changes",
+    ),
+    [],
+  );
+  // Same ID, body, and quote "AX" anchored to unrelated AX paragraph: must fail.
+  const wrongOwner = compareComments(
+    model,
+    [before],
+    [{ id: 1, text: "Note", blockId: "AX", anchor: "AX" }],
+    afterRows,
+    [live],
+    "tracked-changes",
+  );
+  assert.equal(wrongOwner.length, 1);
+});
