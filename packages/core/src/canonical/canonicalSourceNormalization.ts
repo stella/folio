@@ -125,18 +125,6 @@ const withRunTabElements = <T>(value: T): T => {
   return (next === value ? value : next) as T;
 };
 
-/** The first id not in `used`, spelled as eight uppercase hex digits. */
-const freshParaId = (used: Set<string>): string => {
-  for (let candidate = 1; candidate < 0x80000000; candidate += 1) {
-    const id = candidate.toString(16).toUpperCase().padStart(8, "0");
-    if (!used.has(id)) {
-      used.add(id);
-      return id;
-    }
-  }
-  return panic("Every paragraph id is in use.");
-};
-
 /** The document in the session's own spelling, with every story it changed. */
 export const normalizeCanonicalSource = (
   document: Document,
@@ -146,17 +134,25 @@ export const normalizeCanonicalSource = (
   // Only a story left with no paragraph needs a fresh id; the package's ids
   // are read when one does.
   let used: Set<string> | undefined;
-  const takenIds = (): Set<string> =>
-    (used ??= new Set(
+  // The set of occupied ids only grows. Keep the candidate across stories.
+  let candidate = 1;
+  const freshParaId = (): string => {
+    used ??= new Set(
       packageParagraphIds(document.package).map((id) => id.toUpperCase()),
-    ));
+    );
+    while (candidate < 0x80000000) {
+      const id = (candidate++).toString(16).toUpperCase().padStart(8, "0");
+      if (!used.has(id)) return id;
+    }
+    return panic("Every paragraph id is in use.");
+  };
   for (const story of documentStories(document)) {
     const body = findStoryBody(current, story);
     if (body === undefined) continue;
     let content = withRunTabElements(body.content);
     const minted: string[] = [];
     if (storyLacksClosingParagraph(current, story)) {
-      const paraId = freshParaId(takenIds());
+      const paraId = freshParaId();
       const paragraph: Paragraph = { type: "paragraph", paraId, content: [] };
       minted.push(paraId);
       content = [...content, paragraph];
@@ -175,7 +171,7 @@ export const normalizeCanonicalSource = (
       document: next,
       story,
       closing: () => {
-        const paraId = freshParaId(takenIds());
+        const paraId = freshParaId();
         minted.push(paraId);
         return { type: "paragraph", paraId, content: [] };
       },
