@@ -22,8 +22,6 @@
 import type {
   DrawingContent,
   DrawingGroupChild,
-  Hyperlink,
-  InlineSdt,
   LiftedGroupTextBox,
   Paragraph,
   ParagraphContent,
@@ -31,13 +29,13 @@ import type {
   RunContent,
   ShapeContent,
   ShapeTextBody,
-  TrackedRunChange,
 } from "../../types/document";
 import {
   groupTextContentFingerprint,
   replaceGroupTextBoxContent,
 } from "../drawingGroupChildren";
 import type { GroupTextBoxEdit } from "../drawingGroupChildren";
+import { type LiftableContent, liftableWithin } from "../liftableContent";
 
 type SerializeTextBody = (blocks: ShapeTextBody["content"]) => string;
 
@@ -51,19 +49,12 @@ type GroupDrawing = {
   next: number;
 };
 
-/** Everything a run can sit in on the way down from a paragraph. */
-type WalkedContent =
-  | ParagraphContent
-  | InlineSdt["content"][number]
-  | TrackedRunChange["content"][number]
-  | Hyperlink["children"][number];
-
 type ForEachRunOptions = {
-  content: readonly WalkedContent[];
+  content: readonly LiftableContent[];
   /** The tracked changes `content` is in, outermost first. */
   revision: string;
   onRun: (run: Run, revision: string) => void;
-  /** Content shown between runs, which no text box is lifted out of. */
+  /** Content no text box goes back across. */
   onShown: () => void;
 };
 
@@ -74,32 +65,25 @@ type ForEachRunOptions = {
 const forEachRun = (options: ForEachRunOptions): void => {
   const { content, revision, onRun, onShown } = options;
   for (const item of content) {
+    const within = liftableWithin(item);
+    if (within !== undefined) {
+      // A box in a wrapper goes back into a group of the same wrapper only.
+      const isWrapper = item.type === "inlineWrapper";
+      if (isWrapper) onShown();
+      forEachRun({
+        ...options,
+        content: within,
+        revision:
+          "info" in item
+            ? `${revision}/${item.type}:${item.info.id}`
+            : revision,
+      });
+      if (isWrapper) onShown();
+      continue;
+    }
     switch (item.type) {
       case "run":
         onRun(item, revision);
-        break;
-      case "hyperlink":
-        forEachRun({ ...options, content: item.children });
-        break;
-      case "inlineSdt":
-        forEachRun({ ...options, content: item.content });
-        break;
-      case "insertion":
-      case "deletion":
-      case "moveFrom":
-      case "moveTo":
-        forEachRun({
-          ...options,
-          content: item.content,
-          revision: `${revision}/${item.type}:${item.info.id}`,
-        });
-        break;
-      case "simpleField":
-      case "complexField":
-      case "mathEquation":
-      case "inlineWrapper":
-      case "preservedInline":
-        onShown();
         break;
       case "bookmarkStart":
       case "bookmarkEnd":
@@ -112,7 +96,8 @@ const forEachRun = (options: ForEachRunOptions): void => {
       case "moveToRangeEnd":
         break;
       default:
-        return item satisfies never;
+        onShown();
+        break;
     }
   }
 };
@@ -135,25 +120,18 @@ const takesBack = (
 };
 
 /** The same walk, rebuilding each container whose runs changed. */
-const mapRuns = <T extends WalkedContent>(
+const mapRuns = <T extends LiftableContent>(
   content: readonly T[],
   mapRun: (run: Run) => Run,
 ): T[] =>
   content.map((item): T => {
-    switch (item.type) {
-      case "run":
-        return mapRun(item) as T;
-      case "hyperlink":
-        return { ...item, children: mapRuns(item.children, mapRun) } as T;
-      case "inlineSdt":
-      case "insertion":
-      case "deletion":
-      case "moveFrom":
-      case "moveTo":
-        return { ...item, content: mapRuns(item.content, mapRun) } as T;
-      default:
-        return item;
-    }
+    if (item.type === "run") return mapRun(item) as T;
+    const within = liftableWithin(item);
+    if (within === undefined) return item;
+    const mapped = mapRuns(within, mapRun);
+    return item.type === "hyperlink"
+      ? { ...item, children: mapped }
+      : { ...item, content: mapped };
   });
 
 /**

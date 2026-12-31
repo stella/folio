@@ -45,12 +45,9 @@ export function consolidateRuns(runs: Run[]): Run[] {
 
   for (const run of runs) {
     // A run holding no payload is a merge boundary, and it is kept: the keep
-    // rule has already decided that this run exists, and it read the source
-    // element to decide it. Such a run reaches here because a later pass will
-    // supply its payload — `enrichParagraphTextBoxes` matches the text box it
-    // lifted to the empty run that carried it — so dropping it here lost the
-    // carrier's own `w:rPr` and could move the box off its position. Merging
-    // it away is the same loss by another route, hence the flush.
+    // rule has already decided that this run exists. Dropping it would lose
+    // its own `w:rPr`, and merging it away is the same loss by another route,
+    // hence the flush.
     if (!runHoldsPayload(run)) {
       if (current !== null) {
         result.push(current);

@@ -1816,7 +1816,6 @@ export const CELL_CONTENT_HANDLERS: {
     });
     enrichParagraphTextBoxes(
       para,
-      child,
       styles,
       theme,
       numbering,

@@ -743,10 +743,6 @@
   "packages/core/src/docx/serializer/fontTableSerializer.ts": {
     "typescript(no-unnecessary-condition) a6eae57c73a2a826": 1
   },
-  "packages/core/src/docx/serializer/groupTextBoxWriteBack.ts": {
-    "typescript(no-unnecessary-type-assertion) ed04d685da6bde93": 1,
-    "typescript(no-unnecessary-type-assertion) fb03fb589085914c": 1
-  },
   "packages/core/src/docx/serializer/runSerializer.ts": {
     "typescript(consistent-return) 87b958944538f54a": 1,
     "typescript(strict-boolean-expressions) 03211166e467df3b": 1,

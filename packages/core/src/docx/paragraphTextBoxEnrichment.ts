@@ -1,21 +1,18 @@
 import { DRAWING_RAW_XML_MODES } from "@stll/docx-core/model";
 
 import type {
-  Hyperlink,
+  DrawingContent,
   Image,
   ImagePosition,
-  InlineSdt,
   LiftedGroupTextBox,
   MediaFile,
   Paragraph,
-  ParagraphContent,
   RelationshipMap,
   Run,
   Shape,
   ShapeContent,
   ShapeTextBody,
   Theme,
-  TrackedRunChange,
 } from "../types/document";
 import type { DeepReadonly } from "../types/documentModel";
 import { pixelsToEmu } from "../utils/units";
@@ -25,6 +22,7 @@ import {
 } from "./drawingGroupChildren";
 import type { GroupTextBoxFrame } from "./drawingGroupChildren";
 import { groupPreviewTextBoxes } from "./groupDrawingParser";
+import { type LiftableContent, liftableWithin } from "./liftableContent";
 import type { NumberingMap } from "./numberingParser";
 import { parseParagraph } from "./paragraphParser";
 import type { ParseContext } from "./parseContext";
@@ -40,25 +38,19 @@ import {
   getTextBoxContentElement,
   parseTextBox,
   parseTextBoxFromShape,
-  scanRunForTextBoxDrawings,
+  textBoxSources,
 } from "./textBoxParser";
 import type { TableParserFn } from "./textBoxParser";
 import {
   captureVerbatimXml,
   inheritedNamespaceDeclarations,
 } from "./verbatimCapture";
-import {
-  hasOtherVmlDrawing,
-  isVmlPictParsedByRunParser,
-  vmlTextBoxParts,
-} from "./vmlImageParser";
+import { hasOtherVmlDrawing, vmlTextBoxParts } from "./vmlImageParser";
 import {
   cloneWithXmlnsDeclarations,
   findChildByLocalName,
   findDeep,
-  findWordprocessingChild,
   getAttribute,
-  getChildElements,
   getLocalName,
   type XmlElement,
 } from "./xmlParser";
@@ -306,7 +298,6 @@ const vmlWrapType = (
 
 export const enrichParagraphTextBoxes = (
   paragraph: Paragraph,
-  paraXml: XmlElement,
   styles: StyleMap | null,
   theme: DeepReadonly<Theme> | null,
   numbering: NumberingMap | null,
@@ -316,18 +307,6 @@ export const enrichParagraphTextBoxes = (
   previews: PreviewLedger,
   context?: ParseContext,
 ): void => {
-  enrichTextBoxRuns({
-    content: paragraph.content,
-    xmlChildren: getChildElements(paraXml),
-    styles,
-    theme,
-    numbering,
-    rels,
-    media,
-    parseTable,
-    previews,
-    context,
-  });
   liftGroupTextBoxes(paragraph.content, {
     styles,
     theme,
@@ -338,8 +317,6 @@ export const enrichParagraphTextBoxes = (
     previews,
     context,
   });
-  // Matching consumes source w:r elements by position. Merge only after that
-  // source-dependent pass so consolidation cannot move a box to another run.
   paragraph.content = consolidateParagraphContent(paragraph.content);
 };
 
@@ -349,14 +326,20 @@ export const enrichParagraphTextBoxes = (
 
 type GroupTextBoxParsers = VmlTextBoxShapeParsers;
 
-type LiftableContent =
-  | ParagraphContent
-  | InlineSdt["content"][number]
-  | TrackedRunChange["content"][number]
-  | Hyperlink["children"][number];
-
 /** Previews whose text boxes were already lifted, so a second pass adds none. */
 const liftedGroupPreviews = new WeakSet<Image>();
+
+/** Read every value, so a box this pass leaves as markup holds it from here on. */
+const writeOutTextBoxes = (value: unknown): void => {
+  if (value === null || typeof value !== "object") return;
+  // Boxes sit in lists and plain records; a binary value holds none.
+  if (
+    !Array.isArray(value) &&
+    Object.getPrototypeOf(value) !== Object.prototype
+  )
+    return;
+  for (const child of Object.values(value)) writeOutTextBoxes(child);
+};
 
 /**
  * Lift the text boxes out of every group preview in the paragraph, each into
@@ -372,23 +355,19 @@ const liftGroupTextBoxes = (
   parsers: GroupTextBoxParsers,
 ): void => {
   for (const item of content) {
-    switch (item.type) {
-      case "run":
-        liftGroupTextBoxesInRun(item, parsers);
-        break;
-      case "hyperlink":
-        liftGroupTextBoxes(item.children, parsers);
-        break;
-      case "inlineSdt":
-      case "insertion":
-      case "deletion":
-      case "moveFrom":
-      case "moveTo":
-        liftGroupTextBoxes(item.content, parsers);
-        break;
-      default:
-        break;
+    if (item.type === "run") {
+      item.content = item.content.map((child) => {
+        const box =
+          child.type === "drawing" ? readTextBox(child, parsers) : null;
+        if (box === null) writeOutTextBoxes(child);
+        return box ?? child;
+      });
+      liftGroupTextBoxesInRun(item, parsers);
+      continue;
     }
+    const within = liftableWithin(item);
+    if (within === undefined) writeOutTextBoxes(item);
+    else liftGroupTextBoxes(within, parsers);
   }
 };
 
@@ -539,269 +518,96 @@ const groupTextBoxShape = (
   return shape;
 };
 
-type EnrichTextBoxRunsParams = {
-  content: ParagraphContent[];
-  xmlChildren: XmlElement[];
-  styles: StyleMap | null;
-  theme: DeepReadonly<Theme> | null;
-  numbering: NumberingMap | null;
-  rels: RelationshipMap | null;
-  media: Map<string, MediaFile> | null;
-  parseTable: TableParserFn;
-  previews: PreviewLedger;
-  /** Absent when the caller has no warning collector; see `blockContentParser`. */
-  context: ParseContext | undefined;
-};
-
-const trackedChangeTypeFromXml = (
-  localName: string,
-): TrackedRunChange["type"] | undefined => {
-  if (localName === "ins") {
-    return "insertion";
+/** The editable shape for a text box the run parser preserved, if it can be one. */
+const readTextBox = (
+  carrier: DrawingContent,
+  parsers: VmlTextBoxShapeParsers,
+): ShapeContent | null => {
+  const box = textBoxSources.get(carrier);
+  if (!box) return null;
+  const { drawing: runEl, alternateContent: source } = box;
+  if (getLocalName(runEl.name ?? "") === "pict")
+    return parseVmlTextBoxShape(runEl, parsers);
+  const {
+    styles,
+    theme,
+    numbering,
+    rels,
+    media,
+    parseTable,
+    previews,
+    context,
+  } = parsers;
+  const textBox = parseTextBox(runEl, context);
+  if (!textBox) {
+    return null;
   }
-  if (localName === "del") {
-    return "deletion";
-  }
-  if (localName === "moveFrom" || localName === "moveTo") {
-    return localName;
-  }
-  return undefined;
-};
 
-const enrichTextBoxRuns = ({
-  content,
-  xmlChildren,
-  styles,
-  theme,
-  numbering,
-  rels,
-  media,
-  parseTable,
-  previews,
-  context,
-}: EnrichTextBoxRunsParams): void => {
-  let parsedIndex = 0;
-  let lastConsumedRun: Run | undefined;
-
-  for (const xmlChild of xmlChildren) {
-    const localName = getLocalName(xmlChild.name ?? "");
-    if (localName === "pPr") {
-      continue;
-    }
-    const trackedChangeType = trackedChangeTypeFromXml(localName);
-    const parsedContent = content[parsedIndex];
-    if (trackedChangeType && parsedContent?.type === trackedChangeType) {
-      enrichTextBoxRuns({
-        content: parsedContent.content,
-        xmlChildren: getChildElements(xmlChild),
+  const wsp = findDeep(runEl, "wps", "wsp");
+  if (wsp) {
+    const txbxContentEl = getTextBoxContentElement(wsp);
+    if (txbxContentEl) {
+      textBox.content = parseTextBoxContent(
+        txbxContentEl,
+        parseParagraph,
+        parseTable,
         styles,
         theme,
         numbering,
         rels,
         media,
-        parseTable,
         previews,
         context,
-      });
-    }
-
-    if (localName === "sdt" && parsedContent?.type === "inlineSdt") {
-      const properties = parsedContent.properties;
-      const nestedContent: InlineSdt["content"] = [];
-      let lastSegmentIndex = parsedIndex;
-
-      for (let index = parsedIndex; index < content.length; index += 1) {
-        const candidate = content[index];
-        if (
-          candidate?.type !== "inlineSdt" ||
-          candidate.properties !== properties
-        ) {
-          continue;
-        }
-        nestedContent.push(...candidate.content);
-        lastSegmentIndex = index;
-      }
-
-      const sdtContent = getChildElements(xmlChild).find(
-        (child) => getLocalName(child.name ?? "") === "sdtContent",
       );
-      if (sdtContent) {
-        enrichTextBoxRuns({
-          content: nestedContent,
-          xmlChildren: getChildElements(sdtContent),
-          styles,
-          theme,
-          numbering,
-          rels,
-          media,
-          parseTable,
-          previews,
-          context,
-        });
-      }
-      parsedIndex = lastSegmentIndex + 1;
-      continue;
-    }
-
-    if (localName !== "r") {
-      if (parsedIndex < content.length && parsedContent?.type !== "run") {
-        parsedIndex += 1;
-      }
-      continue;
-    }
-
-    const { textBoxDrawings, vmlTextBoxes, hasNonTextBoxContent } =
-      scanRunForTextBoxDrawings({
-        xmlRun: xmlChild,
-        claimedByRunParser: (pictElement) =>
-          isVmlPictParsedByRunParser(pictElement, rels, media),
-      });
-
-    const parsedRun: Run | undefined =
-      parsedContent?.type === "run" ? parsedContent : undefined;
-    const targetRun =
-      parsedRun ?? (hasNonTextBoxContent ? lastConsumedRun : undefined);
-    const targetRunMatchesXml =
-      targetRun !== undefined &&
-      (hasNonTextBoxContent || parsedRun?.content.length === 0);
-    // This `w:r` carried nothing but the text box, and the run that waited for
-    // it is the one at `parsedIndex`. Filling it consumes that position, so the
-    // next `w:r` must look past it; leaving the index where it was made a
-    // second box insert itself in front of the first.
-    const fillsEmptyCarrier =
-      targetRunMatchesXml && !hasNonTextBoxContent && parsedRun !== undefined;
-
-    for (const {
-      drawing: runEl,
-      alternateContent: source,
-    } of textBoxDrawings) {
-      const textBox = parseTextBox(runEl, context);
-      if (!textBox) {
-        continue;
-      }
-
-      const wsp = findDeep(runEl, "wps", "wsp");
-      if (wsp) {
-        const txbxContentEl = getTextBoxContentElement(wsp);
-        if (txbxContentEl) {
-          textBox.content = parseTextBoxContent(
-            txbxContentEl,
-            parseParagraph,
-            parseTable,
-            styles,
-            theme,
-            numbering,
-            rels,
-            media,
-            previews,
-            context,
-          );
-        }
-      }
-
-      const shape: Shape = {
-        type: "shape",
-        shapeType: "textBox",
-        ...(textBox.shapeType !== undefined
-          ? { presetGeometry: textBox.shapeType }
-          : {}),
-        ...(textBox.geometryAdjustments !== undefined
-          ? { geometryAdjustments: textBox.geometryAdjustments }
-          : {}),
-        size: textBox.size,
-        ...(textBox.name !== undefined ? { name: textBox.name } : {}),
-        ...(textBox.alt !== undefined ? { alt: textBox.alt } : {}),
-        ...(textBox.title !== undefined ? { title: textBox.title } : {}),
-        ...(textBox.position !== undefined
-          ? { position: textBox.position }
-          : {}),
-        ...(textBox.wrap !== undefined ? { wrap: textBox.wrap } : {}),
-        ...(textBox.anchor !== undefined ? { anchor: textBox.anchor } : {}),
-        ...(textBox.fill !== undefined ? { fill: textBox.fill } : {}),
-        ...(textBox.outline !== undefined ? { outline: textBox.outline } : {}),
-        textBody: {
-          content: textBox.content,
-          ...(textBox.autoFit !== undefined
-            ? { autoFit: textBox.autoFit }
-            : {}),
-          ...(textBox.textWrap !== undefined
-            ? { textWrap: textBox.textWrap }
-            : {}),
-          ...(textBox.verticalAlign !== undefined
-            ? { anchor: textBox.verticalAlign }
-            : {}),
-          ...(textBox.margins !== undefined
-            ? { margins: textBox.margins }
-            : {}),
-          ...(textBox.wordArt !== undefined
-            ? { wordArt: textBox.wordArt }
-            : {}),
-        },
-      };
-      if (textBox.id) {
-        shape.id = textBox.id;
-      }
-
-      const alternateContent =
-        source &&
-        captureShapeAlternateContent({
-          shape,
-          alternateContent: source.element,
-          branch: source.branch,
-          drawing: runEl,
-        });
-      const shapeContent: ShapeContent = {
-        type: "shape",
-        shape,
-        ...(alternateContent ? { alternateContent } : {}),
-      };
-
-      if (targetRunMatchesXml) {
-        targetRun.content.push(shapeContent);
-      } else {
-        const newRun: Run = { type: "run", content: [shapeContent] };
-        content.splice(parsedIndex, 0, newRun);
-        lastConsumedRun = newRun;
-        parsedIndex += 1;
-      }
-    }
-
-    for (const pictEl of vmlTextBoxes) {
-      const shapeContent = parseVmlTextBoxShape(pictEl, {
-        styles,
-        theme,
-        numbering,
-        rels,
-        media,
-        parseTable,
-        previews,
-        context,
-      });
-      if (!shapeContent) continue;
-      if (targetRunMatchesXml) {
-        targetRun.content.push(shapeContent);
-      } else {
-        const newRun: Run = { type: "run", content: [shapeContent] };
-        content.splice(parsedIndex, 0, newRun);
-        lastConsumedRun = newRun;
-        parsedIndex += 1;
-      }
-    }
-
-    if ((hasNonTextBoxContent || fillsEmptyCarrier) && parsedRun) {
-      lastConsumedRun = parsedRun;
-      parsedIndex += 1;
-    }
-    // A comment-reference-only XML run produces a standalone reference;
-    // a mixed run produces its payload followed by that reference. Consume
-    // both before matching the next XML run to its model position.
-    if (
-      findWordprocessingChild(xmlChild, "commentReference") &&
-      content[parsedIndex]?.type === "commentReference"
-    ) {
-      parsedIndex += 1;
     }
   }
+
+  const shape: Shape = {
+    type: "shape",
+    shapeType: "textBox",
+    ...(textBox.shapeType !== undefined
+      ? { presetGeometry: textBox.shapeType }
+      : {}),
+    ...(textBox.geometryAdjustments !== undefined
+      ? { geometryAdjustments: textBox.geometryAdjustments }
+      : {}),
+    size: textBox.size,
+    ...(textBox.name !== undefined ? { name: textBox.name } : {}),
+    ...(textBox.alt !== undefined ? { alt: textBox.alt } : {}),
+    ...(textBox.title !== undefined ? { title: textBox.title } : {}),
+    ...(textBox.position !== undefined ? { position: textBox.position } : {}),
+    ...(textBox.wrap !== undefined ? { wrap: textBox.wrap } : {}),
+    ...(textBox.anchor !== undefined ? { anchor: textBox.anchor } : {}),
+    ...(textBox.fill !== undefined ? { fill: textBox.fill } : {}),
+    ...(textBox.outline !== undefined ? { outline: textBox.outline } : {}),
+    textBody: {
+      content: textBox.content,
+      ...(textBox.autoFit !== undefined ? { autoFit: textBox.autoFit } : {}),
+      ...(textBox.textWrap !== undefined ? { textWrap: textBox.textWrap } : {}),
+      ...(textBox.verticalAlign !== undefined
+        ? { anchor: textBox.verticalAlign }
+        : {}),
+      ...(textBox.margins !== undefined ? { margins: textBox.margins } : {}),
+      ...(textBox.wordArt !== undefined ? { wordArt: textBox.wordArt } : {}),
+    },
+  };
+  if (textBox.id) {
+    shape.id = textBox.id;
+  }
+
+  const alternateContent =
+    source &&
+    captureShapeAlternateContent({
+      shape,
+      alternateContent: source.element,
+      branch: source.branch,
+      drawing: runEl,
+    });
+  return {
+    type: "shape",
+    shape,
+    ...(alternateContent ? { alternateContent } : {}),
+  };
 };
 
 type VmlTextBoxShapeParsers = {
