@@ -174,16 +174,6 @@ const writeElement = (element: XmlElement, out: string[]): void => {
   out.push(`</${name}>`);
 };
 
-/** The length {@link elementToXml} writes, counted without building it. */
-export const xmlLength = (node: XmlElement): number => {
-  if (node.type === "text") return escapeXmlText(`${node.text ?? ""}`).length;
-  const { name = "", attributes = {}, elements = [] } = node;
-  let length = elements.length > 0 ? name.length * 2 + 5 : name.length + 3;
-  for (const [key, value] of Object.entries(attributes))
-    length += key.length + escapeXmlAttribute(String(value)).length + 4;
-  return elements.reduce((sum, child) => sum + xmlLength(child), length);
-};
-
 /**
  * Parse XML string to a more convenient format
  */

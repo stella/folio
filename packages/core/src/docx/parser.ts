@@ -95,7 +95,6 @@ import {
 import { countDanglingRelationshipReferences } from "./danglingRelationshipReferences";
 import {
   extractAllTemplateVariables,
-  parseDocumentBody,
   parseDocumentBodyTree,
 } from "./documentParser";
 import { normalizeDrawingIds } from "./drawingIdNormalization";
@@ -1896,6 +1895,18 @@ export function fullParseDocx(
   });
 }
 
+/** The body on its own, within the bounds a package read keeps. */
+const parseBoundedBody = (xml: string) =>
+  parseDocumentBodyTree({
+    doc: parseXml(xml),
+    styles: null,
+    theme: null,
+    numbering: null,
+    rels: null,
+    media: null,
+    previews: createPackagePreviewBudget().ledger,
+  });
+
 /**
  * Get template variables from a DOCX without full parsing
  * Faster than full parse when you only need variables
@@ -1908,7 +1919,7 @@ export async function getDocxVariables(buffer: ArrayBuffer): Promise<string[]> {
   }
 
   // Quick parse just the document body
-  const documentBody = parseDocumentBody(raw.documentXml);
+  const documentBody = parseBoundedBody(raw.documentXml);
   return extractAllTemplateVariables(documentBody.content);
 }
 
@@ -1927,7 +1938,7 @@ export async function getDocxSummary(buffer: ArrayBuffer): Promise<{
 }> {
   const raw = await unzipDocx(buffer, {}, { verifyUnreadEntries: false });
   const variables = raw.documentXml
-    ? extractAllTemplateVariables(parseDocumentBody(raw.documentXml).content)
+    ? extractAllTemplateVariables(parseBoundedBody(raw.documentXml).content)
     : [];
 
   return {

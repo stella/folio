@@ -12,9 +12,14 @@ import { FolioDocxReviewer } from "../ai-edits/headless";
 import { openCanonicalDocxSession } from "../canonical/canonicalRoomBase";
 import { serializeCanonicalSave } from "./canonicalSave";
 import { parseDocumentBody } from "./documentParser";
-import { parseDocx, parseDocxWithPreviewBudget } from "./parser";
-import { NESTED_CAPTURE_LIMIT_CHARACTERS } from "./previewBudget";
-import { createEmptyDocx } from "./rezip";
+import {
+  getDocxSummary,
+  getDocxVariables,
+  parseDocx,
+  parseDocxWithPreviewBudget,
+} from "./parser";
+import { NESTED_CAPTURE_LIMIT } from "./previewBudget";
+import { createDocx, createEmptyDocx } from "./rezip";
 import * as shapeCaptures from "./shapeAlternateContent";
 import * as verbatimCapture from "./verbatimCapture";
 
@@ -22,6 +27,9 @@ const OFFICE =
   "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 const NAMESPACES = `xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml" xmlns:r="${OFFICE}"`;
 const MESSAGE = "This document exceeds the limit for grouped drawings.";
+
+/** What one element is charged, stated here rather than read. */
+const ELEMENT_SCORE = 64;
 
 type Chain = { xml: string; score: number };
 
@@ -43,7 +51,11 @@ const chain = (depth: number, value: string): Chain => {
   let score = 0;
   for (let around = depth - 1; around >= 0; around -= 1) {
     const pict = `<w:pict><v:group style="width:300pt;height:60pt"><v:rect style="width:100pt;height:50pt"><v:textbox><w:txbxContent>${content}</w:txbxContent></v:textbox></v:rect><v:oval style="width:20pt;height:20pt"/></v:group></w:pict>`;
-    score += pict.length * around;
+    const count = pict.match(/<[a-z]/gu)?.length ?? 0;
+    const characters = pict
+      .replaceAll(/<[^>]*>/gu, "")
+      .replaceAll("&amp;", "&");
+    score += (count * ELEMENT_SCORE + characters.length) * around;
     if (around === 0) return { xml: paragraph(run(pict)), score };
     content = `<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="4000"/></w:tblGrid><w:tr><w:tc>${paragraph(run(pict))}</w:tc></w:tr></w:tbl>${paragraph(text("after"))}`;
   }
@@ -58,12 +70,16 @@ const repeated = (count: number, build: () => Chain): Chain => {
   };
 };
 
-type Stories = { body?: string; header?: string; footnote?: string };
+type Stories = Partial<
+  Record<"body" | "header" | "footer" | "footnote" | "endnote", string>
+>;
 
 const packageOf = async ({
   body = "",
   header,
+  footer,
   footnote,
+  endnote,
 }: Stories): Promise<Uint8Array<ArrayBuffer>> => {
   const zip = await ZipArchive.read(await createEmptyDocx());
   const relationships: string[] = [];
@@ -79,12 +95,18 @@ const packageOf = async ({
   };
   if (header !== undefined)
     add("header", "header1", `<w:hdr ${NAMESPACES}>${header}</w:hdr>`);
-  if (footnote !== undefined)
-    add(
-      "footnotes",
-      "footnotes",
-      `<w:footnotes ${NAMESPACES}><w:footnote w:id="1">${footnote}</w:footnote></w:footnotes>`,
-    );
+  if (footer !== undefined)
+    add("footer", "footer1", `<w:ftr ${NAMESPACES}>${footer}</w:ftr>`);
+  for (const [kind, note] of [
+    ["footnote", footnote],
+    ["endnote", endnote],
+  ] as const)
+    if (note !== undefined)
+      add(
+        `${kind}s`,
+        `${kind}s`,
+        `<w:${kind}s ${NAMESPACES}><w:${kind} w:id="1">${note}</w:${kind}></w:${kind}s>`,
+      );
   const patch = async (path: string, close: string, xml: string) => {
     const source = await (zip.entry(path) ?? panic(`Missing ${path}`)).text();
     zip.set(path, source.replace(close, `${xml}${close}`));
@@ -95,14 +117,15 @@ const packageOf = async ({
     "</Relationships>",
     relationships.join(""),
   );
-  const note =
+  const note = [
     footnote === undefined
       ? ""
-      : paragraph(run('<w:footnoteReference w:id="1"/>'));
-  const section =
-    header === undefined
-      ? "<w:sectPr/>"
-      : '<w:sectPr><w:headerReference w:type="default" r:id="rIdheader1"/></w:sectPr>';
+      : paragraph(run('<w:footnoteReference w:id="1"/>')),
+    endnote === undefined
+      ? ""
+      : paragraph(run('<w:endnoteReference w:id="1"/>')),
+  ].join("");
+  const section = `<w:sectPr>${header === undefined ? "" : '<w:headerReference w:type="default" r:id="rIdheader1"/>'}${footer === undefined ? "" : '<w:footerReference w:type="default" r:id="rIdfooter1"/>'}</w:sectPr>`;
   zip.set(
     "word/document.xml",
     `<w:document ${NAMESPACES}><w:body>${paragraph(text("Host"))}${body}${note}${section}</w:body></w:document>`,
@@ -153,13 +176,13 @@ const expectScore = async (
 };
 
 /** Text for the innermost of eight groups that alone passes the limit. */
-const LONG_TEXT = "x".repeat(Math.ceil(NESTED_CAPTURE_LIMIT_CHARACTERS / 28));
+const LONG_TEXT = "x".repeat(Math.ceil(NESTED_CAPTURE_LIMIT / 28));
 
 describe("nested captured groups", () => {
   test("groups that do not nest cost nothing", async () => {
     const groups = repeated(200, () => chain(1, "x".repeat(6000)));
     expect(groups.score).toBe(0);
-    expect(groups.xml.length).toBeGreaterThan(NESTED_CAPTURE_LIMIT_CHARACTERS);
+    expect(groups.xml.length).toBeGreaterThan(NESTED_CAPTURE_LIMIT);
     const bytes = await packageOf({ body: groups.xml });
     await open(bytes);
     await openAtLimit(bytes, 0);
@@ -220,7 +243,7 @@ describe("nested captured groups", () => {
       expect(refusal).toMatchObject({
         message: MESSAGE,
         limit: "captured-drawings",
-        allowed: NESTED_CAPTURE_LIMIT_CHARACTERS,
+        allowed: NESTED_CAPTURE_LIMIT,
       });
       expect(refusal.observed).toBeGreaterThan(refusal.allowed);
     }
@@ -229,7 +252,7 @@ describe("nested captured groups", () => {
 
   test("many small chains add up", async () => {
     const { score } = chain(8, "x");
-    const count = Math.floor(NESTED_CAPTURE_LIMIT_CHARACTERS / score);
+    const count = Math.floor(NESTED_CAPTURE_LIMIT / score);
     const bodyOf = (chains: number) =>
       packageOf({ body: repeated(chains, () => chain(8, "x")).xml });
     await open(await bodyOf(count));
@@ -240,17 +263,80 @@ describe("nested captured groups", () => {
     });
   });
 
-  test("the body, headers and notes share one sum, and packages do not", async () => {
-    const [body, header, footnote] = [1, 2, 3].map(() => chain(3, "Text"));
-    if (!body || !header || !footnote) panic("Missing chain.");
+  test("the body, headers, footers and notes share one sum, and packages do not", async () => {
+    const stories = {
+      body: chain(3, "Text"),
+      header: chain(3, "Text"),
+      footer: chain(3, "Text"),
+      footnote: chain(3, "Text"),
+      endnote: chain(3, "Text"),
+    };
     const bytes = await packageOf({
-      body: body.xml,
-      header: header.xml,
-      footnote: footnote.xml,
+      body: stories.body.xml,
+      header: stories.header.xml,
+      footer: stories.footer.xml,
+      footnote: stories.footnote.xml,
+      endnote: stories.endnote.xml,
     });
-    const score = body.score + header.score + footnote.score;
+    const score = stories.body.score * Object.keys(stories).length;
     await expectScore(bytes, score);
     await expectScore(bytes, score);
+  });
+
+  test("paragraphs without ids give every route one answer, and saves that reopen", async () => {
+    const packageWith = (paragraphs: number) =>
+      packageOf({
+        body: chain(8, "x").xml.replace(
+          text("x"),
+          `${text("x")}</w:p>${"<w:p/>".repeat(paragraphs)}<w:p>`,
+        ),
+      });
+    const routes = [
+      (bytes: Uint8Array<ArrayBuffer>) => open(bytes),
+      async ({ buffer }: Uint8Array<ArrayBuffer>) =>
+        (await openCanonicalDocxSession(buffer)).unwrap(),
+      ({ buffer }: Uint8Array<ArrayBuffer>) =>
+        FolioDocxReviewer.fromBuffer(buffer),
+    ];
+    const over = await packageWith(1000);
+    const within = await packageWith(200);
+    const saved = new Uint8Array(await createDocx(await open(within)));
+    for (const route of routes) {
+      expect((await refusalOf(() => route(over))).limit).toBe(
+        "captured-drawings",
+      );
+      await route(within);
+      await route(saved);
+    }
+  });
+
+  test("a long attribute value counts, its namespace declarations do not", async () => {
+    const nested = chain(2, "Text");
+    const inner = nested.xml.lastIndexOf(
+      "<v:oval",
+      nested.xml.indexOf("after"),
+    );
+    const withAttribute = (attribute: string) =>
+      packageOf({
+        body: `${nested.xml.slice(0, inner)}<v:oval ${attribute}${nested.xml.slice(inner + "<v:oval".length)}`,
+      });
+    await expectScore(
+      await withAttribute(`title="${"x".repeat(500)}"`),
+      nested.score + 500,
+    );
+    await expectScore(
+      await withAttribute(`xmlns:x="urn:${"x".repeat(500)}"`),
+      nested.score,
+    );
+  });
+
+  test("a read of the variables or the summary keeps the limit", async () => {
+    const { buffer } = await packageOf({ body: chain(8, LONG_TEXT).xml });
+    for (const read of [getDocxVariables, getDocxSummary])
+      expect(await refusalOf(() => read(buffer))).toMatchObject({
+        message: MESSAGE,
+        limit: "captured-drawings",
+      });
   });
 
   test("the refusal precedes every capture and comparison text", async () => {
@@ -271,7 +357,7 @@ describe("nested captured groups", () => {
 
   test("a part read on its own, as a save reads one, is not refused", () => {
     const { xml, score } = chain(8, LONG_TEXT);
-    expect(score).toBeGreaterThan(NESTED_CAPTURE_LIMIT_CHARACTERS);
+    expect(score).toBeGreaterThan(NESTED_CAPTURE_LIMIT);
     expect(
       parseDocumentBody(
         `<w:document ${NAMESPACES}><w:body>${xml}</w:body></w:document>`,
