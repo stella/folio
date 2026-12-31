@@ -1186,8 +1186,18 @@ export const sequentialGroups = ({
   // first even when the insertion sorts later in document order.
   const restoredBy = new Map<string, string>();
   const readsRestored = new Map<string, string>();
+  const propertyMergedBlocks = new Set<string>();
   for (const operation of applied) {
     const id = blockIdOf(operation);
+    if (
+      operation.type === "mergeBlockWithNext" &&
+      "mergedParagraphProperties" in operation &&
+      operation["mergedParagraphProperties"] !== undefined &&
+      operation["mergedParagraphProperties"] !== null &&
+      typeof operation["mergedParagraphProperties"] === "object" &&
+      Object.keys(operation["mergedParagraphProperties"]).length > 0
+    )
+      propertyMergedBlocks.add(id);
     if (
       operation.type === "replaceBlock" &&
       joinSurvivors.get(id) === false &&
@@ -1205,7 +1215,11 @@ export const sequentialGroups = ({
     const id = blockIdOf(operation);
     const join = joinsInto.get(id);
     if (join === undefined)
-      return !restored && joinReceivers.has(id)
+      return !restored &&
+        joinReceivers.has(id) &&
+        !(
+          operation.type === "insertBeforeBlock" && propertyMergedBlocks.has(id)
+        )
         ? [joinEndWordsAddress(id)]
         : [];
     const { survivor, keepsWords } = join;
