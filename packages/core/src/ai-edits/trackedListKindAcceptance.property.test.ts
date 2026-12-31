@@ -700,16 +700,20 @@ describe("a suggested list edit beside another author's inserted break", () => {
           },
         },
       ];
-      direct.applyOperations(prep, {
+      const directPrep = direct.applyOperations(prep, {
         snapshot: direct.snapshot(),
         mode: "direct",
         undefinedReferences: "refuse",
       });
-      suggested.applyOperations(prep, {
+      expect(directPrep.skipped).toEqual([]);
+      expect(directPrep.applied.map(({ id }) => id)).toEqual(["prep"]);
+      const suggestedPrep = suggested.applyOperations(prep, {
         snapshot: suggested.snapshot(),
         mode: "direct",
         undefinedReferences: "refuse",
       });
+      expect(suggestedPrep.skipped).toEqual([]);
+      expect(suggestedPrep.applied.map(({ id }) => id)).toEqual(["prep"]);
       const beforeReject = await looks(suggested);
       const del: FolioAIEditOperation = {
         id: "del",
@@ -723,16 +727,26 @@ describe("a suggested list edit beside another author's inserted break", () => {
         text: "Inserted before deleted Scope.",
       };
       const ops = order === "deleteFirst" ? [del, ins] : [ins, del];
-      direct.applyOperations(ops, {
+      const directRes = direct.applyOperations(ops, {
         snapshot: direct.snapshot(),
         mode: "direct",
         undefinedReferences: "refuse",
       });
-      suggested.applyOperations(ops, {
+      expect(directRes.skipped).toEqual([]);
+      expect(directRes.applied.map(({ id }) => id).toSorted()).toEqual([
+        "del",
+        "ins",
+      ]);
+      const suggestedRes = suggested.applyOperations(ops, {
         snapshot: suggested.snapshot(),
         mode: "tracked-changes",
         undefinedReferences: "refuse",
       });
+      expect(suggestedRes.skipped).toEqual([]);
+      expect(suggestedRes.applied.map(({ id }) => id).toSorted()).toEqual([
+        "del",
+        "ins",
+      ]);
       const forReject = await open(await suggested.toBuffer(), "Reviewer");
       forReject.rejectAll();
       expect(await looks(forReject)).toEqual(beforeReject);
@@ -748,7 +762,7 @@ describe("a suggested list edit beside another author's inserted break", () => {
     const r1Scope = textBlocks(round1)[1]?.id;
     expect(r1Scope).toBeDefined();
     if (r1Scope === undefined) return;
-    round1.applyOperations(
+    const round1Res = round1.applyOperations(
       [
         {
           id: "m1",
@@ -763,6 +777,8 @@ describe("a suggested list edit beside another author's inserted break", () => {
         undefinedReferences: "refuse",
       },
     );
+    expect(round1Res.skipped).toEqual([]);
+    expect(round1Res.applied.map(({ id }) => id)).toEqual(["m1"]);
     const pendingChain = await round1.toBuffer();
     const beforeChain = await looks(await open(base, "Original"));
     for (const order of ["mergeFirst", "insertFirst"] as const) {
@@ -798,16 +814,32 @@ describe("a suggested list edit beside another author's inserted break", () => {
           ? [mergeOp, insertOp]
           : [insertOp, mergeOp];
       };
-      directChain.applyOperations(makeBatch(directTarget), {
-        snapshot: directChain.snapshot(),
-        mode: "direct",
-        undefinedReferences: "refuse",
-      });
-      suggestedChain.applyOperations(makeBatch(supplier), {
-        snapshot: suggestedChain.snapshot(),
-        mode: "tracked-changes",
-        undefinedReferences: "refuse",
-      });
+      const directChainRes = directChain.applyOperations(
+        makeBatch(directTarget),
+        {
+          snapshot: directChain.snapshot(),
+          mode: "direct",
+          undefinedReferences: "refuse",
+        },
+      );
+      expect(directChainRes.skipped).toEqual([]);
+      expect(directChainRes.applied.map(({ id }) => id).toSorted()).toEqual([
+        "ins",
+        "m2",
+      ]);
+      const suggestedChainRes = suggestedChain.applyOperations(
+        makeBatch(supplier),
+        {
+          snapshot: suggestedChain.snapshot(),
+          mode: "tracked-changes",
+          undefinedReferences: "refuse",
+        },
+      );
+      expect(suggestedChainRes.skipped).toEqual([]);
+      expect(suggestedChainRes.applied.map(({ id }) => id).toSorted()).toEqual([
+        "ins",
+        "m2",
+      ]);
       const chainReject = await open(
         await suggestedChain.toBuffer(),
         "Reviewer",
