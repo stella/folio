@@ -28,6 +28,7 @@ export {
   paragraphMarkOf,
   paragraphMarkRecords,
 } from "./paragraphMarkRecords";
+export { tableCellHasMeaningfulContent } from "./tableCellContent";
 export {
   TABLE_CELL_VERTICAL_MERGES,
   tableCellVerticalMerge,

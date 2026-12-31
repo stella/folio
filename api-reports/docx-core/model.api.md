@@ -2382,6 +2382,9 @@ export type TableCellFormatting = WritableRecord & {
 };
 
 // @public
+export function tableCellHasMeaningfulContent(cell: TableCell): boolean;
+
+// @public
 export type TableCellPropertyChange = WritableRecord & {
     type: "tableCellPropertyChange";
     info: PropertyChangeInfo;

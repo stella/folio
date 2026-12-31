@@ -276,6 +276,7 @@ describe("a table part taken out of a table with vertical merges", () => {
             [SHORTENED, 0],
             [SHORTENED, 1],
             [SHIFTED_DOWN, 0],
+            [SHIFTED_DOWN, 2],
             [STARTED_EARLIER, 1],
             [SUGGESTED, 0],
             [{ ...SUGGESTED, accepted: { from: 0, length: 2 } }, 0],
@@ -440,7 +441,10 @@ describe("a table part taken out of a table with vertical merges", () => {
         {
           numRuns: 300,
           id: "an inserted row keeps the table decidable",
-          examples: [[SUGGESTED, 1]],
+          examples: [
+            [SUGGESTED, 1],
+            [SHIFTED_DOWN, 0],
+          ],
         },
       );
     },

@@ -193,10 +193,8 @@ describe.each(CASES)("$name", ({ table: body, ...expected }) => {
       expected[decision].map((cells) => [...cells]),
     );
     expect(xml).not.toMatch(/<w:(?:cell(?:Ins|Del|Merge)|tcPrChange)\b/u);
-    if (body.includes("cellMerge") && order === "together")
-      expect(verticalMerges(xml)).toEqual(
-        decision === "accept" ? ["restart", "continue"] : [],
-      );
+    // The continuation contains D, which the saved grid must leave visible.
+    if (body.includes("cellMerge")) expect(verticalMerges(xml)).toEqual([]);
     if (decision === "reject" && before.includes("urn:example:notes"))
       expect(xml).toContain("urn:example:notes");
     const reopened = await FolioDocxReviewer.fromBuffer(
