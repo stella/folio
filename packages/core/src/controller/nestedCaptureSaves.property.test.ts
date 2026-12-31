@@ -108,9 +108,13 @@ const caseArbitrary = fc.record({
   levels: fc.array(level, { minLength: 2, maxLength: 4 }),
   /** An ordinary box around the outermost group, by what ends that box. */
   around: fc.option(boxEnd, { nil: undefined }),
-  idPrefix: fc.constantFrom("w14", "wordml2010"),
+  idPrefix: fc.constantFrom("w14", "wordml2010", "i".repeat(170)),
   /** The namespace the body binds for the groups' own markup. */
-  far: fc.constantFrom("urn:example:far", `urn:${"f".repeat(300)}`),
+  far: fc.constantFrom(
+    "urn:example:far",
+    `urn:${"f".repeat(300)}`,
+    `urn:${"f".repeat(1900)}`,
+  ),
 });
 
 type Drawn<T> = T extends fc.Arbitrary<infer Value> ? Value : never;

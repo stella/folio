@@ -150,6 +150,7 @@ const W14_NAMESPACE_URI =
 const MC_NAMESPACE_URI =
   "http://schemas.openxmlformats.org/markup-compatibility/2006";
 const MC_IGNORABLE_W14 = "w14";
+const LONGEST_REUSED_PREFIX = 32;
 const DIGITAL_SIGNATURE_PART_PREFIX = "_xmlsignatures/";
 /** Word reads an all-zero `w14:paraId` as "no id assigned". */
 const RESERVED_ZERO_ID_PATTERN = /^0*$/u;
@@ -426,6 +427,8 @@ export const spellingCollector = (xml: string, partPath: string) => {
       for (const [prefix, boundUri] of rootElement.namespaceScope?.bindings ??
         []) {
         if (prefix === "" || boundUri !== uri) continue;
+        // Written on every paragraph, so a long one is not taken up.
+        if (prefix.length > LONGEST_REUSED_PREFIX) continue;
         if (uri !== W14_NAMESPACE_URI || bindings.get(prefix)?.size === 1)
           return prefix;
       }
