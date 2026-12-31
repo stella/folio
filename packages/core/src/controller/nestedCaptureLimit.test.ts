@@ -10,23 +10,23 @@ import { ZipArchive } from "@stll/docx-core/zip";
 
 import { FolioDocxReviewer } from "../ai-edits/headless";
 import { openCanonicalDocxSession } from "../canonical/canonicalRoomBase";
-import { serializeCanonicalSave } from "./canonicalSave";
-import { parseDocumentBodyTree } from "./documentParser";
+import { serializeCanonicalSave } from "../docx/canonicalSave";
+import { parseDocumentBodyTree } from "../docx/documentParser";
 import {
   getDocxSummary,
   getDocxVariables,
   parseDocx,
   parseDocxWithPreviewBudget,
-} from "./parser";
+} from "../docx/parser";
 import {
   NESTED_CAPTURE_LIMIT,
   OUTERMOST_WEIGHT,
   standalonePreviewLedger,
-} from "./previewBudget";
-import { createDocx, createEmptyDocx } from "./rezip";
-import * as shapeCaptures from "./shapeAlternateContent";
-import * as verbatimCapture from "./verbatimCapture";
-import { parseXml } from "./xmlParser";
+} from "../docx/previewBudget";
+import { createDocx, createEmptyDocx } from "../docx/rezip";
+import * as shapeCaptures from "../docx/shapeAlternateContent";
+import * as verbatimCapture from "../docx/verbatimCapture";
+import { parseXml } from "../docx/xmlParser";
 
 const OFFICE =
   "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
@@ -39,7 +39,10 @@ const ELEMENT_SCORE = 200;
 /** What a group is charged, from markup spelled as the tests spell it. */
 const charge = (pict: string, around: number): number => {
   const elements = pict.match(/<[a-z]/gu)?.length ?? 0;
-  const characters = pict.replaceAll(/<[^>]*>/gu, "").replaceAll("&amp;", "&");
+  // An entity stands for one character.
+  const characters = pict
+    .replaceAll(/<[^>]*>/gu, "")
+    .replaceAll(/&\w+;/gu, ".");
   let score = elements * ELEMENT_SCORE + characters.length;
   for (const [, name = "", value = ""] of pict.matchAll(
     / ([\w:]+)="([^"]*)"/gu,

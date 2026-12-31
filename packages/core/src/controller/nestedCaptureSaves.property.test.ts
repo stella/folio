@@ -19,10 +19,10 @@ import {
 } from "../../../../test/property-testing";
 import { openCanonicalDocxSession } from "../canonical/canonicalRoomBase";
 import { publishCanonicalProjection } from "../canonical/canonicalSession";
-import { serializeCanonicalSave } from "./canonicalSave";
-import { prepareCanonicalDocxInput } from "./canonicalSessionInput";
-import { DocxParseError, parseDocxWithPreviewBudget } from "./parser";
-import { createDocx, createEmptyDocx } from "./rezip";
+import { serializeCanonicalSave } from "../docx/canonicalSave";
+import { prepareCanonicalDocxInput } from "../docx/canonicalSessionInput";
+import { DocxParseError, parseDocxWithPreviewBudget } from "../docx/parser";
+import { createDocx, createEmptyDocx } from "../docx/rezip";
 
 setDefaultTimeout(propertyTestTimeout(60_000));
 

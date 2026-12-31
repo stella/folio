@@ -1095,12 +1095,12 @@ for (const lock of ["", "contentLocked", "sdtContentLocked"])
     "typing beside a rebuilt group in a control held by " + (lock || "no lock"),
     async () => {
       const opened = await openHeldControl(lock);
-      const first = published(opened, typeBefore(opened, "Host"));
-      const second = published(first, typeBefore(first, "XHost"));
-      const back = published(second, second.session.prepareUndo(second.state));
-      expect(back.state.doc.textContent).toBe(first.state.doc.textContent);
+      const once = published(opened, typeBefore(opened, "Host"));
+      const twice = published(once, typeBefore(once, "XHost"));
+      const back = published(twice, twice.session.prepareUndo(twice.state));
+      expect(back.state.doc.textContent).toBe(once.state.doc.textContent);
       const again = published(back, back.session.prepareRedo(back.state));
-      expect(again.state.doc.textContent).toBe(second.state.doc.textContent);
+      expect(again.state.doc.textContent).toBe(twice.state.doc.textContent);
       const xml = await savedBody(
         await createDocx(readModel(again.session.document)),
       );
