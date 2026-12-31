@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import * as fc from "fast-check";
 import {
   mkdirSync,
@@ -34,8 +34,16 @@ import {
   unrunnablePropertyImports,
 } from "./property-areas";
 
-let cachedPropertyFiles: ReturnType<typeof propertyFiles> | undefined;
-const scannedPropertyFiles = () => (cachedPropertyFiles ??= propertyFiles());
+const PROPERTY_INVENTORY_TEST_TIMEOUT_MS = 60_000;
+
+let cachedPropertyFiles:
+  readonly ReturnType<typeof propertyFiles>[number][] | undefined;
+beforeAll(() => {
+  cachedPropertyFiles = Object.freeze(propertyFiles());
+}, PROPERTY_INVENTORY_TEST_TIMEOUT_MS);
+const scannedPropertyFiles = () => [
+  ...(cachedPropertyFiles ??= Object.freeze(propertyFiles())),
+];
 
 const makePropertyFile = (repoPath: string, weightMs = 5_000) => ({
   area: areaOf(repoPath) as string,
@@ -43,8 +51,6 @@ const makePropertyFile = (repoPath: string, weightMs = 5_000) => ({
   file: repoPath,
   weightMs,
 });
-
-const PROPERTY_INVENTORY_TEST_TIMEOUT_MS = 60_000;
 
 const ALL = [
   makePropertyFile("packages/core/src/ai-edits/batchOverlap.test.ts"),

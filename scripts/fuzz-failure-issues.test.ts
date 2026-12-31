@@ -1180,6 +1180,7 @@ const plainFailureLog = [
   "packages/docx-core: starting 2 files: src/ops/a.property.test.ts, src/ops/b.test.ts",
   "::group::src/envelope.test.ts:",
   "(pass) envelope round-trips [1.00ms]",
+  "::endgroup::",
   "::group::src/ops/a.property.test.ts:",
   "error: expect(received).toBe(expected)",
   "::error file=packages/docx-core/src/ops/a.property.test.ts,line=12,col=3,title=error: expect(received).toBe(expected)::Expected: false%0AReceived: true",
@@ -1232,6 +1233,65 @@ test("a timed-out test across interleaved worker groups is not attributed to ano
         "extended property shards > every planned shard fits within its job's timeout",
       message:
         "extended property shards > every planned shard fits within its job's timeout failed",
+    },
+  ]);
+});
+
+test("group attribution stays unknown until every concurrent group closes, and handles stray or unclosed groups", () => {
+  // open A, open B, end, open C, (fail of B), end, end -> must NOT be filed under C
+  const staggered = [
+    "packages/core: starting 3 files: src/a.test.ts, src/b.test.ts, src/c.test.ts",
+    "::group::src/a.test.ts:",
+    "::group::src/b.test.ts:",
+    "::endgroup::",
+    "::group::src/c.test.ts:",
+    "(fail) b > timed out [5000.00ms]",
+    "::endgroup::",
+    "::endgroup::",
+    "::group::src/c.test.ts:",
+    "(fail) c > fails cleanly [10.00ms]",
+    "::endgroup::",
+  ].join("\n");
+  expect(plainFailures(staggered)).toEqual([
+    { file: null, title: "b > timed out", message: "b > timed out failed" },
+    {
+      file: "packages/core/src/c.test.ts",
+      title: "c > fails cleanly",
+      message: "c > fails cleanly failed",
+    },
+  ]);
+
+  // Stray ::endgroup:: never drops the open-group count below 0
+  const stray = [
+    "packages/core: starting 1 files: src/a.test.ts",
+    "::endgroup::",
+    "::endgroup::",
+    "::group::src/a.test.ts:",
+    "(fail) a > fails after stray endgroup [5.00ms]",
+    "::endgroup::",
+  ].join("\n");
+  expect(plainFailures(stray)).toEqual([
+    {
+      file: "packages/core/src/a.test.ts",
+      title: "a > fails after stray endgroup",
+      message: "a > fails after stray endgroup failed",
+    },
+  ]);
+
+  // An unclosed group keeps later bare failures unattributed rather than misattributed
+  const unclosed = [
+    "packages/core: starting 1 files: src/crashed.test.ts",
+    "::group::src/crashed.test.ts:",
+    "packages/cli: starting 1 files: src/later.test.ts",
+    "::group::src/later.test.ts:",
+    "(fail) later > bare failure [5.00ms]",
+    "::endgroup::",
+  ].join("\n");
+  expect(plainFailures(unclosed)).toEqual([
+    {
+      file: null,
+      title: "later > bare failure",
+      message: "later > bare failure failed",
     },
   ]);
 });
