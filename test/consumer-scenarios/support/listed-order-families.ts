@@ -868,6 +868,12 @@ type ListedOrderGapOptions = {
    * that at once, as a direct one removes a paragraph.
    */
   retracted: ReadonlySet<string>;
+  /**
+   * Paragraphs whose mark was pending insertion before the batch. A merge with
+   * explicit properties across one runs in planned right-to-left order like
+   * direct mode rather than refusing the second merge.
+   */
+  markInserted?: ReadonlySet<string>;
   difference: ListedOrderDifference;
 };
 
@@ -878,6 +884,7 @@ const knownPairs = ({
   mode,
   inBody,
   retracted,
+  markInserted,
   difference,
 }: ListedOrderGapOptions): { family: string; second: string }[] => {
   const placed: { id: string; kind: ListedOrderKind; at: number }[] = [];
@@ -896,11 +903,18 @@ const knownPairs = ({
       const apart = cellOf(rows[first.at]) !== cellOf(rows[second.at]);
       const steps = distanceOf(first.at, second.at);
       const pair = `${first.kind} ${apart ? BEYOND[steps] : steps}` as const;
+      const directMergeChain =
+        !apart &&
+        steps === "next" &&
+        (first.kind === "merge" || first.kind === "mergeSpaced") &&
+        second.kind === "mergeAligned" &&
+        markInserted?.has(rows[second.at]?.id ?? "") === true;
       const known = families.find(
         (entry) =>
           entry.difference === difference &&
           (coversMode(entry, mode) ||
-            (isRetracted && coversMode(entry, "direct"))) &&
+            ((isRetracted || directMergeChain) &&
+              coversMode(entry, "direct"))) &&
           (entry.containers?.includes(container) ?? true) &&
           entry.pairs[pair]?.includes(second.kind) === true,
       );
