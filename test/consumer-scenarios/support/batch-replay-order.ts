@@ -1192,10 +1192,7 @@ export const sequentialGroups = ({
     if (
       operation.type === "mergeBlockWithNext" &&
       "mergedParagraphProperties" in operation &&
-      operation["mergedParagraphProperties"] !== undefined &&
-      operation["mergedParagraphProperties"] !== null &&
-      typeof operation["mergedParagraphProperties"] === "object" &&
-      Object.keys(operation["mergedParagraphProperties"]).length > 0
+      operation["mergedParagraphProperties"] !== undefined
     )
       propertyMergedBlocks.add(id);
     if (
