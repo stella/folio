@@ -728,6 +728,7 @@ const annotationText = (value: string): string =>
 export const plainFailures = (log: string): PlainFailure[] => {
   const packagesOf = new Map<string, Set<string>>();
   let group: string | undefined;
+  let ambiguous = false;
   let annotation: { file: string; message: string } | undefined;
   let marked = false;
   const markedTitles = new Set<string>();
@@ -745,8 +746,21 @@ export const plainFailures = (log: string): PlainFailure[] => {
       continue;
     }
     const grouped = GROUP_LINE.exec(text);
-    if (grouped !== null || text === "::endgroup::") {
-      group = grouped?.[1];
+    if (grouped !== null) {
+      // Two concurrent batch workers can interleave `::group::` lines in one
+      // log. When a second group opens before the first closes, a bare `(fail)`
+      // line without an error annotation cannot be attributed safely.
+      if (group !== undefined || ambiguous) {
+        group = undefined;
+        ambiguous = true;
+      } else group = grouped[1];
+      annotation = undefined;
+      marked = false;
+      continue;
+    }
+    if (text === "::endgroup::") {
+      group = undefined;
+      ambiguous = false;
       annotation = undefined;
       marked = false;
       continue;

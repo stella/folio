@@ -1212,6 +1212,30 @@ test("a test that failed without a marker is read by its file and title", () => 
   expect(plainFailures("(pass) fine\n 1 pass\n 0 fail")).toEqual([]);
 });
 
+test("a timed-out test across interleaved worker groups is not attributed to another file", () => {
+  const interleaved = [
+    "packages/docx-core: starting 1 files: src/ops/__tests__/tables.property.test.ts",
+    ".: starting 1 files: scripts/property-areas.test.ts",
+    "::group::scripts/property-areas.test.ts:",
+    "::group::src/ops/__tests__/tables.property.test.ts:",
+    "(fail) extended property shards > every planned shard fits within its job's timeout [5265.17ms]",
+    "  ^ this test timed out after 5000ms.",
+    "::endgroup::",
+    "1 tests failed:",
+    "(fail) extended property shards > every planned shard fits within its job's timeout [5265.17ms]",
+    "::endgroup::",
+  ].join("\n");
+  expect(plainFailures(interleaved)).toEqual([
+    {
+      file: null,
+      title:
+        "extended property shards > every planned shard fits within its job's timeout",
+      message:
+        "extended property shards > every planned shard fits within its job's timeout failed",
+    },
+  ]);
+});
+
 test("a test that logged a marker is left to it; another failing test of its file is not", () => {
   const log = [
     "packages/docx-core: starting 1 files: src/ops/a.property.test.ts",
