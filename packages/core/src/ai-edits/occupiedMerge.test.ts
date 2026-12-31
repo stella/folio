@@ -402,3 +402,44 @@ for (const count of [3, 4]) {
     60000,
   );
 }
+
+test("an empty nested table counts as cell content and stays visible after acceptance", async () => {
+  const nested =
+    '</w:p><w:tbl><w:tblGrid><w:gridCol w:w="1000"/></w:tblGrid>' +
+    '<w:tr><w:tc><w:tcPr><w:shd w:val="clear" w:fill="FF0000"/></w:tcPr><w:p/></w:tc></w:tr>' +
+    "</w:tbl><w:p>";
+  const bytes = await packageWithRows(pending([text("A"), nested]));
+  const reviewer = await open(bytes);
+  reviewer.acceptAll();
+  const saved = await reviewer.toBuffer();
+  expect(await marks(saved)).toEqual([]);
+  expect(await readXml(saved)).toContain("FF0000");
+  const reopened = await FolioDocxReviewer.fromBuffer(saved);
+  expect(reopened.getChanges()).toEqual([]);
+  expect(
+    reopened.getContent().find((row) => row.text === "A")?.table?.rowSpan,
+  ).toBe(1);
+  expect(
+    reopened.getContent().some((row) => (row.table?.tableIndex ?? 0) > 0),
+  ).toBe(true);
+});
+
+test("deciding single merge records one by one stands alone without merging the empty prefix", async () => {
+  const bytes = await packageWithRows(pending([text("A"), "", text("X")]));
+  let current = bytes;
+  for (const id of [10, 11, 12]) {
+    const reader = await open(current);
+    expect(reader.acceptChange(id)).toBe(true);
+    current = new Uint8Array(await reader.toBuffer());
+  }
+  expect(await marks(current.slice().buffer)).toEqual([]);
+  const reopened = await open(current);
+  expect(
+    reopened.getChanges().filter((change) => change.type === "cellMerged"),
+  ).toEqual([]);
+  expect(visible(reopened)).toEqual([
+    [0, 1],
+    [1, 1],
+    [2, 1],
+  ]);
+});

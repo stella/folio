@@ -28,9 +28,8 @@ function blockHasMeaningfulContent(block: TableCellBlock): boolean {
     return true;
   }
   if (block.type === "table") {
-    return block.rows.some((row) =>
-      row.cells.some((cell) => tableCellHasMeaningfulContent(cell)),
-    );
+    // A nested table carries authored structure even when its cells are empty.
+    return true;
   }
   if (block.type === "blockSdt" || block.type === "blockCustomXml") {
     // The wrapper carries authored structure even when its children are empty.
