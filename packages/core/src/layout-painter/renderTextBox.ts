@@ -128,6 +128,8 @@ export function renderTextBoxFragment(
   containerEl.style.height = `${fragment.height}px`;
   containerEl.style.overflow = block.textWrap === "none" ? "visible" : "hidden";
   containerEl.style.boxSizing = "border-box";
+  // What lies behind the text of the box stays over its fill.
+  containerEl.style.isolation = "isolate";
 
   // Under the text of the story; a cell orders the layer it floats boxes in.
   if (block.wrapType === "behind" && context.insideTableCell !== true) {
