@@ -1818,7 +1818,11 @@ test("empty mergedParagraphProperties follows the product !== undefined rule in 
   const groups = sequentialGroups({
     mode: "tracked-changes",
     preRows,
-    joinsInto: new Map([["A", { survivor: "B", keepsWords: true }]]),
+    joinsInto: pendingJoinTargets({
+      rows: preRows,
+      markDeleted: new Set(["A"]),
+      wordsDeleted: new Set(),
+    }),
     applied: [insert, mergeEmpty],
   });
   assert.deepEqual(
