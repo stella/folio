@@ -4605,8 +4605,10 @@ const materialize = (
     | undefined;
   /** Suggested mode: the properties accepting a pending join gives the paragraph. */
   const joinedProperties = new Map<Expected, ShownProperties>();
-  /** The row emitted last, and whether words run on from it or before it. */
-  let runningOn: { row: ModelRow; words: boolean } | undefined;
+  /** The row emitted last, whether words run on from it, and the head of any pending join it continues. */
+  let runningOn:
+    | { row: ModelRow; words: boolean; pendingJoinHead?: ShownProperties }
+    | undefined;
   const boxed = (row: ModelRow): boolean =>
     row.inTextBoxOf !== undefined ||
     (row.pre !== undefined && model.inTextBox?.has(row.pre.id) === true);
@@ -4810,10 +4812,25 @@ const materialize = (
         (runningOn?.row.pre !== undefined &&
           model.joinSourceIds.has(runningOn.row.pre.id) &&
           sameContainer(runningOn.row.pre.table, row.pre?.table));
+      const pendingJoinHead: ShownProperties | undefined =
+        model.mode === "suggested" &&
+        runningOn?.row.pre !== undefined &&
+        model.joinSourceIds.has(runningOn.row.pre.id) &&
+        !runningOn.row.emptyJoinSource &&
+        sameContainer(runningOn.row.pre.table, row.pre?.table)
+          ? (runningOn.pendingJoinHead ?? {
+              fields: runningOn.row.fields,
+              listLineage: runningOn.row.listLineage,
+            })
+          : undefined;
       const words =
         segments.at(-1)?.text !== "" ||
         (segments.length === 1 && joinsPrevious && runningOn?.words === true);
-      runningOn = { row, words };
+      runningOn = {
+        row,
+        words,
+        ...(pendingJoinHead === undefined ? {} : { pendingJoinHead }),
+      };
       for (const [index, segment] of segments.entries()) {
         const firstHalf =
           index === 0 && segments.length > 1 ? row.firstHalfOfJoin : undefined;
@@ -4853,13 +4870,18 @@ const materialize = (
         // part; a part a pending join already reached keeps that one.
         const lastSegment = segments.at(-1);
         if (model.mode === "suggested" && !joinedProperties.has(host))
-          joinedProperties.set(host, {
-            fields:
-              segments.length === 1
-                ? row.fields
-                : (lastSegment?.split?.second ?? row.fields),
-            listLineage: row.listLineage,
-          });
+          joinedProperties.set(
+            host,
+            segments.length === 1 && pendingJoinHead !== undefined
+              ? pendingJoinHead
+              : {
+                  fields:
+                    segments.length === 1
+                      ? row.fields
+                      : (lastSegment?.split?.second ?? row.fields),
+                  listLineage: row.listLineage,
+                },
+          );
       }
     }
     for (const inserted of row.after) emit(inserted);
