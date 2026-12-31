@@ -20,7 +20,7 @@
       "seed": -1356552326,
       "path": "28:2:2:2:2:2:2:3:8:7:12:12",
       "digest": "3fcb5b0b",
-      "counterexample": "[{\"earlier\":[[{\"type\":\"merge\",\"at\":1},{\"type\":\"properties\",\"at\":0,\"properties\":{\"styleId\":\"Heading2\",\"numbering\":\"none\"}}]],\"batch\":[{\"type\":\"merge\",\"at\":11,\"properties\":{\"styleId\":\"Heading2\",\"numbering\":\"none\"}},{\"type\":\"insertBefore\",\"at\":11,\"styleId\":\"Heading2\"}]}]",
+      "counterexample": "[{\"earlier\":[[{\"type\":\"merge\",\"at\":1,\"properties\":undefined},{\"type\":\"properties\",\"at\":0,\"properties\":{\"styleId\":\"Heading2\",\"numbering\":\"none\"}}]],\"batch\":[{\"type\":\"merge\",\"at\":11,\"properties\":{\"styleId\":\"Heading2\",\"numbering\":\"none\"}},{\"type\":\"insertBefore\",\"at\":11,\"numbering\":undefined,\"styleId\":\"Heading2\"}]}]",
       "note": "#4621: a paragraph put before a merge in the same batch copies the surviving paragraph's properties",
       "date": "2026-12-31"
     }
