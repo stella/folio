@@ -8,6 +8,7 @@ const WHITE_LUMINANCE = 1;
 const CONTRAST_OFFSET = 0.05;
 
 export const AUTHORED_BACKGROUND_COLOR_VAR = "--doc-authored-background-color";
+const DARK_BACKGROUND_IMAGE_VAR = "--doc-dark-background-image";
 export const AUTHORED_TEXT_COLOR_VAR = "--doc-run-color";
 
 /** Paint a document text color and expose it to the dark-mode color transform. */
@@ -29,6 +30,24 @@ export const setAuthoredBackgroundColor = (
 ): void => {
   style.backgroundColor = color;
   style.setProperty(AUTHORED_BACKGROUND_COLOR_VAR, color);
+};
+
+/**
+ * Paint an OOXML gradient and expose what dark mode paints instead: the same
+ * gradient with each stop adapted as a solid background is in `editor.css`.
+ */
+export const setAuthoredBackgroundGradient = (
+  style: CSSStyleDeclaration,
+  gradientOf: (paintColor: (color: string) => string) => string,
+): void => {
+  style.backgroundImage = gradientOf((color) => color);
+  style.setProperty(
+    DARK_BACKGROUND_IMAGE_VAR,
+    gradientOf(
+      (color) =>
+        `oklch(from ${color} clamp(0, 1.22 - 0.95 * l, 1) calc(c * 0.6) h)`,
+    ),
+  );
 };
 
 /** The RGB channels a hex color shows over the page, or undefined for another color. */

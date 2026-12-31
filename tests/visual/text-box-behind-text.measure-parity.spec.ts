@@ -16,9 +16,22 @@ declare global {
 const BODY_TEXT = "Alpha beta";
 const BOX_TEXT = "Inside";
 const SHADING = "C6E0B4";
+/** WCAG AA for body text. */
+const READABLE_CONTRAST = 4.5;
 
 const FILLS = {
   solid: { type: "solid", color: { rgb: "FFF2CC" } },
+  gradient: {
+    type: "gradient",
+    gradient: {
+      type: "linear",
+      angle: 90,
+      stops: [
+        { position: 0, color: { rgb: "FFFFFF" } },
+        { position: 100_000, color: { rgb: "DCE6F2" } },
+      ],
+    },
+  },
 } as const satisfies Record<string, ShapeFill>;
 
 const paragraph = (text: string): Paragraph => ({
@@ -273,6 +286,65 @@ for (const renderer of RENDERERS) {
         return [...(context?.getImageData(0, 0, 1, 1).data ?? [])].slice(0, 3);
       }, shot.toString("base64"));
       expect(pixel).toEqual([0xc6, 0xe0, 0xb4]);
+    }
+  });
+}
+
+for (const [name, fill] of Object.entries(FILLS)) {
+  test(`legacy: text over a box with a ${name} fill keeps its light colors and is readable in dark mode`, async ({
+    page,
+  }) => {
+    const { body, box } = await open({
+      page,
+      renderer: "legacy",
+      content: PLACES.body(fill),
+    });
+    await expect(page.locator(".layout-textbox")).toHaveCSS(
+      name === "solid" ? "background-color" : "background-image",
+      name === "solid"
+        ? "rgb(255, 242, 204)"
+        : "linear-gradient(rgb(255, 255, 255) 0%, rgb(220, 230, 242) 100%)",
+    );
+    await page.evaluate(() => document.documentElement.classList.add("dark"));
+    for (const text of [body, box]) {
+      const contrast = await text.evaluate((element) => {
+        const boxEl = document.querySelector<HTMLElement>(".layout-textbox");
+        const context = document
+          .createElement("canvas")
+          .getContext("2d", { willReadFrequently: true });
+        if (!boxEl || !context) throw new TypeError("Missing painted box");
+        const luminance = (color: string) => {
+          context.fillStyle = color;
+          context.fillRect(0, 0, 1, 1);
+          const [red = 0, green = 0, blue = 0] = [
+            ...context.getImageData(0, 0, 1, 1).data,
+          ].map((channel) => {
+            const value = channel / 255;
+            return value <= 0.039_28
+              ? value / 12.92
+              : ((value + 0.055) / 1.055) ** 2.4;
+          });
+          return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+        };
+        const { backgroundColor, backgroundImage } = getComputedStyle(boxEl);
+        const fills =
+          backgroundImage === "none"
+            ? [backgroundColor]
+            : (backgroundImage.match(
+                /(?:rgba?|okl(?:ch|ab)|color)\([^()]*\)/gu,
+              ) ?? []);
+        const ink = luminance(getComputedStyle(element).color);
+        return Math.min(
+          ...fills.map((fillColor) => {
+            const paper = luminance(fillColor);
+            return (
+              (Math.max(ink, paper) + 0.05) / (Math.min(ink, paper) + 0.05)
+            );
+          }),
+        );
+      });
+      expect(contrast).toBeGreaterThanOrEqual(READABLE_CONTRAST);
+      expect(contrast).toBeLessThan(Number.POSITIVE_INFINITY);
     }
   });
 }

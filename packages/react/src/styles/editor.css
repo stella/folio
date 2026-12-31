@@ -377,6 +377,10 @@
       calc(c * 0.6) h
   ) !important;
 }
+/* A gradient carries its adapted stops: CSS cannot walk a list of colors. */
+.dark .layout-page [style*="--doc-dark-background-image"] {
+  background-image: var(--doc-dark-background-image) !important;
+}
 
 /* Tracked-change spans color from --tc-color (author colour), not
  * --doc-run-color, so invert that channel instead — otherwise the broad rule
