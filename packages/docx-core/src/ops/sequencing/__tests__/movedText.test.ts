@@ -4,6 +4,7 @@
  * ranges or trailing operations the batch applies.
  */
 
+import { Result } from "better-result";
 import { expect, test } from "bun:test";
 import * as fc from "fast-check";
 
@@ -28,7 +29,11 @@ import { createClient } from "../client";
 import { CLIENT_BATCH_KINDS } from "../clientBatchKinds";
 import type { DocumentBatch } from "../envelope";
 import { SEQUENCING_KERNEL } from "../kernel";
-import { insidePutAgain, type MovingBatch } from "../movedText";
+import {
+  insidePutAgain,
+  type MovingBatch,
+  rebaseWithMovedText,
+} from "../movedText";
 import { transformPosition } from "../position";
 import { createSequencer } from "../sequencer";
 
@@ -553,4 +558,91 @@ test("transformPosition preserves before/after affinity for a held position at a
     offset: 0,
     zeroWidthBefore: 0,
   });
+});
+
+test("rebaseWithMovedText keeps the exclusive end of a held deletion on the first half at a trailing split", () => {
+  const takenBack: MovingBatch = {
+    schema: DOCUMENT_OP_SCHEMA_VERSION,
+    baseRev: 0,
+    revision: 1,
+    actor: "local",
+    opId: "take-back",
+    moved: "move-1",
+    ops: [
+      {
+        type: DOCUMENT_OP_TYPES.DELETE_RANGE,
+        from: { story: OP_STORIES.MAIN, blockId: HOME, offset: 0 },
+        to: { story: OP_STORIES.MAIN, blockId: HOME, offset: 6 },
+      },
+    ],
+  };
+  const putAgain: MovingBatch = {
+    schema: DOCUMENT_OP_SCHEMA_VERSION,
+    baseRev: 1,
+    revision: 2,
+    actor: "local",
+    opId: "put-again",
+    moved: "move-1",
+    ops: [
+      {
+        type: DOCUMENT_OP_TYPES.INSERT_CONTENT,
+        at: { story: OP_STORIES.MAIN, blockId: OTHER, offset: 2 },
+        slice: {
+          content: [
+            { type: "run", content: [{ type: "text", text: "abcdef" }] },
+          ],
+          openStart: 0,
+          openEnd: 0,
+        },
+        newIds: { revision: [], control: [] },
+      },
+      {
+        type: DOCUMENT_OP_TYPES.SPLIT_BLOCK,
+        at: { story: OP_STORIES.MAIN, blockId: OTHER, offset: 5 },
+        newBlockId: "10000098",
+        newHalf: "second",
+      },
+    ],
+  };
+  const deletion: DocumentBatch = {
+    schema: DOCUMENT_OP_SCHEMA_VERSION,
+    baseRev: 0,
+    actor: "local",
+    opId: "del-c",
+    ops: [
+      {
+        type: DOCUMENT_OP_TYPES.DELETE_RANGE,
+        from: { story: OP_STORIES.MAIN, blockId: HOME, offset: 2 },
+        to: { story: OP_STORIES.MAIN, blockId: HOME, offset: 3 },
+      },
+    ],
+  };
+  const rebased = rebaseWithMovedText(
+    deletion,
+    [takenBack, putAgain],
+    (b, tail) => {
+      expect(tail).toHaveLength(0);
+      return Result.ok(b);
+    },
+  );
+  expect(rebased.isOk()).toBe(true);
+  if (!rebased.isOk()) return;
+  expect(rebased.value.followed).toBe(true);
+  expect(rebased.value.batch.ops).toEqual([
+    {
+      type: DOCUMENT_OP_TYPES.DELETE_RANGE,
+      from: {
+        story: OP_STORIES.MAIN,
+        blockId: OTHER,
+        offset: 4,
+        zeroWidthBefore: 0,
+      },
+      to: {
+        story: OP_STORIES.MAIN,
+        blockId: OTHER,
+        offset: 5,
+        zeroWidthBefore: 0,
+      },
+    },
+  ]);
 });

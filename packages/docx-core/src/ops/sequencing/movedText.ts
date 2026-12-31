@@ -143,9 +143,14 @@ const withMovedText = (
 ): DocumentBatch | undefined => {
   const [first, ...seams] = batch.ops;
   if (first === undefined || !seams.every(isSeamJoin)) return undefined;
-  const follow = (point: TextPosition): TextPosition | undefined => {
+  const follow = (
+    point: TextPosition,
+    affinity: "before" | "after" = "after",
+  ): TextPosition | undefined => {
     const inside = insideTakenBack(point, takenBack);
-    return inside === undefined ? undefined : insidePutAgain(putAgain, inside);
+    return inside === undefined
+      ? undefined
+      : insidePutAgain(putAgain, inside, affinity);
   };
   let edit: DocumentOp;
   let by: number;
@@ -164,7 +169,7 @@ const withMovedText = (
     by = at.offset - first.at.offset;
   } else if (first.type === DOCUMENT_OP_TYPES.DELETE_RANGE) {
     const from = follow(first.from);
-    const to = follow(first.to);
+    const to = follow(first.to, "before");
     if (from === undefined || to === undefined) return undefined;
     edit = { ...first, from, to };
     by = from.offset - first.from.offset;
