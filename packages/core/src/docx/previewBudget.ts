@@ -30,7 +30,16 @@
  * with.
  */
 
+import { XmlResourceLimitError } from "@stll/docx-core/xml/limits";
+
 import type { Image } from "../types/document";
+import { type XmlElement, xmlLength } from "./xmlParser";
+
+/**
+ * A package's bound on captured groups: the score of each times the groups
+ * around it. Far above what documents in use hold.
+ */
+export const NESTED_CAPTURE_LIMIT_CHARACTERS = 1_000_000;
 
 /**
  * A preview the model carries as image data in `src`.
@@ -179,7 +188,7 @@ type SourceBackedKindName = {
  * change what the budget does to a descriptor.
  */
 export type PreviewBudgetOverrides = Partial<
-  Record<SourceBackedKindName, number>
+  Record<SourceBackedKindName | "nestedCaptures", number>
 >;
 
 /**
@@ -208,6 +217,8 @@ export type PreviewLedger = {
    * so it spends no allowance. Walks only `discarded`.
    */
   readonly release: (discarded: unknown) => void;
+  /** Charge a captured group before its content is read with the result. */
+  readonly withinCapture: (group: XmlElement) => PreviewLedger;
 };
 
 /** One parse's ledger, and the budget that charges it. */
@@ -243,7 +254,10 @@ type LedgerEntry = {
  * retaining more than the cap; the budget's tests pin that a package's ledger
  * holds exactly the previews its model carries.
  */
-export const createPackagePreviewBudget = (): PackagePreviewBudget => {
+export const createPackagePreviewBudget = (
+  allowed: number = NESTED_CAPTURE_LIMIT_CHARACTERS,
+): PackagePreviewBudget => {
+  let observed = 0;
   const entries: LedgerEntry[] = [];
   const registered = new WeakSet<object>();
   const released = new WeakSet<object>();
@@ -268,25 +282,37 @@ export const createPackagePreviewBudget = (): PackagePreviewBudget => {
       release(child, seen);
     }
   };
-  return {
-    ledger: {
-      svgImage: (kind, svg, frame) => {
-        const { srcPrefix, mimeType, filename } = PREVIEW_KINDS[kind];
-        const image: Image = {
-          type: "image",
-          src: `${srcPrefix}${encodeURIComponent(svg)}`,
-          mimeType,
-          filename,
-          ...frame,
-        };
-        entries.push({ kind, image });
-        registered.add(image);
-        return image;
-      },
-      release: (discarded) => {
-        release(discarded, new WeakSet());
-      },
+  const ledgerWithin = (around: number): PreviewLedger => ({
+    svgImage: (kind, svg, frame) => {
+      const { srcPrefix, mimeType, filename } = PREVIEW_KINDS[kind];
+      const image: Image = {
+        type: "image",
+        src: `${srcPrefix}${encodeURIComponent(svg)}`,
+        mimeType,
+        filename,
+        ...frame,
+      };
+      entries.push({ kind, image });
+      registered.add(image);
+      return image;
     },
+    release: (discarded) => {
+      release(discarded, new WeakSet());
+    },
+    withinCapture: (group) => {
+      if (around > 0) observed += xmlLength(group) * around;
+      if (observed > allowed)
+        throw new XmlResourceLimitError({
+          message: "This document exceeds the limit for grouped drawings.",
+          limit: "captured-drawings",
+          observed,
+          allowed,
+        });
+      return ledgerWithin(around + 1);
+    },
+  });
+  return {
+    ledger: ledgerWithin(0),
     enforce: (overrides = {}) => {
       const remaining = new Map<SourceBackedKindName, number>();
       for (const { kind, image } of entries) {
@@ -311,8 +337,8 @@ export const createPackagePreviewBudget = (): PackagePreviewBudget => {
 };
 
 /**
- * A ledger for a read that builds no package: one part parsed on its own,
- * whose previews no package budget charges.
+ * A ledger for a read that builds no package: one part parsed on its own, as
+ * a save does, whose previews and captures no package budget charges.
  */
 export const standalonePreviewLedger = (): PreviewLedger =>
-  createPackagePreviewBudget().ledger;
+  createPackagePreviewBudget(Infinity).ledger;

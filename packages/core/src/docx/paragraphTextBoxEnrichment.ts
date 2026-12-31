@@ -852,6 +852,7 @@ const parseVmlTextBoxShape = (
   const anchor = parseVmlTextAnchor(textBoxStyle["v-text-anchor"]);
   const fill = parseVmlFill(shapeEl);
   const outline = parseVmlOutline(shapeEl);
+  const captured = hasOtherVmlDrawing(pictEl, shapeEl, contentEl);
   const shape: Shape = {
     type: "shape",
     shapeType: "textBox",
@@ -869,7 +870,7 @@ const parseVmlTextBoxShape = (
         numbering,
         rels,
         media,
-        previews,
+        captured ? previews.withinCapture(pictEl) : previews,
         context,
       ),
       ...(margins === undefined ? {} : { margins }),
@@ -895,7 +896,7 @@ const parseVmlTextBoxShape = (
     };
   }
   const item: ShapeContent = { type: "shape", shape };
-  if (hasOtherVmlDrawing(pictEl, shapeEl, contentEl)) {
+  if (captured) {
     item.alternateContent = refingerprintShapeAlternateContent(
       shape,
       captureVerbatimXml(cloneWithXmlnsDeclarations(pictEl, {})),
