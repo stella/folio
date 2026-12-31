@@ -33,7 +33,10 @@
 import { XmlResourceLimitError } from "@stll/docx-core/xml/limits";
 
 import type { Image } from "../types/document";
-import { impliesCellParagraph } from "./cellParagraphs";
+import {
+  impliesCellParagraph,
+  isWordprocessingElement,
+} from "./cellParagraphs";
 import {
   getLocalName,
   NAMESPACES,
@@ -53,15 +56,26 @@ const LEAST_ATTRIBUTE_SCORE = 40;
 /** The weight of a group with no group around it. */
 export const OUTERMOST_WEIGHT = 0.05;
 
-/** Longer than every name and namespace a save may write in another's place. */
-const UNCOUNTED_LENGTH = 128;
-const UNCOUNTED_ID_DECLARATIONS = 8;
-const beyond = (text: string): number =>
-  Math.max(0, text.length - UNCOUNTED_LENGTH);
+/** A declaration, however short: a save spells one namespace for another. */
+const LEAST_DECLARATION_SCORE = 100;
+/** What an element's own score covers of its name and of a paragraph's id. */
+const COVERED_NAME_LENGTH = 40;
+const COVERED_ID_LENGTH = 64;
+/** An unusable id is replaced by one of this length. */
+const LEAST_ID_LENGTH = 8;
+/** What a group's elements cover of the declarations written on it. */
+const COVERED_GROUP_DECLARATIONS_LENGTH = 2000;
+/** Room for the id namespace on a paragraph that declares namespaces. */
+const PARAGRAPH_DECLARATIONS_SCORE = 200;
+const beyond = (length: number, covered: number): number =>
+  Math.max(0, length - covered);
 
 /**
- * What a group holds, counted so that a save cannot raise it: `inherited` are
- * the declarations it uses from around it, its own are a save's to write.
+ * What a group holds, counted so that a save cannot raise it: whatever a save
+ * may write is charged whether it is there or not. That is a cell's missing
+ * paragraph, a paragraph's ids with the namespace they need, and declarations
+ * on the group itself: those in `inherited`, which it takes from around it,
+ * and a covered amount of others and of the one its paragraphs' ids need.
  */
 const captureScore = (
   node: XmlElement,
@@ -69,33 +83,40 @@ const captureScore = (
 ): number => {
   if (node.type === "text") return String(node.text ?? "").length;
   const { name: tag = "", attributes = {}, elements = [] } = node;
-  let score = ELEMENT_SCORE + beyond(tag);
-  // A save writes the paragraph, under the cell's prefix.
-  if (impliesCellParagraph(node)) score += ELEMENT_SCORE + beyond(tag);
-  // What a save may write: these once each, the declaration their prefix needs
-  // under a prefix of its choice, and any usual declaration.
-  const kept = new Set(["xml:space", "{w14}paraId", "{w14}textId"]);
-  let idDeclarations = 0;
+  const element = ELEMENT_SCORE + beyond(tag.length, COVERED_NAME_LENGTH);
+  let score = impliesCellParagraph(node) ? element * 2 : element;
+  const isParagraph = isWordprocessingElement(node, "p");
+  const ids = new Set(isParagraph ? ["paraId", "textId"] : []);
+  let declares = false;
+  const lengths = { idDeclarations: 0, groupDeclarations: 0 };
   for (const [name, value] of Object.entries({ ...attributes, ...inherited })) {
     const text = String(value);
+    const length = name.length + text.length;
     if (/^xmlns(?::|$)/u.test(name)) {
+      declares = true;
       if (
-        OOXML_NAMESPACE_SCOPE.bindings.get(name.slice(6)) === text ||
-        (inherited !== undefined && inherited[name] === undefined)
-      )
-        continue;
-      if (text === NAMESPACES.w14) idDeclarations += 1;
-      if (text !== NAMESPACES.w14 || idDeclarations > UNCOUNTED_ID_DECLARATIONS)
-        score += LEAST_ATTRIBUTE_SCORE;
-      score += beyond(name) + beyond(text);
-      continue;
-    }
-    const isId = resolveAttributeNamespaceUri(node, name) === NAMESPACES.w14;
-    score += beyond(name);
-    if (kept.delete(isId ? `{w14}${getLocalName(name)}` : name))
-      score += beyond(text);
-    else score += Math.max(LEAST_ATTRIBUTE_SCORE, text.length);
+        inherited !== undefined &&
+        (!Object.hasOwn(inherited, name) || text === NAMESPACES.w14)
+      ) {
+        // A save may write any usual declaration on the group: a fixed few.
+        if (OOXML_NAMESPACE_SCOPE.bindings.get(name.slice(6)) !== text)
+          lengths.groupDeclarations += length;
+      } else if (isParagraph && value === NAMESPACES.w14)
+        lengths.idDeclarations += length;
+      else score += Math.max(LEAST_DECLARATION_SCORE, length);
+    } else if (
+      resolveAttributeNamespaceUri(node, name) === NAMESPACES.w14 &&
+      ids.delete(getLocalName(name))
+    )
+      score += beyond(
+        name.length + Math.max(LEAST_ID_LENGTH, text.length),
+        COVERED_ID_LENGTH,
+      );
+    else score += Math.max(LEAST_ATTRIBUTE_SCORE, length);
   }
+  if (isParagraph && declares)
+    score += Math.max(PARAGRAPH_DECLARATIONS_SCORE, lengths.idDeclarations);
+  score += beyond(lengths.groupDeclarations, COVERED_GROUP_DECLARATIONS_LENGTH);
   return elements.reduce((sum, child) => sum + captureScore(child), score);
 };
 

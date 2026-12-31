@@ -31,13 +31,20 @@ import { parseXml } from "../docx/xmlParser";
 const OFFICE =
   "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 const NAMESPACES = `xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml" xmlns:r="${OFFICE}"`;
+const W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+const W14 = "http://schemas.microsoft.com/office/word/2010/wordml";
 const MESSAGE = "This document exceeds the limit for grouped drawings.";
 
 /** What one element is charged, stated here rather than read. */
 const ELEMENT_SCORE = 200;
-/** The characters of a name or a namespace that are not counted. */
-const UNCOUNTED = 128;
-const LONG = "x".repeat(500);
+/** What an element's score covers of its name, and of each paragraph id. */
+const COVERED_NAME = 40;
+const COVERED_ID = 64;
+/** What a group covers of the declarations written on it. */
+const COVERED_DECLARATIONS = 2000;
+/** Text of a length that keeps a twentieth of the score a whole number. */
+const upTo = (total: number, beside: string): string =>
+  "x".repeat(Math.max(0, total - beside.length));
 
 /** What a group is charged, from markup spelled as the tests spell it. */
 const charge = (pict: string, around: number): number => {
@@ -50,7 +57,8 @@ const charge = (pict: string, around: number): number => {
   for (const [, name = "", value = ""] of pict.matchAll(
     / ([\w:]+)="([^"]*)"/gu,
   ))
-    if (!/^(?:w14:|xmlns)/u.test(name)) score += Math.max(40, value.length);
+    if (!/^(?:w14:|xmlns)/u.test(name))
+      score += Math.max(40, name.length + value.length);
   return Math.round(score * (around === 0 ? OUTERMOST_WEIGHT : around));
 };
 
@@ -272,7 +280,7 @@ describe("nested captured groups", () => {
       name: "a cell that ends in another namespace's paragraph",
       markup:
         '<w:tbl><w:tblPr/><w:tblGrid><w:gridCol/></w:tblGrid><w:tr><w:tc><w:p xmlns:w="urn:example:w"/></w:tc></w:tr></w:tbl>',
-      closing: ELEMENT_SCORE + 40,
+      closing: ELEMENT_SCORE + 100,
     },
     {
       name: "deleted live text",
@@ -412,50 +420,126 @@ describe("nested captured groups", () => {
   });
 
   test.each([
-    { name: "an attribute value", attribute: `title="${LONG}"`, score: 500 },
     {
-      name: "a namespace declared in the group",
-      attribute: `xmlns:x="${LONG}"`,
-      score: 40 + 500 - UNCOUNTED,
-    },
-    {
-      name: "a namespace declared around the group",
-      attribute: 'far:a="v"',
-      score: 40 + 500 - UNCOUNTED + 40,
-    },
-    {
-      name: "a space mode",
-      attribute: `xml:space="${LONG}"`,
-      score: 500 - UNCOUNTED,
-    },
-    {
-      name: "a paragraph id",
-      attribute: `w14:paraId="${LONG}"`,
-      score: 500 - UNCOUNTED,
+      name: "an attribute value",
+      attribute: `title="${upTo(500, "title")}"`,
+      score: 500,
     },
     {
       name: "an attribute name",
-      attribute: `${LONG}="v"`,
-      score: 40 + 500 - UNCOUNTED,
+      attribute: `${upTo(500, "v")}="v"`,
+      score: 500,
     },
     {
-      name: "a repeated id",
-      attribute: 'w14:textId="1" same:textId="1"',
+      name: "a space mode",
+      attribute: `xml:space="${upTo(500, "xml:space")}"`,
+      score: 500,
+    },
+    {
+      name: "a declaration",
+      attribute: `xmlns:x="${upTo(500, "xmlns:x")}"`,
+      score: 500,
+    },
+    {
+      name: "a usual declaration",
+      attribute: 'xmlns:v="urn:schemas-microsoft-com:vml"',
+      score: 100,
+    },
+    {
+      name: "an id of something other than a paragraph",
+      attribute: 'w14:paraId="1"',
       score: 40,
     },
-  ])("the length of $name counts", async ({ attribute, score }) => {
+  ])("$name in a nested group counts", async ({ attribute, score }) => {
     const nested = chain(2, "Text");
-    const inner = nested.xml.lastIndexOf(
-      "<v:oval",
-      nested.xml.indexOf("after"),
-    );
-    // Around the group, so that the group inherits what it uses.
-    const body = `${nested.xml.slice(0, inner)}<v:oval ${attribute}${nested.xml.slice(inner + "<v:oval".length)}`;
+    const at = nested.xml.lastIndexOf("<v:oval", nested.xml.indexOf("after"));
     await expectScore(
       await packageOf({
-        body: body.replace(
+        body: `${nested.xml.slice(0, at)}<v:oval ${attribute}${nested.xml.slice(at + "<v:oval".length)}`,
+      }),
+      nested.score + score + Math.round(score * OUTERMOST_WEIGHT),
+    );
+  });
+
+  test.each([
+    {
+      name: "a long id",
+      attributes: `w14:paraId="${upTo(500 + COVERED_ID, "w14:paraId")}"`,
+      score: 500,
+    },
+    {
+      name: "an id written twice",
+      attributes: `xmlns:same="${W14}" same:paraId="1" w14:paraId="1"`,
+      // Declaring paragraphs are charged the declaration a save may add.
+      score: 200 + 40,
+    },
+    {
+      name: "a long prefix for the id namespace",
+      attributes: `xmlns:${upTo(500, `xmlns:${W14}`)}="${W14}"`,
+      score: 500,
+    },
+  ])("$name on a nested paragraph counts", async ({ attributes, score }) => {
+    const nested = chain(2, "Text");
+    const at = nested.xml.lastIndexOf("<w:p ", nested.xml.indexOf("Text"));
+    const end = nested.xml.indexOf(">", at);
+    const plain = `${nested.xml.slice(0, at)}<w:p${nested.xml.slice(end)}`;
+    await expectScore(await packageOf({ body: plain }), nested.score);
+    await expectScore(
+      await packageOf({
+        body: `${nested.xml.slice(0, at)}<w:p ${attributes}${nested.xml.slice(end)}`,
+      }),
+      nested.score + score + Math.round(score * OUTERMOST_WEIGHT),
+    );
+  });
+
+  test("a declaration a nested group takes from around it counts", async () => {
+    const nested = chain(2, "Text");
+    const at = nested.xml.lastIndexOf("<v:oval", nested.xml.indexOf("after"));
+    const score = 40 + 500;
+    await expectScore(
+      await packageOf({
+        body: `${nested.xml.slice(0, at)}<v:oval far:a="v"${nested.xml.slice(at + "<v:oval".length)}`.replace(
           "<w:p ",
-          `<w:p xmlns:far="${LONG}" xmlns:same="http://schemas.microsoft.com/office/word/2010/wordml" `,
+          `<w:p xmlns:far="${upTo(500, "xmlns:far")}" `,
+        ),
+      }),
+      nested.score + score + Math.round(score * OUTERMOST_WEIGHT),
+    );
+  });
+
+  test("declarations on a nested group count past what it covers", async () => {
+    const nested = chain(2, "Text");
+    const at = nested.xml.lastIndexOf("<w:pict>") + "<w:pict".length;
+    const declared = COVERED_DECLARATIONS + 500;
+    const usual = "urn:schemas-microsoft-com:vml";
+    await expectScore(
+      await packageOf({
+        body: `${nested.xml.slice(0, at)} xmlns:v="${usual}" xmlns:x="${upTo(declared, "xmlns:x")}"${nested.xml.slice(at)}`,
+      }),
+      // The group around it counts them as it does those of any element.
+      nested.score + 500 + (declared + 100) * OUTERMOST_WEIGHT,
+    );
+  });
+
+  test("the paragraph a cell lacks counts with the length of the cell's prefix", async () => {
+    const nested = chain(2, "Text");
+    const at = nested.xml.lastIndexOf("<w:p ", nested.xml.indexOf("Text"));
+    // A length that keeps a twentieth of the score a whole number.
+    const prefix = "x".repeat(536);
+    const name = `${prefix}:tc`;
+    const declaration = ` xmlns:${prefix}="${W}"`;
+    const table = `<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="4000"/></w:tblGrid><w:tr><${name}/></w:tr></w:tbl>`;
+    const score =
+      5 * ELEMENT_SCORE +
+      40 +
+      2 * (ELEMENT_SCORE + name.length - COVERED_NAME) +
+      declaration.length -
+      ' =""'.length;
+    await expectScore(
+      await packageOf({
+        body: `${nested.xml.slice(0, at)}${table}${nested.xml.slice(at)}`.replace(
+          "<w:p ",
+          `<w:p${declaration} `,
         ),
       }),
       nested.score + score + Math.round(score * OUTERMOST_WEIGHT),
@@ -465,10 +549,11 @@ describe("nested captured groups", () => {
   test("the length of an element name counts", async () => {
     const nested = chain(2, "Text");
     const at = nested.xml.lastIndexOf("<v:oval", nested.xml.indexOf("after"));
-    const score = ELEMENT_SCORE + "v:".length + 500 - UNCOUNTED;
+    const name = `v:${upTo(COVERED_NAME + 500, "v:")}`;
+    const score = ELEMENT_SCORE + 500;
     await expectScore(
       await packageOf({
-        body: `${nested.xml.slice(0, at)}<v:${LONG}/>${nested.xml.slice(at)}`,
+        body: `${nested.xml.slice(0, at)}<${name}/>${nested.xml.slice(at)}`,
       }),
       nested.score + score + Math.round(score * OUTERMOST_WEIGHT),
     );
