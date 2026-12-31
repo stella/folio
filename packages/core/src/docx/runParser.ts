@@ -97,7 +97,11 @@ import {
   shouldPreserveRawShapeDrawing,
 } from "./shapeParser";
 import type { StyleMap } from "./styleParser";
-import { isTextBoxDrawing } from "./textBoxParser";
+import {
+  isTextBoxDrawing,
+  type TextBoxDrawing,
+  textBoxSources,
+} from "./textBoxParser";
 import { parseThemeColorAttribute } from "./themeColorAttribute";
 import { resolveThemeFontRef } from "./themeParser";
 import { parsePropertyChangeInfo } from "./trackedChangeInfo";
@@ -105,6 +109,7 @@ import { captureVerbatimXml } from "./verbatimCapture";
 import {
   parseVmlImageContent,
   shouldPreserveRawVmlPict,
+  vmlTextBoxParts,
 } from "./vmlImageParser";
 import {
   cloneWithXmlnsDeclarations,
@@ -1057,6 +1062,48 @@ const preserveOnlyDrawing = (
 });
 
 /**
+ * A text box kept as its markup until the text-box pass exchanges it for a
+ * shape. The markup is written out when it is first read: an exchanged box is
+ * never captured, and nested ones reach the capture limit before any capture.
+ */
+const preservedTextBox = (
+  kept: XmlElement,
+  rootXmlns: Record<string, string>,
+  box: TextBoxDrawing,
+): DrawingContent => {
+  const carrier = preserveOnlyDrawing("");
+  const property = { configurable: true, enumerable: true };
+  Object.defineProperty(carrier, "rawXml", {
+    ...property,
+    get: () => {
+      const value = captureVerbatimXml(
+        cloneWithXmlnsDeclarations(kept, rootXmlns),
+      );
+      // A plain value from here on, which lets go of the source.
+      Object.defineProperty(carrier, "rawXml", {
+        ...property,
+        writable: true,
+        value,
+      });
+      return value;
+    },
+  });
+  textBoxSources.set(carrier, box);
+  return carrier;
+};
+
+/** Artwork kept as its markup, unless the text-box pass reads a box in it. */
+const preservedArtwork = (
+  drawing: XmlElement,
+  rootXmlns: Record<string, string>,
+): DrawingContent =>
+  isTextBoxDrawing(drawing) || vmlTextBoxParts(drawing) !== null
+    ? preservedTextBox(drawing, rootXmlns, { drawing })
+    : preserveOnlyDrawing(
+        captureVerbatimXml(cloneWithXmlnsDeclarations(drawing, rootXmlns)),
+      );
+
+/**
  * Parse drawing content (w:drawing).
  *
  * Dispatches by graphicData payload:
@@ -1264,9 +1311,7 @@ function parseRunContents(
       case "drawing": {
         // Drawing/image
         const drawing = parseDrawingContent(child, rels, media, previews);
-        if (drawing) {
-          contents.push(drawing);
-        }
+        contents.push(drawing ?? preservedArtwork(child, rootXmlns));
         break;
       }
 
@@ -1288,13 +1333,8 @@ function parseRunContents(
         }
         // A VML shape with no image relationship still paints; the serializer
         // emits DrawingML only, so raw replay is the sole way to keep it.
-        if (shouldPreserveRawVmlPict(child)) {
-          contents.push(
-            preserveOnlyDrawing(
-              captureVerbatimXml(cloneWithXmlnsDeclarations(child, rootXmlns)),
-            ),
-          );
-        }
+        if (shouldPreserveRawVmlPict(child))
+          contents.push(preservedArtwork(child, rootXmlns));
         break;
       }
 
@@ -1478,6 +1518,8 @@ function parseRunContents(
                   }
                 }
                 contents.push(innerDrawing);
+              } else if (!isSoleBranchChild(targetEl, innerChild)) {
+                contents.push(preservedArtwork(innerChild, rootXmlns));
               }
             } else if (innerName === "pict") {
               // A VML picture in the chosen Choice (no Fallback image present).
@@ -1489,10 +1531,16 @@ function parseRunContents(
                 rootXmlns,
               );
               if (innerVml) {
-                innerVml.rawXml = captureVerbatimXml(
-                  cloneWithXmlnsDeclarations(child, rootXmlns),
-                );
+                if (isSoleBranchChild(targetEl, innerChild))
+                  innerVml.rawXml = captureVerbatimXml(
+                    cloneWithXmlnsDeclarations(child, rootXmlns),
+                  );
                 contents.push(innerVml);
+              } else if (
+                !isSoleBranchChild(targetEl, innerChild) &&
+                shouldPreserveRawVmlPict(innerChild)
+              ) {
+                contents.push(preservedArtwork(innerChild, rootXmlns));
               }
             } else {
               // Parse one selected child at a time so text and preserved visual
@@ -1512,21 +1560,28 @@ function parseRunContents(
 
         // Every branch declined: without this the whole block, both
         // alternatives included, would leave no trace in the model and vanish
-        // on save. A text-box drawing in either branch is excluded because
-        // `enrichParagraphTextBoxes` rebuilds it as an editable shape, and
-        // preserving it here too would emit the shape twice.
-        const hasTextBoxBranch = [choiceEl, fallbackEl].some((branch) =>
-          getChildElements(branch).some(
-            (element) =>
-              getLocalName(element.name) === "drawing" &&
-              isTextBoxDrawing(element),
-          ),
-        );
-        if (contents.length === contentsBeforeAlternate && !hasTextBoxBranch) {
+        // on save.
+        if (contents.length === contentsBeforeAlternate) {
+          const box = [choiceEl, fallbackEl]
+            .map((branch) => {
+              const drawing = getChildElements(branch).find(
+                (element) =>
+                  getLocalName(element.name) === "drawing" &&
+                  isTextBoxDrawing(element),
+              );
+              return branch && drawing && isSoleBranchChild(branch, drawing)
+                ? { drawing, alternateContent: { element: child, branch } }
+                : undefined;
+            })
+            .find((source) => source !== undefined);
           contents.push(
-            preserveOnlyDrawing(
-              captureVerbatimXml(cloneWithXmlnsDeclarations(child, rootXmlns)),
-            ),
+            box
+              ? preservedTextBox(child, rootXmlns, box)
+              : preserveOnlyDrawing(
+                  captureVerbatimXml(
+                    cloneWithXmlnsDeclarations(child, rootXmlns),
+                  ),
+                ),
           );
         }
         break;

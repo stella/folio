@@ -293,8 +293,7 @@ export type VmlTextBoxParts = {
 /**
  * The text box a `w:pict` draws, when the text-box enrichment rebuilds it as
  * an editable shape: a sized VML shape holding a `v:textbox` with its
- * `w:txbxContent`. A text box without one of those is kept verbatim by the
- * run parser instead, so the two owners never both or neither claim it.
+ * `w:txbxContent`. A text box without one of those stays verbatim.
  */
 export const vmlTextBoxParts = (
   pictElement: XmlElement,
@@ -322,12 +321,10 @@ export const vmlTextBoxParts = (
  * Whether a `w:pict` that resolved to no image must still be kept verbatim.
  *
  * VML has no serializer of its own, so an unresolved `w:pict` is only ever
- * preserved or lost. One owner is excluded: a text box the text-box
- * enrichment pass rebuilds as an editable shape ({@link vmlTextBoxParts}),
- * which preserving here as well would emit twice. Any other text box is
- * kept here, since nothing else would keep it.
+ * preserved or lost. A text box is kept too: the text-box pass exchanges the
+ * ones it reaches for editable shapes ({@link vmlTextBoxParts}).
  *
- * A watermark shape is not a second exclusion. Declining for one was a guess
+ * A watermark shape is not excluded either. Declining for one was a guess
  * about another module, and `watermarkParser` claims by a far narrower rule
  * than `isWatermarkShape` states: a direct `v:shape` child of a `w:pict`,
  * carrying a non-empty `v:textpath` or a `v:imagedata`, alone in its paragraph,
@@ -338,10 +335,7 @@ export const vmlTextBoxParts = (
  * the paragraph it detached, so this predicate need not guess who claimed what.
  */
 export function shouldPreserveRawVmlPict(pictElement: XmlElement): boolean {
-  if (findDeep(pictElement, "v", "textbox")) {
-    return vmlTextBoxParts(pictElement) === null;
-  }
-  return VML_DRAWABLE_SHAPES.some(
+  return ["textbox", ...VML_DRAWABLE_SHAPES].some(
     (localName) => findDeep(pictElement, "v", localName) !== null,
   );
 }
@@ -480,28 +474,3 @@ export function parseVmlImageContent(
     ? previewDrawing(pictElement, preview, rootXmlns, previews)
     : null;
 }
-
-/**
- * Whether the run parser turns this `w:pict` into run content of its own.
- *
- * Exactly one owner may represent a `w:pict`: the run parser, whose drawing
- * carries the whole element as captured XML, or the text-box enrichment pass,
- * which rebuilds one `v:textbox` as an editable shape. Two owners write the
- * same artwork twice, and when the pict holds text, the saved document says it
- * twice.
- *
- * The enrichment asks this rather than re-deriving the answer from the markup:
- * its own reading (`v:imagedata` present) named only the picture path, so a
- * `v:group` claimed by the preview path was represented by both owners. It
- * reads the two decisions {@link parseVmlImageContent} makes without building
- * either result: a preview built here would be registered against the package
- * budget for a drawing the model never holds.
- */
-export const isVmlPictParsedByRunParser = (
-  pictElement: XmlElement,
-  rels: RelationshipMap | null,
-  media: Map<string, MediaFile> | null,
-): boolean =>
-  vmlPictPicture(pictElement, rels, media) !== null ||
-  vmlPictPreview(pictElement) !== null ||
-  shouldPreserveRawVmlPict(pictElement);

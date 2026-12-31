@@ -4756,8 +4756,7 @@
       "disposition": "modelled"
     },
     "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}drawing|{http://schemas.openxmlformats.org/wordprocessingml/2006/main}CT_Drawing@{urn:example:container-survival}probe": {
-      "disposition": "dropped",
-      "reason": "containerNotKept"
+      "disposition": "captured-verbatim"
     },
     "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}drawing|{http://schemas.openxmlformats.org/wordprocessingml/2006/main}CT_Drawing/{http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing}anchor": {
       "disposition": "modelled"
@@ -7747,8 +7746,7 @@
       "disposition": "captured-verbatim"
     },
     "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}r|{http://schemas.openxmlformats.org/wordprocessingml/2006/main}CT_R/{http://schemas.openxmlformats.org/wordprocessingml/2006/main}drawing": {
-      "disposition": "dropped",
-      "reason": "neverParsed"
+      "disposition": "modelled"
     },
     "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}r|{http://schemas.openxmlformats.org/wordprocessingml/2006/main}CT_R/{http://schemas.openxmlformats.org/wordprocessingml/2006/main}endnoteRef": {
       "disposition": "captured-verbatim"

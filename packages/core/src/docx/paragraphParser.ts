@@ -154,14 +154,12 @@ import {
 } from "./splitRevisionPieces";
 import { hasAttributeAnySpelling } from "./strictNames";
 import type { StyleMap } from "./styleParser";
-import { scanRunForTextBoxDrawings } from "./textBoxParser";
 import {
   parsePropertyChangeInfo,
   parseTrackedChangeInfo,
 } from "./trackedChangeInfo";
 import { readUnnamedParagraphId } from "./unnamedParagraphIds";
 import { captureVerbatimXml } from "./verbatimCapture";
-import { isVmlPictParsedByRunParser } from "./vmlImageParser";
 import {
   cloneElement,
   findChild,
@@ -1472,49 +1470,6 @@ const restoreInlineWrapper = (
   return wrapper;
 };
 
-/**
- * Whether a run is worth keeping once it has been parsed.
- *
- * This asks the model. A keep rule that reads the source element and a writer
- * that reads the model can only agree while the model is complete, and the
- * disagreement is a two-save oscillation rather than a loss: the first save
- * writes a run whose payload the model never held, the next parse drops that
- * run, and the second save differs from the first. Every unmodelled run child
- * now reaches `content` as a preserved capture, so {@link runHoldsPayload},
- * the one predicate the consolidator and the serializer ask too, answers the
- * question for all of them.
- *
- * The one exception is not an unmodelled child but an unfinished model: a
- * text box is claimed by `enrichParagraphTextBoxes`, a second pass over the
- * same paragraph, so its run is legitimately empty here and dropping it would
- * take the text box with it. `scanRunForTextBoxDrawings` is the pass's own
- * reader, called rather than restated so the two cannot disagree about which
- * runs it will claim.
- */
-type HasRunPayloadOptions = {
-  run: Run;
-  runElement: XmlElement;
-  rels: RelationshipMap | null;
-  media: Map<string, MediaFile> | null;
-};
-
-const hasRunPayload = ({
-  run,
-  runElement,
-  rels,
-  media,
-}: HasRunPayloadOptions): boolean => {
-  if (runHoldsPayload(run)) {
-    return true;
-  }
-  const { textBoxDrawings, vmlTextBoxes } = scanRunForTextBoxDrawings({
-    xmlRun: runElement,
-    claimedByRunParser: (pictElement) =>
-      isVmlPictParsedByRunParser(pictElement, rels, media),
-  });
-  return textBoxDrawings.length > 0 || vmlTextBoxes.length > 0;
-};
-
 const LEGACY_FORM_CHECKBOX_GLYPHS = {
   checked: "☒",
   unchecked: "☐",
@@ -2424,7 +2379,7 @@ const PARAGRAPH_CONTENT_HANDLERS = {
       // content that did assemble. Captured the same way a `w:fldSimple`
       // there is: verbatim, with nothing shown, rather than falling through
       // to the ordinary-run case below and putting its text on the page.
-      if (hasRunPayload({ run, runElement, rels, media })) {
+      if (runHoldsPayload(run)) {
         contents.push({
           type: "preservedInline",
           xml: captureVerbatimXml(runElement),
@@ -2435,7 +2390,7 @@ const PARAGRAPH_CONTENT_HANDLERS = {
       // Regular run, not part of a field. A `separate` or `end` character
       // with no `begin` before it lands here, and it is field structure
       // with no field: the same capture keeps it.
-      if (hasRunPayload({ run, runElement, rels, media })) {
+      if (runHoldsPayload(run)) {
         const kept = withLooseFieldMarkupPreserved(run, runElement);
         if (
           isTabOnlyRun(kept) &&

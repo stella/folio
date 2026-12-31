@@ -400,7 +400,6 @@ export const BLOCK_CONTENT_HANDLERS: {
     );
     enrichParagraphTextBoxes(
       paragraph,
-      child,
       styles,
       theme,
       numbering,

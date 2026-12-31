@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "title": "a paragraph with a linked text box reads the same after a save (#5170, 504249f33bf39573)",
+  "kind": "random",
+  "generation": "targeted",
+  "fixture": "stories",
+  "mode": "tracked-changes",
+  "seed": 1224133135,
+  "steps": [
+    {
+      "action": "suggest_changes",
+      "seed": 9250392,
+      "operations": [{ "type": "deleteBlock", "blockId": "7B806329" }]
+    },
+    { "action": "accept one", "seed": 2472651875 },
+    { "action": "reject all", "seed": 641086062 }
+  ],
+  "origin": "shrunk from random flow seed 1224133135"
+}
