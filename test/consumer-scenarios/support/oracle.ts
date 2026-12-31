@@ -29,6 +29,7 @@ import {
   textBoxAnchorIdOf,
 } from "@stll/folio-core/prosemirror/anchoredTextBoxes";
 import {
+  expectCommentMarkAttrs,
   expectParagraphAttrs,
   expectPreservedXmlAttrs,
 } from "@stll/folio-core/prosemirror/attrs";
@@ -900,6 +901,8 @@ const commentThreadsOf = (reviewer: Reviewer): CommentThread[] =>
   }));
 
 type Comment = {
+  /** Live text bounds before pending deletions and joins are accepted. */
+  range?: { start: number; endBlockId: string };
   id: number;
   text: string;
   anchor: string;
@@ -5235,6 +5238,28 @@ const anchorDisposition = (
       (edit) => edit.start >= view.offset && edit.end <= sliceEnd,
     );
     const sourceText = view.row.pre.text;
+    // A live quote can include deleted letters. Locate the surviving quote
+    // by its marked offset, even when the same letters occur elsewhere.
+    const range = entry.range;
+    if (
+      range &&
+      range.endBlockId === entry.blockId &&
+      acceptedAnchor !== "" &&
+      view.text.slice(range.start, range.start + acceptedAnchor.length) ===
+        acceptedAnchor
+    ) {
+      const start = view.offset + range.start;
+      if (
+        coveredRangeFate(
+          model.engine,
+          within,
+          sourceText,
+          start,
+          start + acceptedAnchor.length,
+        ) === "removed"
+      )
+        return "removed";
+    }
     const fates = quotePlacements({
       text: sourceText,
       quote: entry.anchor,
@@ -5477,6 +5502,37 @@ const acceptedOwnerId = (model: Model, row: ModelRow): string => {
   return carrier?.id ?? pre.id;
 };
 
+/** A paragraph inserted inside a live range belongs to its comment, even
+ * when the words at the end of the range are all pending deletion. */
+const insertedBeforeDeletedEnd = (
+  model: Model,
+  entry: Comment,
+  live: Comment | undefined,
+): string | undefined => {
+  if (
+    !live?.range ||
+    !live.anchor.startsWith(entry.anchor) ||
+    live.anchor === entry.anchor
+  )
+    return undefined;
+  const end = live.range.endBlockId;
+  const first = model.rows.findIndex((row) => row.pre?.id === entry.blockId);
+  const last = model.rows.findIndex((row) => row.pre?.id === end);
+  if (first < 0 || last <= first || model.liveTextById.get(end) !== "")
+    return undefined;
+  const between = model.rows.slice(first, last + 1);
+  if (between.slice(1).some((row) => row.text !== "")) return undefined;
+  const inserted: ModelRow[] = [];
+  for (const [index, row] of between.entries()) {
+    if (index > 0) inserted.push(...row.before);
+    if (index < between.length - 1) inserted.push(...row.after);
+  }
+  return inserted
+    .filter((row) => row.inInsertedTable === undefined)
+    .map((row) => row.text)
+    .join("");
+};
+
 export const compareComments = (
   model: Model,
   before: readonly Comment[],
@@ -5528,7 +5584,10 @@ export const compareComments = (
         ? "kept"
         : anchorDisposition(model, located, entry.anchor);
     const mustRetire =
-      mode === "direct" && deletionAndEditsTakeSplitComment(model, located);
+      (mode === "direct" && deletionAndEditsTakeSplitComment(model, located)) ||
+      (disposition === "removed" &&
+        source.type === "pending-join" &&
+        located.range?.endBlockId === located.blockId);
     if (mustRetire) disposition = "removed";
     // A suggested removal stays pending and rejectable, so its comments stay.
     if (
@@ -5557,7 +5616,7 @@ export const compareComments = (
     // Locate by the live component, but predict the accepted quote rather
     // than pending deleted words visible only in the live comment range.
     const view = paragraphTextProjection(model, located.blockId);
-    const anchor = expectedKeptAnchor({
+    const predicted = expectedKeptAnchor({
       model,
       entry:
         view.type === "pending-join" &&
@@ -5566,6 +5625,13 @@ export const compareComments = (
           : comment,
       mode,
     });
+    const inside = insertedBeforeDeletedEnd(
+      model,
+      comment,
+      liveBefore.find(({ id }) => id === comment.id),
+    );
+    const anchor =
+      inside === undefined ? predicted : (predicted ?? comment.anchor) + inside;
     const owner =
       view.type === "pending-join" &&
       view.destinationPrediction.type === "exact"
@@ -6044,14 +6110,17 @@ export const liveTextBoxParagraphIds = (
 };
 
 /**
+ * Capture the first marked offset and final marked paragraph of each live comment.
  * For each text-box paragraph, the live paragraph its box is drawn in and
  * the reader offset of the box's anchor there: the reader lists the box's
  * paragraphs after the paragraph holding that anchor.
  */
-const liveTextBoxAnchors = (
+const captureLiveAnchors = (
   reviewer: Reviewer,
   story: Story,
+  comments: Comment[],
 ): Map<string, TextBoxAnchor> => {
+  const byId = new Map(comments.map((comment) => [comment.id, comment]));
   const anchors = new Map<string, TextBoxAnchor>();
   const snapshot = reviewer.snapshotStory(story);
   if (snapshot === null) return anchors;
@@ -6063,6 +6132,20 @@ const liveTextBoxAnchors = (
     if (typeof paraId !== "string") return false;
     const clean = buildCleanBlockText(node, position);
     node.descendants((child, offset) => {
+      if (child.isText)
+        for (const mark of child.marks) {
+          if (mark.type.name !== "comment") continue;
+          const comment = byId.get(expectCommentMarkAttrs(mark).commentId);
+          if (!comment) continue;
+          if (comment.range) comment.range.endBlockId = paraId;
+          else if (comment.blockId === paraId)
+            comment.range = {
+              start: clean.offsets
+                .slice(0, -1)
+                .filter((at) => at < position + 1 + offset).length,
+              endBlockId: paraId,
+            };
+        }
       const anchorId = textBoxAnchorIdOf(child);
       if (anchorId === undefined) return true;
       const at = position + 1 + offset;
@@ -6135,6 +6218,200 @@ const capturedInlineParagraphs = (
   return ids;
 };
 
+/**
+ * Verify that every live comment range captured from Folio's live marks
+ * (`comment.range.start` and `comment.range.endBlockId`) matches the
+ * `commentRangeStart` / `commentRangeEnd` markers in the pre-step saved bytes.
+ */
+export const assertSavedCommentRangesMatch = async (
+  bytes: Uint8Array,
+  story: Story,
+  comments: readonly Comment[],
+): Promise<void> => {
+  const checked = comments.filter((comment) => comment.range !== undefined);
+  if (checked.length === 0) return;
+  const byId = new Map(checked.map((comment) => [comment.id, comment]));
+  const parsed = await parseDocx(toArrayBuffer(bytes), { preloadFonts: false });
+  const storyBlocks = (): readonly unknown[] => {
+    const pkg = parsed.package;
+    if (story.type === "main") return pkg.document.content;
+    if (story.type === "header")
+      return pkg.headers?.get(story.relationshipId)?.content ?? [];
+    if (story.type === "footer")
+      return pkg.footers?.get(story.relationshipId)?.content ?? [];
+    if (story.type === "footnote")
+      return pkg.footnotes?.find((n) => n.id === story.noteId)?.content ?? [];
+    return pkg.endnotes?.find((n) => n.id === story.noteId)?.content ?? [];
+  };
+
+  const open = new Set<number>();
+  const sawStart = new Set<number>();
+  const sawEnd = new Set<number>();
+  const firstMarkedOffset = new Map<number, number>();
+  const lastMarkedBlock = new Map<number, string>();
+
+  const walkBlocks = (blocks: readonly unknown[]): void => {
+    for (const block of blocks) {
+      if (!isRecord(block)) continue;
+      if (block["type"] === "table" && Array.isArray(block["rows"])) {
+        for (const row of block["rows"])
+          if (isRecord(row) && Array.isArray(row["cells"]))
+            for (const cell of row["cells"])
+              if (isRecord(cell) && Array.isArray(cell["content"]))
+                walkBlocks(cell["content"]);
+        continue;
+      }
+      if (block["type"] === "sdt" && Array.isArray(block["content"])) {
+        walkBlocks(block["content"]);
+        continue;
+      }
+      if (block["type"] !== "paragraph") continue;
+      const paraId =
+        typeof block["paraId"] === "string" ? block["paraId"] : undefined;
+      let cleanOffset = 0;
+      let footnoteCount = 0;
+      let endnoteCount = 0;
+      const walkInline = (
+        items: readonly unknown[],
+        deleted: boolean,
+      ): void => {
+        for (const item of items) {
+          if (!isRecord(item)) continue;
+          const kind = item["type"];
+          if (kind === "commentRangeStart" && typeof item["id"] === "number") {
+            if (byId.has(item["id"])) {
+              open.add(item["id"]);
+              sawStart.add(item["id"]);
+            }
+            continue;
+          }
+          if (kind === "commentRangeEnd" && typeof item["id"] === "number") {
+            if (byId.has(item["id"])) {
+              open.delete(item["id"]);
+              sawEnd.add(item["id"]);
+            }
+            continue;
+          }
+          if (kind === "deletion" || kind === "moveFrom") {
+            if (Array.isArray(item["content"]))
+              walkInline(item["content"], true);
+            continue;
+          }
+          if (
+            kind === "insertion" ||
+            kind === "moveTo" ||
+            kind === "simpleField" ||
+            kind === "inlineSdt"
+          ) {
+            if (Array.isArray(item["content"]))
+              walkInline(item["content"], deleted);
+            continue;
+          }
+          if (kind === "hyperlink" && Array.isArray(item["children"])) {
+            walkInline(item["children"], deleted);
+            continue;
+          }
+          if (kind === "run" && Array.isArray(item["content"])) {
+            const vanish =
+              isRecord(item["formatting"]) &&
+              item["formatting"]["vanish"] === true;
+            const omitted = deleted || vanish;
+            for (const part of item["content"]) {
+              if (!isRecord(part)) continue;
+              if (part["type"] === "shape" && isRecord(part["shape"])) {
+                const body = part["shape"]["textBody"];
+                if (isRecord(body) && Array.isArray(body["content"]))
+                  walkBlocks(body["content"]);
+                continue;
+              }
+              if (part["type"] === "tab") {
+                if (!omitted) cleanOffset += 1;
+                continue;
+              }
+              if (part["type"] === "break") {
+                const breakType = part["breakType"];
+                if (!omitted && breakType !== "page" && breakType !== "column")
+                  cleanOffset += 1;
+                continue;
+              }
+              if (
+                part["type"] === "footnoteRef" ||
+                part["type"] === "endnoteRef"
+              ) {
+                if (paraId !== undefined)
+                  for (const id of open) {
+                    const entry = byId.get(id);
+                    if (
+                      entry !== undefined &&
+                      !firstMarkedOffset.has(id) &&
+                      entry.blockId === paraId
+                    )
+                      firstMarkedOffset.set(id, cleanOffset);
+                    lastMarkedBlock.set(id, paraId);
+                  }
+                if (!omitted) {
+                  if (part["type"] === "footnoteRef") {
+                    footnoteCount += 1;
+                    cleanOffset += `[^${String(footnoteCount)}]`.length;
+                  } else {
+                    endnoteCount += 1;
+                    cleanOffset += `[^e${String(endnoteCount)}]`.length;
+                  }
+                }
+                continue;
+              }
+              let text = "";
+              if (
+                (part["type"] === "text" || part["type"] === "delText") &&
+                typeof part["text"] === "string"
+              )
+                text = part["text"];
+              else if (part["type"] === "softHyphen") text = "\u00AD";
+              else if (part["type"] === "noBreakHyphen") text = "\u2011";
+              if (text.length === 0) continue;
+              if (paraId !== undefined)
+                for (const id of open) {
+                  const entry = byId.get(id);
+                  if (
+                    entry !== undefined &&
+                    !firstMarkedOffset.has(id) &&
+                    entry.blockId === paraId
+                  )
+                    firstMarkedOffset.set(id, cleanOffset);
+                  lastMarkedBlock.set(id, paraId);
+                }
+              if (!omitted) cleanOffset += text.length;
+            }
+          }
+        }
+      };
+      if (Array.isArray(block["content"])) walkInline(block["content"], false);
+    }
+  };
+  walkBlocks(storyBlocks());
+
+  for (const comment of checked) {
+    const range = comment.range;
+    if (range === undefined) continue;
+    assert.ok(
+      sawStart.has(comment.id) && sawEnd.has(comment.id),
+      `saved bytes for comment ${String(comment.id)} are missing commentRangeStart or commentRangeEnd`,
+    );
+    const savedStart = firstMarkedOffset.get(comment.id);
+    const savedEnd = lastMarkedBlock.get(comment.id);
+    assert.equal(
+      savedStart,
+      range.start,
+      `live comment ${String(comment.id)} start offset (${String(range.start)}) differs from saved commentRangeStart (${String(savedStart)})`,
+    );
+    assert.equal(
+      savedEnd,
+      range.endBlockId,
+      `live comment ${String(comment.id)} end paragraph (${range.endBlockId}) differs from saved commentRangeEnd (${String(savedEnd)})`,
+    );
+  }
+};
+
 export const capture = async (
   editable: Reviewer,
   mode: Mode,
@@ -6149,7 +6426,7 @@ export const capture = async (
     const rows = rowsOf(reviewer, story);
     return {
       mode,
-      textBoxAnchors: liveTextBoxAnchors(reviewer, story),
+      textBoxAnchors: captureLiveAnchors(reviewer, story, liveComments),
       resolutionScope,
       noteLifetime: { type: "not-observed" },
       capturedInline: capturedInlineParagraphs(reviewer, story),
@@ -6217,9 +6494,11 @@ export const capture = async (
           commentIds: noteCommentIds,
         }
       : { type: "not-observed" };
+  const textBoxAnchors = captureLiveAnchors(reviewer, story, liveComments);
+  await assertSavedCommentRangesMatch(bytes, story, liveComments);
   return {
     mode,
-    textBoxAnchors: liveTextBoxAnchors(reviewer, story),
+    textBoxAnchors,
     resolutionScope,
     noteLifetime,
     live,
