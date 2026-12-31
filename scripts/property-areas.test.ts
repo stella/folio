@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import * as fc from "fast-check";
 import {
   mkdirSync,
@@ -34,14 +34,23 @@ import {
   unrunnablePropertyImports,
 } from "./property-areas";
 
+const PROPERTY_INVENTORY_TEST_TIMEOUT_MS = 60_000;
+
+let cachedPropertyFiles:
+  readonly ReturnType<typeof propertyFiles>[number][] | undefined;
+beforeAll(() => {
+  cachedPropertyFiles = Object.freeze(propertyFiles());
+}, PROPERTY_INVENTORY_TEST_TIMEOUT_MS);
+const scannedPropertyFiles = () => [
+  ...(cachedPropertyFiles ??= Object.freeze(propertyFiles())),
+];
+
 const makePropertyFile = (repoPath: string, weightMs = 5_000) => ({
   area: areaOf(repoPath) as string,
   packageDir: repoPath.split("/").slice(0, 2).join("/"),
   file: repoPath,
   weightMs,
 });
-
-const PROPERTY_INVENTORY_TEST_TIMEOUT_MS = 60_000;
 
 const ALL = [
   makePropertyFile("packages/core/src/ai-edits/batchOverlap.test.ts"),
@@ -124,7 +133,7 @@ describe("property areas", () => {
     const workflow = workflows.at(0);
     expect(Object.keys(workflow.on)).toEqual(["workflow_dispatch"]);
     const job = workflow.jobs["property-areas"];
-    const files = propertyFiles();
+    const files = scannedPropertyFiles();
     const exercised = [...job.strategy.matrix.shard].flatMap((index: number) =>
       shardPropertyFiles(files, {
         index,
@@ -148,7 +157,7 @@ describe("property areas", () => {
   });
 
   test("shards cover every selected file exactly once regardless of input order", () => {
-    const fullInventory = propertyFiles();
+    const fullInventory = scannedPropertyFiles();
     const smallInventory = fullInventory.slice(0, 4);
     const plans = [
       ...[1, 2, 4].map((total) => ({ inventory: fullInventory, total })),
@@ -241,7 +250,7 @@ describe("property areas", () => {
   });
 
   test("the expensive operation properties are separated when their area is selected", () => {
-    const inventory = propertyFiles();
+    const inventory = scannedPropertyFiles();
     const selected = selectPropertyFiles(
       ["packages/docx-core/src/ops/apply.ts"],
       inventory,
@@ -338,7 +347,7 @@ describe("property areas", () => {
   test(
     "finds the property files of every package",
     () => {
-      const found = propertyFiles();
+      const found = scannedPropertyFiles();
       expect(
         found.some(({ file: repoPath }) =>
           repoPath.startsWith("packages/core/src/"),
@@ -364,7 +373,7 @@ describe("property areas", () => {
   test(
     "every planned property file loads its imports from where the runner starts it",
     () => {
-      expect(unrunnablePropertyImports(propertyFiles())).toEqual([]);
+      expect(unrunnablePropertyImports(scannedPropertyFiles())).toEqual([]);
     },
     PROPERTY_INVENTORY_TEST_TIMEOUT_MS,
   );
@@ -431,7 +440,7 @@ describe("property areas", () => {
   test(
     "source changes select every property driver in their root",
     () => {
-      const inventory = propertyFiles();
+      const inventory = scannedPropertyFiles();
       const actual = actualPropertyDrivers();
       for (const root of ROOT_TEST_DIRS) {
         const rootFiles = actual.filter((file) => file.startsWith(`${root}/`));
@@ -714,7 +723,7 @@ describe("extended property shards", () => {
 
   test("every planned shard fits within its job's timeout", () => {
     expect(factor).toBe(10);
-    const files = propertyFiles();
+    const files = scannedPropertyFiles();
     const { shards, loads } = planPropertyShards(
       files,
       factor,
@@ -740,7 +749,7 @@ describe("extended property shards", () => {
   });
 
   test("every property file lands in exactly one shard, as the job selects it", () => {
-    const files = propertyFiles();
+    const files = scannedPropertyFiles();
     const measured = measuredFor(files);
     const { shards } = planPropertyShards(files, factor, measured);
     const planned = shards.flatMap((shard) => [...shard]);
@@ -766,7 +775,7 @@ describe("extended property shards", () => {
       (step: { id?: string }) => step.id === "plan",
     );
     expect(activePropertyModes(planStep.env)).toEqual(modes);
-    const files = propertyFiles();
+    const files = scannedPropertyFiles();
     const random = files.filter(({ modes: read }) =>
       read?.includes("FOLIO_DOCUMENT_OPS_RANDOM"),
     );
@@ -896,7 +905,7 @@ describe("continuous property shards", () => {
       floorMinutes * MINUTE_MS * TIMEOUT_SHARE,
     );
     const { shards, loads } = planPropertyShards(
-      propertyFiles(),
+      scannedPropertyFiles(),
       factor,
       undefined,
       budgetMs,
@@ -932,7 +941,7 @@ describe("continuous property shards", () => {
     expect(suite.env.PROPERTY_TEST_NUM_RUNS_FACTOR).toBe(
       "${{ github.event.inputs.factor || '4' }}",
     );
-    const files = propertyFiles();
+    const files = scannedPropertyFiles();
     const { shards } = planPropertyShards(files, factor, undefined, budgetMs);
     const assigned = shards.flatMap((_, position) =>
       shardPropertyFiles(
