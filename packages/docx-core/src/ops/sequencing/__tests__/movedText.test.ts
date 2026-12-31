@@ -492,3 +492,57 @@ test(
   },
   propertyTestTimeout(60_000),
 );
+
+test("transformPosition preserves before/after affinity for a held position at a trailing split offset", () => {
+  const takenBack: DocumentBatch = {
+    schemaVersion: DOCUMENT_OP_SCHEMA_VERSION,
+    moved: "move-1",
+    ops: [
+      {
+        type: DOCUMENT_OP_TYPES.DELETE_RANGE,
+        from: { story: OP_STORIES.MAIN, blockId: HOME, offset: 0 },
+        to: { story: OP_STORIES.MAIN, blockId: HOME, offset: 6 },
+      },
+    ],
+  };
+  const putAgain: DocumentBatch = {
+    schemaVersion: DOCUMENT_OP_SCHEMA_VERSION,
+    moved: "move-1",
+    ops: [
+      {
+        type: DOCUMENT_OP_TYPES.INSERT_CONTENT,
+        at: { story: OP_STORIES.MAIN, blockId: OTHER, offset: 2 },
+        slice: {
+          content: [
+            { type: "run", content: [{ type: "text", text: "abcdef" }] },
+          ],
+          openStart: 0,
+          openEnd: 0,
+        },
+        newIds: { revision: [], control: [] },
+      },
+      {
+        type: DOCUMENT_OP_TYPES.SPLIT_BLOCK,
+        at: { story: OP_STORIES.MAIN, blockId: OTHER, offset: 5 },
+        newBlockId: "10000098",
+        newHalf: "second",
+      },
+    ],
+  };
+  // Held at inside=3 -> lands at OTHER offset 2+3=5, right at the trailing split.
+  const point = { story: OP_STORIES.MAIN, blockId: HOME, offset: 3 };
+  const before = transformPosition(point, [takenBack, putAgain], "before");
+  const after = transformPosition(point, [takenBack, putAgain], "after");
+  expect(before).toEqual({
+    story: OP_STORIES.MAIN,
+    blockId: OTHER,
+    offset: 5,
+    zeroWidthBefore: 0,
+  });
+  expect(after).toEqual({
+    story: OP_STORIES.MAIN,
+    blockId: "10000098",
+    offset: 0,
+    zeroWidthBefore: 0,
+  });
+});

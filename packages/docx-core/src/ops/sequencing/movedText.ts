@@ -104,6 +104,7 @@ export const staysWithMovedText = (
 export const insidePutAgain = (
   { ops, effects }: MovingBatch,
   inside: number,
+  affinity: "before" | "after" = "after",
 ): TextPosition | undefined => {
   const putIndex = ops.findIndex(
     (op) => op.type === DOCUMENT_OP_TYPES.INSERT_CONTENT,
@@ -128,7 +129,7 @@ export const insidePutAgain = (
   for (let index = anchorIndex + 1; index < ops.length; index += 1) {
     const over = ops[index];
     if (over === undefined || point === undefined) return undefined;
-    point = stepPosition(point, over, effects?.at(index), "after");
+    point = stepPosition(point, over, effects?.at(index), affinity);
   }
   return point;
 };

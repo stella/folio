@@ -28,7 +28,7 @@ export const transformPosition = (
     if (sequenced.moved !== undefined) {
       const put =
         held?.moved === sequenced.moved
-          ? insidePutAgain(sequenced, held.inside)
+          ? insidePutAgain(sequenced, held.inside, affinity)
           : undefined;
       if (put !== undefined) {
         point = put;
@@ -45,7 +45,7 @@ export const transformPosition = (
           .some(
             (later) =>
               later.moved === sequenced.moved &&
-              insidePutAgain(later, inside) !== undefined,
+              insidePutAgain(later, inside, affinity) !== undefined,
           )
       )
         held = { moved: sequenced.moved, inside };
