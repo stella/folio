@@ -33,8 +33,11 @@
 import { XmlResourceLimitError } from "@stll/docx-core/xml/limits";
 
 import type { Image } from "../types/document";
+import { impliesCellParagraph } from "./cellParagraphs";
 import {
+  getLocalName,
   NAMESPACES,
+  OOXML_NAMESPACE_SCOPE,
   resolveAttributeNamespaceUri,
   type XmlElement,
 } from "./xmlParser";
@@ -50,20 +53,48 @@ const LEAST_ATTRIBUTE_SCORE = 40;
 /** The weight of a group with no group around it. */
 export const OUTERMOST_WEIGHT = 0.05;
 
-/** What a group holds, counted so that a save cannot raise it. */
-const captureScore = (node: XmlElement): number => {
+/** Longer than every name and namespace a save may write in another's place. */
+const UNCOUNTED_LENGTH = 128;
+const UNCOUNTED_ID_DECLARATIONS = 8;
+const beyond = (text: string): number =>
+  Math.max(0, text.length - UNCOUNTED_LENGTH);
+
+/**
+ * What a group holds, counted so that a save cannot raise it: `inherited` are
+ * the declarations it uses from around it, its own are a save's to write.
+ */
+const captureScore = (
+  node: XmlElement,
+  inherited?: Record<string, string>,
+): number => {
   if (node.type === "text") return String(node.text ?? "").length;
   const { name: tag = "", attributes = {}, elements = [] } = node;
-  let score = ELEMENT_SCORE;
-  // A save ends a cell with the paragraph it lacks, under the cell's prefix.
-  if (tag.endsWith("tc") && elements.at(-1)?.name !== `${tag.slice(0, -2)}p`)
-    score += ELEMENT_SCORE;
-  for (const [name, value] of Object.entries(attributes)) {
-    // A save may add or change these.
-    if (/^(?:xmlns(?::.+)?|xml:space)$/u.test(name)) continue;
-    const uri = resolveAttributeNamespaceUri(node, name);
-    if (uri === NAMESPACES.w14 && /:(?:para|text)Id$/u.test(name)) continue;
-    score += Math.max(LEAST_ATTRIBUTE_SCORE, String(value).length);
+  let score = ELEMENT_SCORE + beyond(tag);
+  // A save writes the paragraph, under the cell's prefix.
+  if (impliesCellParagraph(node)) score += ELEMENT_SCORE + beyond(tag);
+  // What a save may write: these once each, the declaration their prefix needs
+  // under a prefix of its choice, and any usual declaration.
+  const kept = new Set(["xml:space", "{w14}paraId", "{w14}textId"]);
+  let idDeclarations = 0;
+  for (const [name, value] of Object.entries({ ...attributes, ...inherited })) {
+    const text = String(value);
+    if (/^xmlns(?::|$)/u.test(name)) {
+      if (
+        OOXML_NAMESPACE_SCOPE.bindings.get(name.slice(6)) === text ||
+        (inherited !== undefined && inherited[name] === undefined)
+      )
+        continue;
+      if (text === NAMESPACES.w14) idDeclarations += 1;
+      if (text !== NAMESPACES.w14 || idDeclarations > UNCOUNTED_ID_DECLARATIONS)
+        score += LEAST_ATTRIBUTE_SCORE;
+      score += beyond(name) + beyond(text);
+      continue;
+    }
+    const isId = resolveAttributeNamespaceUri(node, name) === NAMESPACES.w14;
+    score += beyond(name);
+    if (kept.delete(isId ? `{w14}${getLocalName(name)}` : name))
+      score += beyond(text);
+    else score += Math.max(LEAST_ATTRIBUTE_SCORE, text.length);
   }
   return elements.reduce((sum, child) => sum + captureScore(child), score);
 };
@@ -245,7 +276,10 @@ export type PreviewLedger = {
    */
   readonly release: (discarded: unknown) => void;
   /** Charge a captured group before its content is read with the result. */
-  readonly withinCapture: (group: XmlElement) => PreviewLedger;
+  readonly withinCapture: (
+    group: XmlElement,
+    inherited: Record<string, string>,
+  ) => PreviewLedger;
 };
 
 /** One parse's ledger, and the budget that charges it. */
@@ -326,9 +360,9 @@ export const createPackagePreviewBudget = (
     release: (discarded) => {
       release(discarded, new WeakSet());
     },
-    withinCapture: (group) => {
+    withinCapture: (group, inherited) => {
       const weight = around > 0 ? around : OUTERMOST_WEIGHT;
-      observed += Math.round(captureScore(group) * weight);
+      observed += Math.round(captureScore(group, inherited) * weight);
       if (observed > allowed)
         throw new XmlResourceLimitError({
           message: "This document exceeds the limit for grouped drawings.",

@@ -35,6 +35,9 @@ const MESSAGE = "This document exceeds the limit for grouped drawings.";
 
 /** What one element is charged, stated here rather than read. */
 const ELEMENT_SCORE = 200;
+/** The characters of a name or a namespace that are not counted. */
+const UNCOUNTED = 128;
+const LONG = "x".repeat(500);
 
 /** What a group is charged, from markup spelled as the tests spell it. */
 const charge = (pict: string, around: number): number => {
@@ -266,6 +269,12 @@ describe("nested captured groups", () => {
       closing: ELEMENT_SCORE,
     },
     {
+      name: "a cell that ends in another namespace's paragraph",
+      markup:
+        '<w:tbl><w:tblPr/><w:tblGrid><w:gridCol/></w:tblGrid><w:tr><w:tc><w:p xmlns:w="urn:example:w"/></w:tc></w:tr></w:tbl>',
+      closing: ELEMENT_SCORE + 40,
+    },
+    {
       name: "deleted live text",
       markup:
         '<w:p><w:del w:id="1" w:author="A"><w:r><w:t>old</w:t></w:r></w:del></w:p>',
@@ -402,23 +411,66 @@ describe("nested captured groups", () => {
     }
   });
 
-  test("a long attribute value counts, its namespace declarations do not", async () => {
+  test.each([
+    { name: "an attribute value", attribute: `title="${LONG}"`, score: 500 },
+    {
+      name: "a namespace declared in the group",
+      attribute: `xmlns:x="${LONG}"`,
+      score: 40 + 500 - UNCOUNTED,
+    },
+    {
+      name: "a namespace declared around the group",
+      attribute: 'far:a="v"',
+      score: 40 + 500 - UNCOUNTED + 40,
+    },
+    {
+      name: "a space mode",
+      attribute: `xml:space="${LONG}"`,
+      score: 500 - UNCOUNTED,
+    },
+    {
+      name: "a paragraph id",
+      attribute: `w14:paraId="${LONG}"`,
+      score: 500 - UNCOUNTED,
+    },
+    {
+      name: "an attribute name",
+      attribute: `${LONG}="v"`,
+      score: 40 + 500 - UNCOUNTED,
+    },
+    {
+      name: "a repeated id",
+      attribute: 'w14:textId="1" same:textId="1"',
+      score: 40,
+    },
+  ])("the length of $name counts", async ({ attribute, score }) => {
     const nested = chain(2, "Text");
     const inner = nested.xml.lastIndexOf(
       "<v:oval",
       nested.xml.indexOf("after"),
     );
-    const withAttribute = (attribute: string) =>
-      packageOf({
-        body: `${nested.xml.slice(0, inner)}<v:oval ${attribute}${nested.xml.slice(inner + "<v:oval".length)}`,
-      });
+    // Around the group, so that the group inherits what it uses.
+    const body = `${nested.xml.slice(0, inner)}<v:oval ${attribute}${nested.xml.slice(inner + "<v:oval".length)}`;
     await expectScore(
-      await withAttribute(`title="${"x".repeat(500)}"`),
-      nested.score + 500 + 500 * OUTERMOST_WEIGHT,
+      await packageOf({
+        body: body.replace(
+          "<w:p ",
+          `<w:p xmlns:far="${LONG}" xmlns:same="http://schemas.microsoft.com/office/word/2010/wordml" `,
+        ),
+      }),
+      nested.score + score + Math.round(score * OUTERMOST_WEIGHT),
     );
+  });
+
+  test("the length of an element name counts", async () => {
+    const nested = chain(2, "Text");
+    const at = nested.xml.lastIndexOf("<v:oval", nested.xml.indexOf("after"));
+    const score = ELEMENT_SCORE + "v:".length + 500 - UNCOUNTED;
     await expectScore(
-      await withAttribute(`xmlns:x="urn:${"x".repeat(500)}"`),
-      nested.score,
+      await packageOf({
+        body: `${nested.xml.slice(0, at)}<v:${LONG}/>${nested.xml.slice(at)}`,
+      }),
+      nested.score + score + Math.round(score * OUTERMOST_WEIGHT),
     );
   });
 

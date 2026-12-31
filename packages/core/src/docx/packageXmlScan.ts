@@ -18,9 +18,9 @@ import {
   isBookmarkIdAttribute,
   mayHoldBookmarks,
 } from "./bookmarkIdNormalization";
+import { isWordprocessingElement } from "./cellParagraphs";
 import {
   heldParaIdsByPart,
-  isWordprocessingElement,
   spellingCollector,
   type StoryPartReading,
 } from "./ensureParaIds";

@@ -40,16 +40,20 @@ const attributes = fc.constantFrom(
   ' ID:textId="77777777"',
   ' ID:paraId="00000000"',
   ' ID:paraId="abc"',
+  ` ID:paraId="${"A".repeat(300)}"`,
 );
 const declaration = fc.constantFrom(
   "",
   ' xmlns:x="urn:example:x"',
   ` xmlns:own="${W14}"`,
+  ` xmlns:x="urn:${"x".repeat(300)}" x:${"n".repeat(300)}="v"`,
 );
 const content = fc.constantFrom(
   "",
   "<w:r><w:t>Text</w:t></w:r>",
   '<w:r><w:t xml:space="preserve"> a &amp; b </w:t><w:tab/><w:br></w:br></w:r>',
+  `<w:r><w:t xml:space="${"s".repeat(300)}">c</w:t></w:r>`,
+  '<far:mark far:kind="v"/>',
   "<w:r><w:t> unmarked spaces &quot;quoted&quot; </w:t></w:r>",
   '<w:ins w:id="1" w:author="A"><w:r><w:t>new</w:t></w:r></w:ins>',
   '<w:del w:id="1" w:author="A"><w:r><w:t>old</w:t></w:r></w:del>',
@@ -74,7 +78,12 @@ const cell = fc.oneof(
   { weight: 4, arbitrary: paragraph.map((inner) => `<w:tc>${inner}</w:tc>`) },
   {
     weight: 1,
-    arbitrary: fc.constantFrom("<w:tc/>", "<w:tc><w:tcPr/></w:tc>"),
+    arbitrary: fc.constantFrom(
+      "<w:tc/>",
+      "<w:tc><w:tcPr/></w:tc>",
+      '<w:tc><w:p xmlns:w="urn:example:w"/></w:tc>',
+      '<w:tc><w:p/><other:p xmlns:other="urn:example:w"/></w:tc>',
+    ),
   },
   {
     weight: 2,
@@ -100,6 +109,8 @@ const caseArbitrary = fc.record({
   /** An ordinary box around the outermost group, by what ends that box. */
   around: fc.option(boxEnd, { nil: undefined }),
   idPrefix: fc.constantFrom("w14", "wordml2010"),
+  /** The namespace the body binds for the groups' own markup. */
+  far: fc.constantFrom("urn:example:far", `urn:${"f".repeat(300)}`),
 });
 
 type Drawn<T> = T extends fc.Arbitrary<infer Value> ? Value : never;
@@ -112,6 +123,7 @@ const packageOf = async ({
   levels,
   around,
   idPrefix,
+  far,
 }: Drawn<typeof caseArbitrary>): Promise<ArrayBuffer> => {
   let inner = "";
   for (const { before, host, sibling, closed, end } of levels) {
@@ -130,7 +142,7 @@ const packageOf = async ({
   const zip = await ZipArchive.read(await createEmptyDocx());
   zip.set(
     "word/document.xml",
-    `<w:document xmlns:w="${W}" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:${idPrefix}="${W14}"><w:body><w:p><w:r><w:t>${HOST}</w:t></w:r></w:p>${inner}<w:sectPr/></w:body></w:document>`.replaceAll(
+    `<w:document xmlns:w="${W}" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:${idPrefix}="${W14}" xmlns:far="${far}"><w:body><w:p><w:r><w:t>${HOST}</w:t></w:r></w:p>${inner}<w:sectPr/></w:body></w:document>`.replaceAll(
       "ID:",
       `${idPrefix}:`,
     ),
@@ -220,7 +232,7 @@ test("no save raises the score of a nested document, and every route gives one",
       const score = await scoreOf(source);
       expect(score).toBeGreaterThan(0);
       const prepared = (await prepareCanonicalDocxInput(source)).unwrap();
-      expect(await scoreOf(prepared.slice().buffer)).toBe(score);
+      expect(await scoreOf(prepared.slice().buffer)).toBeLessThanOrEqual(score);
       for (const save of [
         async (bytes: ArrayBuffer) => createDocx(await openAt(bytes, score)),
         saveSession({ mode: "full" }),
@@ -238,7 +250,7 @@ test("no save raises the score of a nested document, and every route gives one",
           // oxlint-disable-next-line no-await-in-loop -- each round reads what the one before saved
           bytes = await save(bytes);
           // oxlint-disable-next-line no-await-in-loop -- each round reads what the one before saved
-          expect(await scoreOf(bytes)).toBe(score);
+          expect(await scoreOf(bytes)).toBeLessThanOrEqual(score);
           // oxlint-disable-next-line no-await-in-loop -- each round reads what the one before saved
           expect(groupsIn(await bodyOf(bytes))).toBe(groups);
         }

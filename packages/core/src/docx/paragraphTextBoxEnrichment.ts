@@ -43,7 +43,10 @@ import {
   scanRunForTextBoxDrawings,
 } from "./textBoxParser";
 import type { TableParserFn } from "./textBoxParser";
-import { captureVerbatimXml } from "./verbatimCapture";
+import {
+  captureVerbatimXml,
+  inheritedNamespaceDeclarations,
+} from "./verbatimCapture";
 import {
   hasOtherVmlDrawing,
   isVmlPictParsedByRunParser,
@@ -870,7 +873,12 @@ const parseVmlTextBoxShape = (
         numbering,
         rels,
         media,
-        captured ? previews.withinCapture(pictEl) : previews,
+        captured
+          ? previews.withinCapture(
+              pictEl,
+              inheritedNamespaceDeclarations(pictEl),
+            )
+          : previews,
         context,
       ),
       ...(margins === undefined ? {} : { margins }),
