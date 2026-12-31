@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
@@ -781,8 +781,31 @@ export const fetchWorkflowRuns = async ({
   }));
 };
 
-const githubFetchJson =
-  (cache: string | undefined): FetchJson =>
+const MAX_FETCH_ATTEMPTS = 3;
+const REQUEST_PACE_MS = 1_000;
+const RETRY_DELAY_MS = 10_000;
+
+const errorDetail = (error: unknown): string => {
+  const cause =
+    error instanceof Error && error.cause !== undefined ? error.cause : error;
+  return cause instanceof Error ? cause.message : String(cause);
+};
+
+export type GithubFetchJsonOptions = {
+  cache?: string | undefined;
+  token?: string | undefined;
+  request?:
+    ((input: string, init: RequestInit) => Promise<Response>) | undefined;
+  pause?: ((ms: number) => Promise<void>) | undefined;
+};
+
+export const githubFetchJson =
+  ({
+    cache,
+    token = process.env["GH_TOKEN"],
+    request = fetch,
+    pause = (ms) => Bun.sleep(ms),
+  }: GithubFetchJsonOptions = {}): FetchJson =>
   async (url, body) => {
     const cached =
       cache === undefined
@@ -793,10 +816,9 @@ const githubFetchJson =
           );
     if (cached !== undefined && existsSync(cached))
       return JSON.parse(readFileSync(cached, "utf8"));
-    const token = process.env["GH_TOKEN"];
     if (!token) panic("GH_TOKEN is required to measure workflow durations");
     const send = () =>
-      fetch(url, {
+      request(url, {
         method: body === undefined ? "GET" : "POST",
         body,
         headers: {
@@ -805,21 +827,62 @@ const githubFetchJson =
           "X-GitHub-Api-Version": "2022-11-28",
         },
       });
-    // One pass at a steady pace; a gateway timeout on a large page is retried once.
-    await Bun.sleep(1000);
-    let response = await send();
-    if (response.status >= 502 && response.status <= 504) {
-      await Bun.sleep(10_000);
-      response = await send();
+    // One pass at a steady pace; gateway errors and dropped connections are retried.
+    await pause(REQUEST_PACE_MS);
+    let lastCause = "unknown error";
+    for (let attempt = 1; attempt <= MAX_FETCH_ATTEMPTS; attempt += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- retries run sequentially
+      const sent = await Result.tryPromise(() => send());
+      if (sent.isErr()) {
+        lastCause = errorDetail(sent.error);
+        if (attempt < MAX_FETCH_ATTEMPTS) {
+          // oxlint-disable-next-line no-await-in-loop -- backoff waits between retries
+          await pause(RETRY_DELAY_MS);
+          continue;
+        }
+        panic(
+          `GitHub request failed after ${String(MAX_FETCH_ATTEMPTS)} tries (${lastCause}): ${url}`,
+        );
+      }
+      const response = sent.value;
+      if (response.status >= 502 && response.status <= 504) {
+        lastCause = `HTTP ${String(response.status)}`;
+        if (attempt < MAX_FETCH_ATTEMPTS) {
+          // oxlint-disable-next-line no-await-in-loop -- backoff waits between retries
+          await pause(RETRY_DELAY_MS);
+          continue;
+        }
+        panic(
+          `GitHub request failed after ${String(MAX_FETCH_ATTEMPTS)} tries (${lastCause}): ${url}`,
+        );
+      }
+      if (!response.ok)
+        panic(`GitHub request failed with ${String(response.status)}: ${url}`);
+      // oxlint-disable-next-line no-await-in-loop -- body read belongs to this attempt
+      const parsed = await Result.tryPromise((): Promise<unknown> =>
+        response.json(),
+      );
+      if (parsed.isErr()) {
+        lastCause = errorDetail(parsed.error);
+        if (attempt < MAX_FETCH_ATTEMPTS) {
+          // oxlint-disable-next-line no-await-in-loop -- backoff waits between retries
+          await pause(RETRY_DELAY_MS);
+          continue;
+        }
+        panic(
+          `GitHub response read failed after ${String(MAX_FETCH_ATTEMPTS)} tries (${lastCause}): ${url}`,
+        );
+      }
+      const json = parsed.value;
+      if (cached !== undefined) {
+        mkdirSync(path.dirname(cached), { recursive: true });
+        writeFileSync(cached, JSON.stringify(json));
+      }
+      return json;
     }
-    if (!response.ok)
-      panic(`GitHub request failed with ${response.status}: ${url}`);
-    const json: unknown = await response.json();
-    if (cached !== undefined) {
-      mkdirSync(path.dirname(cached), { recursive: true });
-      writeFileSync(cached, JSON.stringify(json));
-    }
-    return json;
+    return panic(
+      `GitHub request failed after ${String(MAX_FETCH_ATTEMPTS)} tries (${lastCause}): ${url}`,
+    );
   };
 
 if (import.meta.main) {
@@ -838,7 +901,7 @@ if (import.meta.main) {
   const runs = await fetchWorkflowRuns({
     repository,
     workflows,
-    fetchJson: githubFetchJson(valueFor("--cache")),
+    fetchJson: githubFetchJson({ cache: valueFor("--cache") }),
   });
   writeFileSync(
     output,
