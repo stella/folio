@@ -1,5 +1,37 @@
 # @stll/folio-core
 
+## 0.111.0
+
+### Minor Changes
+
+- [#5151](https://github.com/stella/folio/pull/5151) [`304839b`](https://github.com/stella/folio/commit/304839bfc9025d8414a992a1381df91bd3e7b42a) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Use `openEditorDocx` from `@stll/folio-core/docx/openEditorDocx` to open Agile-encrypted DOCX files in read-only core sessions. Check protection with `isProtectedDocument(document)` from `@stll/docx-core/model`. The React and Vue editors still refuse these files.
+
+- [#5161](https://github.com/stella/folio/pull/5161) [`d2d55e6`](https://github.com/stella/folio/commit/d2d55e639207c6a161ed81d643b6fb04f9938a88) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A Yjs room containing only an earlier ProseMirror document refuses to open with `legacyProseMirrorRoom` before any write. When both documents are present, `onNotice` reports `olderTextPresent`. Read the earlier text from `doc.getXmlFragment("prosemirror")`. Only this standard fragment is detected. If it arrives later, `openCanonicalYjsRoom` can detect it on sync or a write attempt; `serveCanonicalYjsRoom` checks only when it starts.
+
+- [#5156](https://github.com/stella/folio/pull/5156) [`ec26905`](https://github.com/stella/folio/commit/ec269059edd8ba618303f0bb2d8c27fb923f766b) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Hosts that switch on room errors can keep serving after `submissionFailed` and should restore the Yjs authority from its journal after `authorityStopped`. A client receives the existing `invalidOperation` refusal if a submission cannot be prepared.
+
+  A Yjs room now returns its handle even if the host’s error callback throws while starting, and a plain room continues after a callback throws on an invalid request. In those cases and when reporting submission or authority failures, the host’s exception goes to `globalThis.reportError` or, where unavailable, `console.error`.
+
+### Patch Changes
+
+- [#5173](https://github.com/stella/folio/pull/5173) [`efda2a2`](https://github.com/stella/folio/commit/efda2a2baabbad8c0452e7e7027ec9e7fcaff0c0) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Refuse documents whose nested drawing groups exceed a fixed limit.
+
+- [#5164](https://github.com/stella/folio/pull/5164) [`9c2f634`](https://github.com/stella/folio/commit/9c2f634e4ab788cc2b21289b8c449573abf6fdd3) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Accept and Reject at the caret decide the text change there. A cell merge around it stays pending.
+
+- [#5148](https://github.com/stella/folio/pull/5148) [`a478725`](https://github.com/stella/folio/commit/a478725ee4946c9d4c2fa719901b713ba2ef8a6c) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Use the same ownership rule for inserted and moved paragraph breaks when ordering and applying tracked merges. The new `isOwnAddedParagraphMark` helper in `@stll/docx-core/ops` exposes this rule.
+
+- [#5171](https://github.com/stella/folio/pull/5171) [`53751be`](https://github.com/stella/folio/commit/53751be72897be44dacfe3df78c461434c1ed536) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Open documents with many nested drawings faster.
+
+- [#5168](https://github.com/stella/folio/pull/5168) [`347cfc8`](https://github.com/stella/folio/commit/347cfc807f25d8bcd6bd9c8898f22e460dba0e34) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Save text in text boxes completely.
+
+- [#5168](https://github.com/stella/folio/pull/5168) [`347cfc8`](https://github.com/stella/folio/commit/347cfc807f25d8bcd6bd9c8898f22e460dba0e34) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Grouped text boxes keep all their parts when saving. The first box can be read but not edited. Other boxes stay in the file but are not shown. Tracked changes inside stay open. Comparing two versions of a document handles these groups as before.
+
+- [#5152](https://github.com/stella/folio/pull/5152) [`cde96e0`](https://github.com/stella/folio/commit/cde96e0723f2aad744732ce3290de61d1f64d039) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep editor-only paragraph bindings local when sending room history. This lets collaborators follow Undo and Redo for whole paragraph replacements and joins of list items with explicit indents.
+
+- [#5163](https://github.com/stella/folio/pull/5163) [`64c548a`](https://github.com/stella/folio/commit/64c548abf367a82a9f961857dfe746c5245d220e) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep the editor responsive when switching to viewing after accepting a change in a table.
+- Updated dependencies [[`efda2a2`](https://github.com/stella/folio/commit/efda2a2baabbad8c0452e7e7027ec9e7fcaff0c0), [`a478725`](https://github.com/stella/folio/commit/a478725ee4946c9d4c2fa719901b713ba2ef8a6c), [`53751be`](https://github.com/stella/folio/commit/53751be72897be44dacfe3df78c461434c1ed536), [`304839b`](https://github.com/stella/folio/commit/304839bfc9025d8414a992a1381df91bd3e7b42a), [`a8d2de2`](https://github.com/stella/folio/commit/a8d2de2c2084727df39d239c8cea70867a6cfbb0), [`a8d2de2`](https://github.com/stella/folio/commit/a8d2de2c2084727df39d239c8cea70867a6cfbb0), [`ec26905`](https://github.com/stella/folio/commit/ec269059edd8ba618303f0bb2d8c27fb923f766b)]:
+  - @stll/docx-core@0.67.0
+
 ## 0.110.1
 
 ### Patch Changes
