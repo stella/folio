@@ -15,10 +15,10 @@ import {
   getTrackedChangeGroupsForIds,
   getTrackedChangeStatsFromDoc,
 } from "../ai-edits/read";
-import { lockedControlSpans } from "../prosemirror/lockedControls";
 import type { BlockContent, Document } from "../types/document";
 import {
   type CanonicalAdmission,
+  hasLockedControls,
   lockViolationBetween,
 } from "./canonicalLockGuard";
 import { canonicalRevisionLocks } from "./canonicalRevisionLocks";
@@ -78,7 +78,7 @@ const resolveStory = ({
   };
   if (ids.length === 0) return read(document);
   let revisionIds = ids;
-  if (lockedControlSpans(projection).length > 0) {
+  if (hasLockedControls(document)) {
     const selected = new Set(ids);
     const groups = getTrackedChangeGroupsForIds(projection, ids).map((group) =>
       group.filter((id) => selected.has(id)),

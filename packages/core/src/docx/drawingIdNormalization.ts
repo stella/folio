@@ -8,7 +8,12 @@ import {
   isValidOoxmlNumericId,
 } from "@stll/docx-core";
 
-import type { DrawingContent, Image, Shape } from "../types/document";
+import type {
+  DrawingContent,
+  Image,
+  Shape,
+  ShapeContent,
+} from "../types/document";
 import type { DeepReadonly } from "../types/documentModel";
 import { isNewDataUrlDrawing } from "./newImage";
 import {
@@ -16,6 +21,11 @@ import {
   visitDocxParagraphs,
   visitParagraphRuns,
 } from "./paragraphTraversal";
+import {
+  isCompositePict,
+  refingerprintShapeAlternateContent,
+  replayableShapeAlternateContent,
+} from "./shapeAlternateContent";
 import { toTransitionalNamespaceUri } from "./transitionalSpelling";
 import { captureVerbatimXml } from "./verbatimCapture";
 import {
@@ -144,12 +154,20 @@ export const withDrawingId = (
 
 export const normalizeDrawingIds = (surfaces: DocxParagraphSurfaces): void => {
   const entries: DrawingIdEntry[] = [];
+  const captures = new Map<ShapeContent, string>();
 
   visitDocxParagraphs(surfaces, (paragraph) => {
     visitParagraphRuns(paragraph, (run) => {
       for (const content of run.content) {
         if (content.type === "shape") {
-          entries.push({ drawing: content.shape, generateWhenMissing: true });
+          entries.push({
+            drawing: content.shape,
+            generateWhenMissing: true,
+          });
+          const xml =
+            isCompositePict(content) &&
+            replayableShapeAlternateContent(content);
+          if (typeof xml === "string" && xml !== "") captures.set(content, xml);
           continue;
         }
         if (content.type === "drawing") {
@@ -222,4 +240,7 @@ export const normalizeDrawingIds = (surfaces: DocxParagraphSurfaces): void => {
     usedIds.add(nextId);
     nextId += 1;
   }
+  // A nested drawing can receive its id after its parent.
+  for (const [item, xml] of Array.from(captures).reverse())
+    item.alternateContent = refingerprintShapeAlternateContent(item.shape, xml);
 };

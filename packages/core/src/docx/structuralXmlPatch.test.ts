@@ -499,3 +499,61 @@ test("reads a source comment anchor's unprefixed id as the reader does", () => {
   expect(inserted).toContain(end);
   expect(inserted).toContain("Paragraph 3");
 });
+
+test("every reported edit needs a written block, including edits below the body level", () => {
+  const table = (content: string) =>
+    `<w:tbl><w:tr><w:tc>${content}</w:tc></w:tr></w:tbl>`;
+  const originalXml = wrap(paragraph(1) + table(paragraph(2) + paragraph(3)));
+  const serializedXml = wrap(table(paragraph(2, "joined")) + paragraph(4));
+  const changedIds = new Set(["00000001", "00000002", "00000003", "00000004"]);
+  expect(splice({ originalXml, serializedXml, changedIds })).toContain(
+    "joined",
+  );
+  changedIds.add("00000005");
+  expect(declined({ originalXml, serializedXml, changedIds })).toBe(
+    "structuralDependentContent",
+  );
+});
+
+test("section settings before a table cannot leave a split cell paragraph unwritten", () => {
+  const body = (cell: string) =>
+    wrap(`<w:sectPr/><w:tbl><w:tr><w:tc>${cell}</w:tc></w:tr></w:tbl>`);
+  const result = splice({
+    originalXml: body(paragraph(1, "FirstSecond")),
+    serializedXml: body(paragraph(1, "First") + paragraph(2, "Second")),
+    changedIds: new Set(["00000001", "00000002"]),
+  });
+  expect(result).toBeNull();
+});
+
+test("section settings ahead of a table send its property edits to the full writer", () => {
+  const originalXml = wrap(
+    `<w:sectPr/><w:tbl><w:tblGrid><w:gridCol w:w="3000"/></w:tblGrid><w:tr><w:tc>${paragraph(9)}</w:tc></w:tr></w:tbl>${paragraph(1)}`,
+  );
+  for (const serializedXml of [
+    originalXml.replace('w:w="3000"', 'w:w="3200"'),
+    originalXml.replace(
+      "<w:tr>",
+      '<w:tr><w:trPr><w:trHeight w:val="600"/></w:trPr>',
+    ),
+    originalXml.replace(
+      "<w:tc>",
+      '<w:tc><w:tcPr><w:shd w:fill="FFCC00"/></w:tcPr>',
+    ),
+    originalXml.replace(
+      "<w:tc>",
+      '<w:tc><w:tcPr><w:tcBorders><w:top w:val="single" w:sz="8"/></w:tcBorders></w:tcPr>',
+    ),
+  ]) {
+    expect(
+      declined({
+        originalXml,
+        serializedXml: serializedXml.replace(
+          "</w:body>",
+          paragraph(2) + "</w:body>",
+        ),
+        changedIds: new Set(["00000002"]),
+      }),
+    ).toBe("structuralBarrierChanged");
+  }
+});

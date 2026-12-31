@@ -269,6 +269,21 @@ const VML_DRAWABLE_SHAPES = [
 /** VML shapes a text box is drawn in. */
 const VML_TEXT_BOX_HOSTS = ["shape", "rect", "roundrect", "oval"] as const;
 
+/** An editable shape alone cannot reproduce a pict with other artwork. */
+export const hasOtherVmlDrawing = (
+  pict: XmlElement,
+  shape: XmlElement,
+  content: XmlElement,
+): boolean =>
+  VML_DRAWABLE_SHAPES.some(
+    (name) =>
+      name !== "group" &&
+      findAllDeep(pict, "v", name).some(
+        (part) =>
+          part !== shape && !findAllDeep(content, "v", name).includes(part),
+      ),
+  ) || findAllDeep(pict, "v", "textbox").length !== 1;
+
 export type VmlTextBoxParts = {
   shape: XmlElement;
   textBox: XmlElement;

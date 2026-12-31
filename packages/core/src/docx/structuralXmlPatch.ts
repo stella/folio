@@ -400,9 +400,9 @@ export const buildStructuralDocumentPatch = ({
     blocks
       .filter(({ element }) => !isWordElement(element, "p"))
       .map(({ element }) => getLocalName(element.name));
+  const sourceNames = barrierNames(source.blocks);
   if (
-    canonicalJson(barrierNames(source.blocks)) !==
-    canonicalJson(barrierNames(current.blocks))
+    canonicalJson(sourceNames) !== canonicalJson(barrierNames(current.blocks))
   )
     return decline("structuralBarrierChanged");
 
@@ -442,6 +442,7 @@ export const buildStructuralDocumentPatch = ({
   // not represent. Captures are left out of the comparison: they record how
   // the source spelled its markup, which a serialized part need not repeat.
   const changedTables = new Set<number>();
+  const section = sourceNames.indexOf("sectPr");
   for (const [index, block] of sourceBarriers.entries()) {
     const next = currentBarriers[index];
     if (
@@ -450,6 +451,9 @@ export const buildStructuralDocumentPatch = ({
     )
       continue;
     if (block.type !== "table" || next?.type !== "table")
+      return decline("structuralBarrierChanged");
+    // The parsed content omits section settings, shifting later table indices.
+    if (section !== -1 && section <= index)
       return decline("structuralBarrierChanged");
     changedTables.add(index);
   }
@@ -472,10 +476,21 @@ export const buildStructuralDocumentPatch = ({
       validation: fragmentValidation,
       target: { destination, placement },
     });
+  // Every changed paragraph must be in a block we write or remove. In
+  // particular, copying an unchanged host paragraph would also copy the
+  // original text of any text box nested inside it.
+  const unplaced = new Set(changed);
+  const accountFor = (block: BodyBlock, removed = false) => {
+    if (unplaced.size === 0) return;
+    for (const id of paragraphIds(block.element) ?? [])
+      if (!removed || !allCurrentIds.has(id)) unplaced.delete(id);
+  };
   const splices: XmlSplice[] = [];
   for (const [key, block] of before) {
-    if (!after.has(key))
+    if (!after.has(key)) {
+      accountFor(block, true);
       splices.push({ start: block.start, end: block.end, newXml: "" });
+    }
   }
   let pending: string[] = [];
   for (const [key, block] of after) {
@@ -485,14 +500,21 @@ export const buildStructuralDocumentPatch = ({
       if (!id || allSourceIds.has(id)) return decline("structuralReorder");
       const fragment = fragmentFor(block);
       if (fragment === null) return decline("structuralFragment");
+      accountFor(block);
       pending.push(fragment);
       continue;
     }
     const id = paraIdAttribute(block.element)?.toUpperCase();
-    const replacement =
-      (id !== undefined && changed.has(id)) || changedTables.has(barrierOf(key))
-        ? fragmentFor(block)
-        : originalXml.slice(original.start, original.end);
+    const rewrite =
+      (id !== undefined && changed.has(id)) ||
+      changedTables.has(barrierOf(key));
+    if (rewrite) {
+      accountFor(block);
+      accountFor(original, true);
+    }
+    const replacement = rewrite
+      ? fragmentFor(block)
+      : originalXml.slice(original.start, original.end);
     if (replacement === null) return decline("structuralFragment");
     if (
       pending.length > 0 ||
@@ -506,6 +528,7 @@ export const buildStructuralDocumentPatch = ({
     }
     pending = [];
   }
+  if (unplaced.size > 0) return decline("structuralDependentContent");
   if (pending.length > 0)
     splices.push({
       start: source.bodyEnd,

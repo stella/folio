@@ -185,6 +185,7 @@ import { normalizeCanonicalListRendering } from "./canonicalListRendering";
 import {
   CANONICAL_ADMISSION,
   type CanonicalAdmission,
+  carryDrawingCaptures,
 } from "./canonicalLockGuard";
 import {
   type CanonicalMutationOps,
@@ -5095,6 +5096,7 @@ class CanonicalSession {
     const locked = this.requireMutationOps().lockViolationBetween({
       before: this.currentDocument,
       after: applied.value.document,
+      checkDrawings: origin === "input",
       admission,
     });
     if (locked !== null) return lockRefusal(locked);
@@ -5535,6 +5537,7 @@ const seedCanonicalSession = (
     target: normalizeCanonicalListRendering(identified, caches.lists).document,
     source: owned,
   });
+  carryDrawingCaptures(owned, normalized);
   const projected = project({
     document: normalized,
     styles,
