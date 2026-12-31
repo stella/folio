@@ -1302,46 +1302,55 @@ const replayTargets = ({
 const blockInsertionAnchor = (
   operation: AnyOperation,
 ): { blockId: string; side: "before" | "after" } | undefined => {
+  const blockId = operation["blockId"];
+  if (typeof blockId !== "string") return undefined;
   if (operation.type === "insertBeforeBlock")
-    return { blockId: operation.blockId, side: "before" };
-  if (operation.type === "insertAfterBlock")
-    return { blockId: operation.blockId, side: "after" };
+    return { blockId, side: "before" };
+  if (operation.type === "insertAfterBlock") return { blockId, side: "after" };
   if (
     operation.type === "insertTable" ||
     operation.type === "insertSignatureTable"
   )
     return {
-      blockId: operation.blockId,
-      side: operation.position === "before" ? "before" : "after",
+      blockId,
+      side: operation["position"] === "before" ? "before" : "after",
     };
   return undefined;
 };
 
+type GapBlock = {
+  readonly type: string;
+  readonly paraId?: string;
+  readonly content?: readonly unknown[];
+  readonly pPrMark?: { readonly kind?: string; readonly deletion?: unknown };
+};
+
 /**
- * Whether `operations` (in request order) puts a block before `B` ahead of
- * one after `A` where `A` and `B` are adjacent in `direct` but separated by a
- * pending-deleted paragraph in `other`. Per `insertionGap`, a pending-deleted
- * paragraph parts the two sides so rejecting leaves each block where it was
- * put, whereas direct mode shares one gap and orders them in request order.
+ * Whether applied `operations` (in request order) puts a block before `B`
+ * ahead of one after `A` where `A` and `B` are adjacent in `directBlocks` but
+ * separated by a non-empty pending-deleted paragraph in `otherBlocks`. Per
+ * `insertionGap`, a pending-deleted paragraph still holding content parts the
+ * two sides so rejecting leaves each block where it was put, whereas an empty
+ * pending-deleted paragraph shares one gap with direct mode.
  */
-const pendingDeletedParagraphPartsGap = (
-  direct: Reviewer,
-  other: Reviewer,
+export const pendingDeletedParagraphPartsGap = (
+  directBlocks: readonly GapBlock[],
+  otherBlocks: readonly GapBlock[],
   story: Story,
   operations: readonly AnyOperation[],
+  applied?: ReadonlySet<string>,
 ): boolean => {
   if (story.type !== "main") return false;
-  const anchors = operations.flatMap((op, index) => {
+  const active =
+    applied === undefined
+      ? operations
+      : operations.filter((op) => applied.has(op.id));
+  const anchors = active.flatMap((op, index) => {
     const anchor = blockInsertionAnchor(op);
     return anchor === undefined ? [] : [{ ...anchor, index }];
   });
   if (anchors.length < 2) return false;
-  const directBlocks = direct.toDocument().package.document.content;
-  const otherBlocks = other.toDocument().package.document.content;
-  const indexOf = (
-    blocks: readonly (typeof directBlocks)[number][],
-    blockId: string,
-  ): number =>
+  const indexOf = (blocks: readonly GapBlock[], blockId: string): number =>
     blocks.findIndex(
       (block) => block.type === "paragraph" && block.paraId === blockId,
     );
@@ -1359,6 +1368,7 @@ const pendingDeletedParagraphPartsGap = (
         .slice(otherA + 1, otherB)
         .some((block) => {
           if (block.type !== "paragraph") return false;
+          if ((block.content?.length ?? 0) === 0) return false;
           const mark = block.pPrMark;
           return (
             mark?.kind === "del" ||
@@ -1523,23 +1533,18 @@ const replayInto = (
     comparingSuggested && shadows.suggested
       ? targetsBefore(shadows.suggested)
       : [];
-  const trackedPartedGap =
-    shadows.parted === null &&
-    pendingDeletedParagraphPartsGap(
-      shadows.direct,
-      shadows.tracked,
-      story,
-      operations,
-    );
-  const suggestedPartedGap =
-    comparingSuggested &&
-    shadows.suggested !== null &&
-    pendingDeletedParagraphPartsGap(
-      shadows.direct,
-      shadows.suggested,
-      story,
-      operations,
-    );
+  const preDirectBlocks =
+    shadows.parted === null
+      ? shadows.direct.toDocument().package.document.content
+      : [];
+  const preTrackedBlocks =
+    shadows.parted === null
+      ? shadows.tracked.toDocument().package.document.content
+      : [];
+  const preSuggestedBlocks =
+    comparingSuggested && shadows.suggested !== null
+      ? shadows.suggested.toDocument().package.document.content
+      : [];
   if (
     shadows.parted === null &&
     operations.some((operation) => BOUNDARY_INSERTIONS.has(operation.type))
@@ -1587,7 +1592,15 @@ const replayInto = (
           "an operation names a block that reads otherwise suggested than directly",
         detail: `${context}: ${differing.map(({ id }) => id).join(", ")}`,
       };
-    } else if (suggestedPartedGap) {
+    } else if (
+      pendingDeletedParagraphPartsGap(
+        preDirectBlocks,
+        preSuggestedBlocks,
+        story,
+        operations,
+        suggestedApplied,
+      )
+    ) {
       shadows.suggestedParted = {
         kind: "skipped",
         reason:
@@ -1617,7 +1630,15 @@ const replayInto = (
       };
       return true;
     }
-    if (trackedPartedGap) {
+    if (
+      pendingDeletedParagraphPartsGap(
+        preDirectBlocks,
+        preTrackedBlocks,
+        story,
+        operations,
+        applied,
+      )
+    ) {
       shadows.parted = {
         kind: "skipped",
         reason:

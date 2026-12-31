@@ -10,6 +10,7 @@ import { fromMarkdown } from "@stll/folio-core/markdown";
 import { FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION } from "@stll/folio-core/server";
 
 import { openReviewer, packDocument } from "../support/documents.ts";
+import { pendingDeletedParagraphPartsGap } from "../support/metamorphic.ts";
 import { assertRequestedOutcome, capture } from "../support/oracle.ts";
 
 const threeParagraphs = async () =>
@@ -114,5 +115,79 @@ test("a paragraph still holding deleted words parts the gap in the oracle", asyn
     pre,
     { applied: operations, attempted: operations },
     "deleted paragraph parts gap",
+  );
+});
+
+test("pendingDeletedParagraphPartsGap requires a non-empty separating paragraph and both sides applied", () => {
+  const directBlocks = [
+    { type: "paragraph", paraId: "A", content: [{ type: "run" }] },
+    { type: "paragraph", paraId: "B", content: [{ type: "run" }] },
+  ];
+  const ops = [
+    {
+      id: "op-before",
+      type: "insertBeforeBlock",
+      blockId: "B",
+      text: "X",
+    },
+    {
+      id: "op-after",
+      type: "insertAfterBlock",
+      blockId: "A",
+      text: "Y",
+    },
+  ];
+  // Empty pending-deleted paragraph shares one gap with direct mode: non-skip.
+  const emptyBetween = [
+    directBlocks[0]!,
+    {
+      type: "paragraph",
+      paraId: "D",
+      content: [],
+      pPrMark: { kind: "del" },
+    },
+    directBlocks[1]!,
+  ];
+  assert.equal(
+    pendingDeletedParagraphPartsGap(
+      directBlocks,
+      emptyBetween,
+      { type: "main" },
+      ops,
+      new Set(["op-before", "op-after"]),
+    ),
+    false,
+  );
+  // Non-empty pending-deleted paragraph with one refused side: non-skip.
+  const wordsBetween = [
+    directBlocks[0]!,
+    {
+      type: "paragraph",
+      paraId: "D",
+      content: [{ type: "deletion" }],
+      pPrMark: { kind: "del" },
+    },
+    directBlocks[1]!,
+  ];
+  assert.equal(
+    pendingDeletedParagraphPartsGap(
+      directBlocks,
+      wordsBetween,
+      { type: "main" },
+      ops,
+      new Set(["op-before"]),
+    ),
+    false,
+  );
+  // Non-empty pending-deleted paragraph with both sides applied: parts the gap.
+  assert.equal(
+    pendingDeletedParagraphPartsGap(
+      directBlocks,
+      wordsBetween,
+      { type: "main" },
+      ops,
+      new Set(["op-before", "op-after"]),
+    ),
+    true,
   );
 });

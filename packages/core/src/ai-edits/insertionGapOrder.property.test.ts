@@ -1103,10 +1103,13 @@ test("a paragraph pending deletion parts the gap so rejecting leaves each block 
       ),
     )
   ).docx;
-  const reviewer = await FolioDocxReviewer.fromBuffer(bytes, {
-    author: "Reviewer",
-    session: "canonical",
-  });
+  const reviewer = await FolioDocxReviewer.fromBuffer(
+    await toArrayBuffer(bytes),
+    {
+      author: "Reviewer",
+      session: "canonical",
+    },
+  );
   const blocks = reviewer.getContent();
   const anchorId = blocks[0]?.id;
   const middleId = blocks[1]?.id;
@@ -1115,7 +1118,11 @@ test("a paragraph pending deletion parts the gap so rejecting leaves each block 
     throw new Error("Missing expected paragraphs.");
   reviewer.applyOperations(
     [{ id: "del", type: "deleteBlock", blockId: middleId }],
-    { mode: "tracked-changes", undefinedReferences: "refuse" },
+    {
+      snapshot: reviewer.snapshot(),
+      mode: "tracked-changes",
+      undefinedReferences: "refuse",
+    },
   );
   // Request insertBefore(Next) ahead of insertTable(after Anchor): because
   // Middle is a paragraph pending deletion, it parts the gap so the table
@@ -1136,12 +1143,13 @@ test("a paragraph pending deletion parts the gap so rejecting leaves each block 
         rows: [["Term", "Value"]],
       },
     ],
-    { mode: "tracked-changes", undefinedReferences: "refuse" },
+    {
+      snapshot: reviewer.snapshot(),
+      mode: "tracked-changes",
+      undefinedReferences: "refuse",
+    },
   );
-  const forReject = await FolioDocxReviewer.fromBuffer(
-    await reviewer.toBuffer(),
-    { author: "Reviewer", session: "canonical" },
-  );
+  const forReject = await reopen(reviewer, "canonical");
   forReject.rejectAll();
   const rejectedTexts = forReject
     .getContent()
