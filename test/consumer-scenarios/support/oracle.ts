@@ -4867,21 +4867,51 @@ const materialize = (
           properties: joinPropertiesOf(model, row, words),
         };
         // The joined paragraph takes what the accepted model gives its first
-        // part; a part a pending join already reached keeps that one.
+        // part; a part a pending join already reached keeps that one, except
+        // its own original list marker (which only stays while its mark is
+        // unretired) yields to the pending join head unless this merge asks
+        // for explicit properties.
         const lastSegment = segments.at(-1);
-        if (model.mode === "suggested" && !joinedProperties.has(host))
-          joinedProperties.set(
-            host,
-            segments.length === 1 && pendingJoinHead !== undefined
-              ? pendingJoinHead
-              : {
-                  fields:
-                    segments.length === 1
-                      ? row.fields
-                      : (lastSegment?.split?.second ?? row.fields),
-                  listLineage: row.listLineage,
+        if (model.mode === "suggested" && !joinedProperties.has(host)) {
+          const original =
+            row.pre === undefined
+              ? undefined
+              : model.numberingFacts?.original?.get(row.pre.id);
+          const originalRef =
+            original === undefined
+              ? undefined
+              : shownReference(model, original);
+          const keptOriginalMarker =
+            segments.length === 1 &&
+            pendingJoinHead !== undefined &&
+            row.pre !== undefined &&
+            originalRef !== undefined &&
+            isDeepStrictEqual(row.pre.listReference, originalRef);
+          const inherited: ShownProperties = keptOriginalMarker
+            ? withMergeRequest({
+                model,
+                row,
+                shown: {
+                  fields: {
+                    ...row.fields,
+                    kind:
+                      row.fields.kind === "heading"
+                        ? "heading"
+                        : pendingJoinHead.fields.kind,
+                    listLevel: pendingJoinHead.fields.listLevel,
+                  },
+                  listLineage: pendingJoinHead.listLineage,
                 },
-          );
+              })
+            : {
+                fields:
+                  segments.length === 1
+                    ? row.fields
+                    : (lastSegment?.split?.second ?? row.fields),
+                listLineage: row.listLineage,
+              };
+          joinedProperties.set(host, inherited);
+        }
       }
     }
     for (const inserted of row.after) emit(inserted);

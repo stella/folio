@@ -1762,3 +1762,92 @@ test("a second suggested join carries the pending join head's properties and mat
     /the result is not what was asked/,
   );
 });
+
+for (const props of [
+  { styleId: "Heading2" },
+  { numbering: { kind: "newList", format: "bullet" } },
+] as const) {
+  for (const omitted of [false, true]) {
+    test(`suggested second merge keeps explicit ${JSON.stringify(props)} over pending head (omitted=${omitted})`, async () => {
+      const reviewer = await openReviewer(await directNumberedDocument());
+      const merge = (blockId: string) => ({
+        id: blockId,
+        type: "mergeBlockWithNext" as const,
+        blockId,
+      });
+      const applyOp = (
+        op: ReturnType<typeof merge> & {
+          mergedParagraphProperties?: typeof props;
+        },
+      ) => {
+        const result = reviewer.applyDocumentOperations(
+          {
+            version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+            mode: "suggested",
+            operations: [op],
+          },
+          { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
+        );
+        assert.equal(result.applied.length, 1);
+      };
+      applyOp(merge("412DDC7F"));
+      const pre = await capture(reviewer, "suggested");
+      const second = merge("3CEFFC83");
+      const requested = { ...second, mergedParagraphProperties: props };
+      applyOp(omitted ? second : requested);
+      const check = () =>
+        assertRequestedOutcome(
+          reviewer,
+          pre,
+          { applied: [requested], attempted: [requested] },
+          "second join",
+        );
+      if (omitted)
+        await assert.rejects(check, /the result is not what was asked/);
+      else await check();
+    });
+  }
+}
+
+test("suggested plain second merge inherits a new list created by the first merge", async () => {
+  const reviewer = await openReviewer(await directNumberedDocument());
+  const first = reviewer.applyDocumentOperations(
+    {
+      version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+      mode: "suggested",
+      operations: [
+        {
+          id: "m1",
+          type: "mergeBlockWithNext",
+          blockId: "412DDC7F",
+          mergedParagraphProperties: {
+            numbering: { kind: "newList", format: "bullet" },
+          },
+        },
+      ],
+    },
+    { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
+  );
+  assert.equal(first.applied.length, 1);
+  const pre = await capture(reviewer, "suggested");
+  const secondOp = {
+    id: "m2",
+    type: "mergeBlockWithNext" as const,
+    blockId: "3CEFFC83",
+  };
+  const second = reviewer.applyDocumentOperations(
+    {
+      version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+      mode: "suggested",
+      operations: [secondOp],
+    },
+    { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
+  );
+  assert.equal(second.applied.length, 1);
+  await assertRequestedOutcome(
+    reviewer,
+    pre,
+    { applied: [secondOp], attempted: [secondOp] },
+    "plain second join after new-list first join",
+  );
+});
