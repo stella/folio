@@ -494,8 +494,12 @@ test(
 );
 
 test("transformPosition preserves before/after affinity for a held position at a trailing split offset", () => {
-  const takenBack: DocumentBatch = {
-    schemaVersion: DOCUMENT_OP_SCHEMA_VERSION,
+  const takenBack: MovingBatch = {
+    schema: DOCUMENT_OP_SCHEMA_VERSION,
+    baseRev: 0,
+    revision: 1,
+    actor: "local",
+    opId: "take-back",
     moved: "move-1",
     ops: [
       {
@@ -505,8 +509,12 @@ test("transformPosition preserves before/after affinity for a held position at a
       },
     ],
   };
-  const putAgain: DocumentBatch = {
-    schemaVersion: DOCUMENT_OP_SCHEMA_VERSION,
+  const putAgain: MovingBatch = {
+    schema: DOCUMENT_OP_SCHEMA_VERSION,
+    baseRev: 1,
+    revision: 2,
+    actor: "local",
+    opId: "put-again",
     moved: "move-1",
     ops: [
       {
