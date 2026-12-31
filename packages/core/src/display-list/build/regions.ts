@@ -51,6 +51,9 @@ export type PageComposer = {
   readonly adopt: (painted: PageComposer, band: VisibleBand) => void;
 };
 
+/** A paint held back for its place in the paint order. */
+export type DeferredPaint = (composer: PageComposer) => void;
+
 type AdoptedRegionOptions = {
   readonly region: DisplayHitRegion;
   readonly offset: number;
@@ -135,6 +138,32 @@ export const createPageComposer = (): PageComposer => {
     regions: () => roots,
     adopt,
   };
+};
+
+/** A band that cuts nothing. */
+const UNCUT: VisibleBand = {
+  top: Number.NEGATIVE_INFINITY,
+  bottom: Number.POSITIVE_INFINITY,
+};
+
+type PaintOverBehindTextOptions = {
+  readonly composer: PageComposer;
+  readonly context: { readonly behindText: DeferredPaint[] };
+  /** Paints the content, and leaves what goes behind it in `behindText`. */
+  readonly paint: DeferredPaint;
+};
+
+/** Paint content over the text boxes it holds behind its text and shading. */
+export const paintOverBehindText = ({
+  composer,
+  context: { behindText },
+  paint,
+}: PaintOverBehindTextOptions): void => {
+  const outer = behindText.length;
+  const content = createPageComposer();
+  paint(content);
+  for (const paintBehind of behindText.splice(outer)) paintBehind(composer);
+  composer.adopt(content, UNCUT);
 };
 
 /**

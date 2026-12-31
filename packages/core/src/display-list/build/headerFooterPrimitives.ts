@@ -16,7 +16,7 @@ import type { HeaderFooterContent, Page } from "../../layout-engine/types";
 import { HIT_REGION_KINDS } from "../primitives";
 import type { DisplayStoryRef } from "../types";
 import type { BuildContext } from "./buildContext";
-import type { PageComposer } from "./regions";
+import { type PageComposer, paintOverBehindText } from "./regions";
 import {
   paintHeaderFooterBehindContent,
   paintHeaderFooterBlocks,
@@ -134,16 +134,22 @@ export const paintHeaderFooterLayer = ({
         model: { story: story.story },
       },
       () => {
-        paintHeaderFooterBlocks({
+        paintOverBehindText({
           composer,
-          blocks: story.content.blocks,
-          measures: story.content.measures,
-          xPx: story.xPx,
-          yPx: story.yPx,
-          widthPx: story.widthPx,
-          page,
           context: story.context,
-          label: story.label,
+          paint: (content) => {
+            paintHeaderFooterBlocks({
+              composer: content,
+              blocks: story.content.blocks,
+              measures: story.content.measures,
+              xPx: story.xPx,
+              yPx: story.yPx,
+              widthPx: story.widthPx,
+              page,
+              context: story.context,
+              label: story.label,
+            });
+          },
         });
       },
     );

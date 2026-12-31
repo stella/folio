@@ -123,6 +123,11 @@ export function renderTextBoxFragment(
   containerEl.style.overflow = block.textWrap === "none" ? "visible" : "hidden";
   containerEl.style.boxSizing = "border-box";
 
+  // Under the text of the story; a cell orders the layer it floats boxes in.
+  if (block.wrapType === "behind" && context.insideTableCell !== true) {
+    containerEl.style.zIndex = "-1";
+  }
+
   // Fill color
   if (block.fillColor) {
     setAuthoredBackgroundColor(containerEl.style, block.fillColor);

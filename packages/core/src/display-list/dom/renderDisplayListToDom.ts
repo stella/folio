@@ -997,7 +997,7 @@ const REGION_CLASS = {
   table: "layout-table",
   tableRow: "layout-table-row",
   tableCell: "layout-table-cell",
-  textBox: "layout-text-box",
+  textBox: "layout-textbox",
 } as const satisfies Record<DisplayHitRegionKind, string>;
 
 /** Model facts a surface reads off the element, as the painter wrote them. */

@@ -30,7 +30,7 @@ import { UNSUPPORTED_CONSTRUCT } from "../unsupportedConstructs";
 import type { BuildContext } from "./buildContext";
 import { DOC_CANVAS_TEXT } from "./colors";
 import type { PageComposer } from "./regions";
-import { createPageComposer } from "./regions";
+import { createPageComposer, paintOverBehindText } from "./regions";
 import { paintFootnoteBlocks } from "./storyPrimitives";
 
 /** `renderPage.ts:2049`: a hairline in the canvas ink colour. */
@@ -231,23 +231,29 @@ export const paintFootnoteArea = ({
           target: PageComposer,
           visibleBand?: VisibleBand,
         ) => {
-          paintFootnoteBlocks({
+          paintOverBehindText({
             composer: target,
-            blocks: content.blocks,
-            measures: content.measures,
-            xPx: page.margins.left,
-            yPx: areaTopPx + offsetPx - (noteWindow?.from ?? 0),
-            widthPx: contentWidthPx,
-            context: {
-              ...context,
-              story,
-              footnoteTextBand: visibleBand,
-              inlinePictureViewport: {
-                left: page.margins.left,
-                right: page.size.w - page.margins.right,
-              },
+            context,
+            paint: (over) => {
+              paintFootnoteBlocks({
+                composer: over,
+                blocks: content.blocks,
+                measures: content.measures,
+                xPx: page.margins.left,
+                yPx: areaTopPx + offsetPx - (noteWindow?.from ?? 0),
+                widthPx: contentWidthPx,
+                context: {
+                  ...context,
+                  story,
+                  footnoteTextBand: visibleBand,
+                  inlinePictureViewport: {
+                    left: page.margins.left,
+                    right: page.size.w - page.margins.right,
+                  },
+                },
+                label: `footnote ${content.displayNumber || String(noteId)}`,
+              });
             },
-            label: `footnote ${content.displayNumber || String(noteId)}`,
           });
         };
         if (!noteWindow) {

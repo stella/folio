@@ -122,7 +122,13 @@ import { parseDisplayColor } from "./colors";
 import { paintImage, paintImageFragment } from "./imagePrimitives";
 import { paintParagraphFragment } from "./paragraphPrimitives";
 import { primitivesBounds } from "./primitiveBounds";
-import { blockRegion, createPageComposer, type PageComposer } from "./regions";
+import {
+  blockRegion,
+  createPageComposer,
+  type DeferredPaint,
+  type PageComposer,
+  storyBlockRegion,
+} from "./regions";
 import { resolveBorderStroke } from "./strokes";
 import { unsupportedItem, unsupportedRunItem } from "./unsupported";
 
@@ -304,7 +310,7 @@ const CELL_OVERFLOW_EPSILON_PX = 0.5;
  * them, as an in-front-of-text object sits over the text and the page
  * painter's floating layers sit above later cells.
  */
-type FloatingLayer = ((composer: PageComposer) => void)[];
+type FloatingLayer = DeferredPaint[];
 
 const paintFloatingLayer = (
   layer: FloatingLayer,
@@ -314,6 +320,22 @@ const paintFloatingLayer = (
     paint(composer);
   }
 };
+
+/** A layer painted together, cut to a rectangle. */
+const clippedLayer =
+  (layer: FloatingLayer, rect: DisplayRect): DeferredPaint =>
+  (composer) => {
+    const clipped = createPageComposer();
+    paintFloatingLayer(layer, clipped);
+    composer.push([
+      {
+        kind: "clipGroup",
+        rect,
+        children: [...clipped.primitives()],
+        regions: [...clipped.regions()],
+      },
+    ]);
+  };
 
 type PaintCellOptions = {
   readonly composer: PageComposer;
@@ -599,10 +621,14 @@ const paintCell = ({
   }
   const horizontalBand =
     context.splitRowText === "visible" ? contentVisibleBand : visibleBand;
+  const { behindText } = context;
+  const firstBehind = behindText.length;
+  const nestedBehind: FloatingLayer = [];
   paintCellBlocks({
     composer: contentComposer,
     floatingLayer: ownLayer,
     contentLayer,
+    nestedBehind,
     blocks: cell.blocks,
     measures: cellMeasure.blocks,
     xPx: contentXPx,
@@ -662,22 +688,14 @@ const paintCell = ({
     // on that overrun belongs to the cell below.
     composer.adopt(contentComposer, cellClipPx);
   }
+  // The painter's cell box clips what floats in its nested tables whether
+  // or not the cell's own flow fits it.
+  const nestedClip = bandRect(box, contentBandPx ?? cellClipPx);
   if (contentLayer.length > 0) {
-    // The painter's cell box clips what floats in its nested tables whether
-    // or not the cell's own flow fits it.
-    const nestedClip = contentBandPx ?? cellClipPx;
-    floatingLayer.push((target) => {
-      const clipped = createPageComposer();
-      paintFloatingLayer(contentLayer, clipped);
-      target.push([
-        {
-          kind: "clipGroup",
-          rect: bandRect(box, nestedClip),
-          children: [...clipped.primitives()],
-          regions: [...clipped.regions()],
-        },
-      ]);
-    });
+    floatingLayer.push(clippedLayer(contentLayer, nestedClip));
+  }
+  if (nestedBehind.length > 0) {
+    behindText.splice(firstBehind, 0, clippedLayer(nestedBehind, nestedClip));
   }
   floatingLayer.push(...ownLayer);
 
@@ -709,6 +727,8 @@ type PaintCellBlocksOptions = {
   readonly floatingLayer: FloatingLayer;
   /** Where content floating in the cell's nested tables paints. */
   readonly contentLayer: FloatingLayer;
+  /** What the cell's nested tables hold behind their text. */
+  readonly nestedBehind: FloatingLayer;
   readonly blocks: readonly FlowBlock[];
   readonly measures: readonly Measure[];
   readonly xPx: number;
@@ -742,6 +762,7 @@ const paintCellBlocks = ({
   composer,
   floatingLayer,
   contentLayer,
+  nestedBehind,
   blocks,
   measures,
   xPx,
@@ -848,6 +869,7 @@ const paintCellBlocks = ({
       composer.region(
         blockRegion({ fragment, kind: HIT_REGION_KINDS.table, context }),
         () => {
+          const firstNested = context.behindText.length;
           paintTableBlock({
             composer,
             block,
@@ -862,6 +884,7 @@ const paintCellBlocks = ({
             visibleBand,
             floatingLayer: contentLayer,
           });
+          nestedBehind.push(...context.behindText.splice(firstNested));
         },
       );
       return;
@@ -905,7 +928,12 @@ const paintCellBlocks = ({
       } as const;
       const paint = (target: PageComposer): void => {
         target.region(
-          blockRegion({ fragment, kind: HIT_REGION_KINDS.textBox, context }),
+          // Behind the text it stands outside its story's own region.
+          (block.wrapType === "behind" ? storyBlockRegion : blockRegion)({
+            fragment,
+            kind: HIT_REGION_KINDS.textBox,
+            context,
+          }),
           () => {
             paintTextBox({
               composer: target,
@@ -917,7 +945,9 @@ const paintCellBlocks = ({
           },
         );
       };
-      if (floating) {
+      if (floating && block.wrapType === "behind") {
+        context.behindText.push(paint);
+      } else if (floating) {
         floatingLayer.push(paint);
       } else {
         paint(composer);
@@ -1527,17 +1557,16 @@ export const tableFragmentPaint = ({
     },
     paintCells: (composer) => {
       headers?.paintCells(composer);
-      const clipped = createPageComposer();
-      body.paintCells(clipped);
-      paintFloatingLayer(bodyLayer, clipped);
-      composer.push([
-        {
-          kind: "clipGroup",
-          rect: clip,
-          children: [...clipped.primitives()],
-          regions: [...clipped.regions()],
-        },
-      ]);
+      const { behindText } = context;
+      const firstBehind = behindText.length;
+      const paintFloats: DeferredPaint = (clipped) => {
+        paintFloatingLayer(bodyLayer, clipped);
+      };
+      clippedLayer([body.paintCells, paintFloats], clip)(composer);
+      const bodyBehind = behindText.splice(firstBehind);
+      if (bodyBehind.length > 0) {
+        behindText.push(clippedLayer(bodyBehind, clip));
+      }
       paintFloatingLayer(headerLayer, composer);
       paintFragmentBottomBorders({
         composer,

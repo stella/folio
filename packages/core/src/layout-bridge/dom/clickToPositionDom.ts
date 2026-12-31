@@ -80,11 +80,24 @@ export function clickToPositionDom(
   const hitLine = findHtmlElement(elements, (el) =>
     el.classList.contains("layout-line"),
   );
+  // The empty part of a line lets a text box behind it take the click,
+  // unless the box belongs to another story of the page.
+  const lineBehind =
+    hitLine && !closestHtmlElement(hitLine, TEXT_BOX_SELECTOR)
+      ? findHtmlElement(
+          elements,
+          (el) =>
+            el.classList.contains("layout-line") &&
+            closestHtmlElement(el, TEXT_BOX_SELECTOR) !== null &&
+            closestHtmlElement(el, STORY_SELECTOR) ===
+              closestHtmlElement(hitLine, STORY_SELECTOR),
+        )
+      : undefined;
   const spanEl = findHtmlElement(elements, (el) => {
     if (el.tagName !== "SPAN" || !hasPaintedRange(el)) return false;
     if (!hitLine) return true;
     const owner = closestHtmlElement(el, ".layout-line");
-    return !owner || owner === hitLine;
+    return !owner || owner === hitLine || owner === lineBehind;
   });
 
   if (spanEl) {
@@ -132,6 +145,10 @@ export function clickToPositionDom(
   // Fallback: Find nearest text span on the page
   return findNearestSpan(container, pageEl, clientX, clientY, zoom);
 }
+
+const TEXT_BOX_SELECTOR = ".layout-textbox";
+const STORY_SELECTOR =
+  ".layout-page-content, .layout-page-header, .layout-page-footer";
 
 /** Keeps a queried height clear of the pixel a run's box shares with its edge. */
 const GLYPH_BOX_INSET_PX = 1;

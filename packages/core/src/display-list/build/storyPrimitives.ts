@@ -40,7 +40,12 @@ import { UNSUPPORTED_CONSTRUCT } from "../unsupportedConstructs";
 import type { BuildContext } from "./buildContext";
 import { paintImage, paintImageFragment } from "./imagePrimitives";
 import { paintParagraphFragment } from "./paragraphPrimitives";
-import { blockRegion, type PageComposer, storyBlockRegion } from "./regions";
+import {
+  blockRegion,
+  type DeferredPaint,
+  type PageComposer,
+  storyBlockRegion,
+} from "./regions";
 import { tableFragmentPaint } from "./tablePrimitives";
 import { paintTextBoxFragment } from "./textBoxPrimitives";
 import { unsupportedItem, unsupportedRunItem } from "./unsupported";
@@ -310,28 +315,36 @@ export const paintFootnoteBlocks = ({
     const nextBlock = blocks[index + 1];
     const nextMeasure = measures[index + 1];
     const spaceBeforePx = noteSpaceBefore(block, measure);
-    paintStoryBlock({
-      composer,
-      block,
-      measure,
-      xPx,
-      yPx: cursorYPx,
-      spaceBeforePx,
-      widthPx,
-      context,
-      label,
-      ...(prevBlock?.kind === "paragraph"
-        ? { prevParagraph: { block: prevBlock, gapPx: spaceBeforePx } }
-        : {}),
-      ...(nextBlock?.kind === "paragraph" && nextMeasure !== undefined
-        ? {
-            nextParagraph: {
-              block: nextBlock,
-              gapPx: noteSpaceBefore(nextBlock, nextMeasure),
-            },
-          }
-        : {}),
-    });
+    const blockYPx = cursorYPx;
+    const paint: DeferredPaint = (target) => {
+      paintStoryBlock({
+        composer: target,
+        block,
+        measure,
+        xPx,
+        yPx: blockYPx,
+        spaceBeforePx,
+        widthPx,
+        context,
+        label,
+        ...(prevBlock?.kind === "paragraph"
+          ? { prevParagraph: { block: prevBlock, gapPx: spaceBeforePx } }
+          : {}),
+        ...(nextBlock?.kind === "paragraph" && nextMeasure !== undefined
+          ? {
+              nextParagraph: {
+                block: nextBlock,
+                gapPx: noteSpaceBefore(nextBlock, nextMeasure),
+              },
+            }
+          : {}),
+      });
+    };
+    if (block.kind === "textBox" && block.wrapType === "behind") {
+      context.behindText.push(paint);
+    } else {
+      paint(composer);
+    }
     cursorYPx += measuredHeightPx(measure);
   }
 };

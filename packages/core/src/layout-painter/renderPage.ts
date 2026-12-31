@@ -845,11 +845,8 @@ export function renderFloatingImagesLayer(
   layer.style.right = "0";
   layer.style.bottom = "0";
   layer.style.pointerEvents = "none"; // Allow clicks to pass through
-  // Behind layer: leave default stacking so content (rendered after) paints
-  // above. Front layer: lift above content fragments.
-  if (layerMode === "front") {
-    layer.style.zIndex = "10";
-  }
+  // Under or above the content fragments; behind them, text boxes follow.
+  layer.style.zIndex = layerMode === "front" ? "10" : "-1";
 
   for (const floatImg of floatingImages) {
     const container = doc.createElement("div");
@@ -1154,9 +1151,6 @@ function renderHeaderFooterContent(
         fragEl.style.width = "max-content";
         fragEl.style.left = horizontalPosition.left;
         fragEl.style.transform = horizontalPosition.transform ?? "";
-      }
-      if (block.wrapType === "behind") {
-        fragEl.style.zIndex = "-1";
       }
       containerEl.append(fragEl);
       if (!isPositionedHeaderFooterTextBoxBlock(block)) {
@@ -1611,6 +1605,8 @@ export function renderPage(
   const contentEl = doc.createElement("div");
   contentEl.className = PAGE_CLASS_NAMES.content;
   applyContentAreaStyles(contentEl, page);
+  // What the body paints behind its text stays above the page's own layers.
+  contentEl.style.isolation = "isolate";
 
   // Calculate content width for justify alignment
   const contentWidth = page.size.w - page.margins.left - page.margins.right;
