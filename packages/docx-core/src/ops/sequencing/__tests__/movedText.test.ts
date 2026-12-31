@@ -1,6 +1,7 @@
 /**
- * A position carried through `insidePutAgain` stands in the document the
- * batch leaves, whatever order and number of split ranges the batch applies.
+ * A position carried through `insidePutAgain` stands at the exact expected
+ * place in the document the batch leaves, whatever order and number of split
+ * ranges or trailing operations the batch applies.
  */
 
 import { expect, test } from "bun:test";
@@ -19,23 +20,29 @@ import {
   INHERIT_RUN_PROPS,
   OP_STORIES,
 } from "../../types";
+import { createClient } from "../client";
 import { CLIENT_BATCH_KINDS } from "../clientBatchKinds";
+import type { DocumentBatch } from "../envelope";
 import { SEQUENCING_KERNEL } from "../kernel";
 import { insidePutAgain, type MovingBatch } from "../movedText";
+import { transformPosition } from "../position";
+import { createSequencer } from "../sequencer";
 
 const HOME = "10000001";
+const OTHER = "10000002";
+const THIRD = "10000003";
+
+const paragraph = (paraId: string, text: string): Paragraph => ({
+  type: "paragraph",
+  paraId,
+  content: [{ type: "run", content: [{ type: "text", text }] }],
+});
 
 const paragraphDocument = (text: string): Document => ({
   package: {
     readerCaptures: NO_READER_CAPTURES,
     document: {
-      content: [
-        {
-          type: "paragraph",
-          paraId: HOME,
-          content: [{ type: "run", content: [{ type: "text", text }] }],
-        },
-      ],
+      content: [paragraph(HOME, text)],
     },
   },
 });
@@ -82,7 +89,98 @@ const sequentialDeleteOps = (
   return ops;
 };
 
-test("insidePutAgain lands at a valid position after any number and order of split deletions", async () => {
+test("replaying an insertion plus unrelated formatting keeps the caret inside the insertion", () => {
+  const doc: Document = {
+    package: {
+      readerCaptures: NO_READER_CAPTURES,
+      document: {
+        content: [
+          paragraph(HOME, "abcdef"),
+          paragraph(OTHER, "ghijk"),
+          paragraph(THIRD, "klmno"),
+        ],
+      },
+    },
+  };
+  const pos = (offset: number, blockId = HOME) => ({
+    story: OP_STORIES.MAIN,
+    blockId,
+    offset,
+  });
+  const make = (opId: string, ops: readonly DocumentOp[]): DocumentBatch => ({
+    schema: DOCUMENT_OP_SCHEMA_VERSION,
+    baseRev: 0,
+    actor: "local",
+    opId,
+    ops,
+  });
+  const client = createClient(doc);
+  const authority = createSequencer(doc);
+  client
+    .enqueue(
+      make("suggestion", [
+        {
+          type: DOCUMENT_OP_TYPES.INSERT_TEXT,
+          at: pos(1, THIRD),
+          text: "Z",
+          runProps: INHERIT_RUN_PROPS,
+          revision: { id: 123, author: "A", date: "2026-01-01T00:00:00Z" },
+        },
+      ]),
+    )
+    .unwrap();
+  client
+    .enqueue(
+      make("acceptance", [
+        {
+          type: DOCUMENT_OP_TYPES.RESOLVE_REVISION,
+          story: OP_STORIES.MAIN,
+          revisionIds: [123],
+          decision: "accept",
+        },
+      ]),
+    )
+    .unwrap();
+  client
+    .enqueue(
+      make("surviving", [
+        {
+          type: DOCUMENT_OP_TYPES.INSERT_CONTENT,
+          at: pos(2, HOME),
+          slice: {
+            openStart: 0,
+            openEnd: 0,
+            content: [
+              { type: "run", content: [{ type: "text", text: "XYZ" }] },
+            ],
+          },
+          newIds: { revision: [], control: [] },
+        },
+        {
+          type: DOCUMENT_OP_TYPES.SET_PARAGRAPH_PROPS,
+          story: OP_STORIES.MAIN,
+          blockId: OTHER,
+          patch: { alignment: "center" },
+        },
+      ]),
+    )
+    .unwrap();
+  const submitted = client.nextSubmission();
+  expect(submitted).toBeDefined();
+  if (submitted === undefined) return;
+  const answer = authority.submit({ ...submitted, baseRev: 5 });
+  expect(answer.type).toBe("reject");
+  if (answer.type !== "reject") return;
+  for (const change of client.receiveReject(answer)) {
+    const moves =
+      change.type === "replaced"
+        ? (change.moves ?? change.batches)
+        : change.batches;
+    expect(transformPosition(pos(3), moves)?.offset).toBe(3);
+  }
+});
+
+test("insidePutAgain lands at the exact expected offset after any number and order of split deletions", async () => {
   await fc.assert(
     fc.asyncProperty(
       fc.integer({ min: 2, max: 32 }),
@@ -92,7 +190,6 @@ test("insidePutAgain lands at a valid position after any number and order of spl
         maxLength: 24,
       }),
       async (length, count, raw) => {
-        // Partition `[0, length]` into `count` disjoint non-empty ranges.
         const points = new Set<number>();
         for (const value of raw) {
           points.add(value % (length + 1));
@@ -108,7 +205,6 @@ test("insidePutAgain lands at a valid position after any number and order of spl
         }
         if (ranges.length === 0) return;
 
-        // Permute range application order using the tail of `raw`.
         const order = ranges.map((_, idx) => idx);
         for (let i = order.length - 1; i > 0; i -= 1) {
           const swap = (raw[i % raw.length] ?? 0) % (i + 1);
@@ -125,6 +221,14 @@ test("insidePutAgain lands at a valid position after any number and order of spl
         const applied = SEQUENCING_KERNEL.applyBatch(startDoc, ops);
         expect(applied.isOk()).toBe(true);
         if (applied.isErr()) return;
+
+        const firstRange = ranges[order[0] ?? 0];
+        if (firstRange === undefined) return;
+        let expectedOffset = firstRange.start;
+        for (const range of ranges) {
+          if (range.end <= firstRange.start)
+            expectedOffset -= range.end - range.start;
+        }
 
         const putAgain: MovingBatch = {
           schema: DOCUMENT_OP_SCHEMA_VERSION,
@@ -144,6 +248,7 @@ test("insidePutAgain lands at a valid position after any number and order of spl
         const finalLength = paragraphLength(
           homeParagraph(applied.value.document),
         );
+        expect(position.offset).toBe(expectedOffset);
         expect(position.offset).toBeGreaterThanOrEqual(0);
         expect(position.offset).toBeLessThanOrEqual(finalLength);
 
@@ -162,69 +267,192 @@ test("insidePutAgain lands at a valid position after any number and order of spl
   );
 });
 
-test("insidePutAgain carries an insertion anchor past later deletions in the same batch", async () => {
+type TrailingKind =
+  | "setParagraphProps"
+  | "setRunProps"
+  | "insertText"
+  | "deleteRange"
+  | "insertBlocks"
+  | "splitBlock";
+
+test("insidePutAgain matches the exact expected offset across trailing ops of every kind in same and other paragraphs", async () => {
   await fc.assert(
     fc.asyncProperty(
-      fc.integer({ min: 4, max: 24 }),
-      fc.integer({ min: 0, max: 24 }),
-      fc.integer({ min: 1, max: 6 }),
-      fc.integer({ min: 0, max: 24 }),
-      fc.integer({ min: 1, max: 6 }),
-      async (length, rawInsertAt, insertLen, rawDelStart, delLen) => {
+      fc.integer({ min: 4, max: 20 }),
+      fc.integer({ min: 0, max: 20 }),
+      fc.integer({ min: 1, max: 5 }),
+      fc.constantFrom<TrailingKind>(
+        "setParagraphProps",
+        "setRunProps",
+        "insertText",
+        "deleteRange",
+        "insertBlocks",
+        "splitBlock",
+      ),
+      fc.boolean(),
+      fc.integer({ min: 0, max: 20 }),
+      async (length, rawInsertAt, insertLen, trailingKind, samePara, rawAt) => {
         const insertAt = rawInsertAt % (length + 1);
-        const startDoc = paragraphDocument("a".repeat(length));
-        const afterInsertLen = length + insertLen;
-        const delStart = rawDelStart % afterInsertLen;
-        const delEnd = Math.min(afterInsertLen, delStart + delLen);
-        const ops: DocumentOp[] = [
-          {
-            type: DOCUMENT_OP_TYPES.INSERT_CONTENT,
-            at: { story: OP_STORIES.MAIN, blockId: HOME, offset: insertAt },
-            slice: {
-              openStart: 0,
-              openEnd: 0,
+        const startDoc: Document = {
+          package: {
+            readerCaptures: NO_READER_CAPTURES,
+            document: {
               content: [
-                {
-                  type: "run",
-                  content: [{ type: "text", text: "x".repeat(insertLen) }],
-                },
+                paragraph(HOME, "a".repeat(length)),
+                paragraph(OTHER, "b".repeat(length)),
               ],
             },
-            newIds: { revision: [], control: [] },
           },
-          {
-            type: DOCUMENT_OP_TYPES.DELETE_RANGE,
-            from: { story: OP_STORIES.MAIN, blockId: HOME, offset: delStart },
-            to: { story: OP_STORIES.MAIN, blockId: HOME, offset: delEnd },
+        };
+        const afterHomeLen = length + insertLen;
+        const targetId = samePara ? HOME : OTHER;
+        const targetLen = samePara ? afterHomeLen : length;
+        const at = rawAt % (targetLen + 1);
+        const insertOp: DocumentOp = {
+          type: DOCUMENT_OP_TYPES.INSERT_CONTENT,
+          at: { story: OP_STORIES.MAIN, blockId: HOME, offset: insertAt },
+          slice: {
+            openStart: 0,
+            openEnd: 0,
+            content: [
+              {
+                type: "run",
+                content: [{ type: "text", text: "x".repeat(insertLen) }],
+              },
+            ],
           },
-        ];
+          newIds: { revision: [], control: [] },
+        };
+
+        let trailing: DocumentOp;
+        switch (trailingKind) {
+          case "setParagraphProps":
+            trailing = {
+              type: DOCUMENT_OP_TYPES.SET_PARAGRAPH_PROPS,
+              story: OP_STORIES.MAIN,
+              blockId: targetId,
+              patch: { alignment: "center" },
+            };
+            break;
+          case "setRunProps": {
+            const from = rawAt % targetLen;
+            trailing = {
+              type: DOCUMENT_OP_TYPES.SET_RUN_PROPS,
+              from: { story: OP_STORIES.MAIN, blockId: targetId, offset: from },
+              to: {
+                story: OP_STORIES.MAIN,
+                blockId: targetId,
+                offset: Math.min(targetLen, from + 2),
+              },
+              patch: { bold: true },
+            };
+            break;
+          }
+          case "insertText":
+            trailing = {
+              type: DOCUMENT_OP_TYPES.INSERT_TEXT,
+              at: { story: OP_STORIES.MAIN, blockId: targetId, offset: at },
+              text: "qq",
+              runProps: INHERIT_RUN_PROPS,
+            };
+            break;
+          case "deleteRange": {
+            const from = rawAt % targetLen;
+            trailing = {
+              type: DOCUMENT_OP_TYPES.DELETE_RANGE,
+              from: { story: OP_STORIES.MAIN, blockId: targetId, offset: from },
+              to: {
+                story: OP_STORIES.MAIN,
+                blockId: targetId,
+                offset: Math.min(targetLen, from + 2),
+              },
+            };
+            break;
+          }
+          case "insertBlocks":
+            trailing = {
+              type: DOCUMENT_OP_TYPES.INSERT_BLOCKS,
+              story: OP_STORIES.MAIN,
+              at: { type: "after", blockId: targetId },
+              blocks: [paragraph("10000099", "extra")],
+              newIds: { revision: [], control: [] },
+            };
+            break;
+          case "splitBlock":
+            trailing = {
+              type: DOCUMENT_OP_TYPES.SPLIT_BLOCK,
+              at: { story: OP_STORIES.MAIN, blockId: targetId, offset: at },
+              newBlockId: "10000098",
+              newHalf: "second",
+            };
+            break;
+        }
+
+        const ops: DocumentOp[] = [insertOp, trailing];
         const applied = SEQUENCING_KERNEL.applyBatch(startDoc, ops);
         expect(applied.isOk()).toBe(true);
         if (applied.isErr()) return;
 
         const putAgain: MovingBatch = {
           schema: DOCUMENT_OP_SCHEMA_VERSION,
-          opId: "insert-then-delete",
+          opId: "insert-then-trailing",
           actor: "person-0",
           baseRev: 0,
           revision: 1,
           kind: CLIENT_BATCH_KINDS.EDIT,
-          moved: "insert-then-delete",
+          moved: "insert-then-trailing",
           ops,
           effects: applied.value.effects,
         };
-        const finalLength = paragraphLength(
-          homeParagraph(applied.value.document),
-        );
+
         for (let inside = 0; inside <= insertLen; inside += 1) {
-          const position = insidePutAgain(putAgain, inside);
-          expect(position).toBeDefined();
-          if (position === undefined) continue;
-          expect(position.offset).toBeGreaterThanOrEqual(0);
-          expect(position.offset).toBeLessThanOrEqual(finalLength);
+          const initialOffset = insertAt + inside;
+          const got = insidePutAgain(putAgain, inside);
+          expect(got).toBeDefined();
+          if (got === undefined) continue;
+
+          if (!samePara) {
+            expect(got.blockId).toBe(HOME);
+            expect(got.offset).toBe(initialOffset);
+            continue;
+          }
+          switch (trailingKind) {
+            case "setParagraphProps":
+            case "setRunProps":
+            case "insertBlocks":
+              expect(got.blockId).toBe(HOME);
+              expect(got.offset).toBe(initialOffset);
+              break;
+            case "insertText":
+              expect(got.blockId).toBe(HOME);
+              expect(got.offset).toBe(
+                initialOffset >= at ? initialOffset + 2 : initialOffset,
+              );
+              break;
+            case "deleteRange": {
+              const from = rawAt % targetLen;
+              const to = Math.min(targetLen, from + 2);
+              const expected =
+                initialOffset <= from
+                  ? initialOffset
+                  : Math.max(from, initialOffset - (to - from));
+              expect(got.blockId).toBe(HOME);
+              expect(got.offset).toBe(expected);
+              break;
+            }
+            case "splitBlock":
+              if (initialOffset >= at) {
+                expect(got.blockId).toBe("10000098");
+                expect(got.offset).toBe(initialOffset - at);
+              } else {
+                expect(got.blockId).toBe(HOME);
+                expect(got.offset).toBe(initialOffset);
+              }
+              break;
+          }
         }
       },
     ),
-    { numRuns: 100 },
+    { numRuns: 200 },
   );
 });

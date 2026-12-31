@@ -15,8 +15,9 @@ import {
 import { CLIENT_BATCH_KINDS, type ClientBatchKind } from "./clientBatchKinds";
 import type { BatchRejection, DocumentBatch, SequencedBatch } from "./envelope";
 import { isSeamJoin } from "./inlineTransform";
-import { mapPoint, sameParagraph } from "./points";
+import { sameParagraph } from "./points";
 import { restoredText } from "./restoreTransform";
+import { stepPosition } from "./stepPosition";
 
 /** A batch that may take back, or put again, the pending edit `moved` names. */
 export type MovingBatch = SequencedBatch & {
@@ -127,12 +128,7 @@ export const insidePutAgain = (
   for (let index = anchorIndex + 1; index < ops.length; index += 1) {
     const over = ops[index];
     if (over === undefined || point === undefined) return undefined;
-    point = mapPoint(point, "after", {
-      over,
-      effect: effects?.at(index),
-      order: "after",
-      splitTiesToSecond: true,
-    });
+    point = stepPosition(point, over, effects?.at(index), "after");
   }
   return point;
 };
