@@ -50,7 +50,7 @@
   }
 }
 
-@media print, (prefers-reduced-transparency: reduce) {
+@media print, (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
   .folio-toolbar-overlay,
   .dark .folio-toolbar-overlay {
     --folio-toolbar-blur: 0px;
@@ -58,6 +58,13 @@
     --folio-toolbar-tint: 100%;
     --folio-toolbar-edge: 100%;
     --folio-toolbar-fade: 0px;
+  }
+}
+
+@media print {
+  .folio-toolbar-overlay,
+  .dark .folio-toolbar-overlay {
+    --folio-toolbar-shadow: none;
   }
 }
 
@@ -76,12 +83,14 @@
 }
 
 .folio-toolbar-overlay::before {
+  border: 1px solid var(--doc-border, rgb(0 0 0 / 0.18));
   border: 1px solid
     color-mix(
       in srgb,
       var(--doc-border, rgb(0 0 0 / 0.18)) var(--folio-toolbar-edge),
       transparent
     );
+  background: var(--doc-page, white);
   background: color-mix(
     in srgb,
     var(--doc-page, white) var(--folio-toolbar-tint),

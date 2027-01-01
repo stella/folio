@@ -569,3 +569,27 @@ forEachAdapter(
     await expectUncovered(page, CARET);
   },
 );
+
+forEachAdapter(
+  "prefers-contrast: more makes the floating toolbar solid and print clears its shadow",
+  async (adapter, { page }) => {
+    await openOverlay(page, adapter);
+    await page.emulateMedia({ contrast: "more", forcedColors: "none" });
+    const moreContrast = await page.evaluate((frame) => {
+      const el = document.querySelector(frame);
+      if (!el) return null;
+      const style = getComputedStyle(el);
+      return {
+        blur: style.getPropertyValue("--folio-toolbar-blur").trim(),
+        tint: style.getPropertyValue("--folio-toolbar-tint").trim(),
+      };
+    }, FRAME);
+    expect(moreContrast).toEqual({ blur: "0px", tint: "100%" });
+    await page.emulateMedia({ contrast: "no-preference", media: "print" });
+    const printShadow = await page.evaluate((frame) => {
+      const el = document.querySelector(frame);
+      return el ? getComputedStyle(el, "::after").boxShadow : null;
+    }, FRAME);
+    expect(printShadow).toBe("none");
+  },
+);
