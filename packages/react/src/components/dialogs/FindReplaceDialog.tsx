@@ -99,10 +99,14 @@ export type FindReplaceDialogProps = {
   onClearHighlights?: () => void;
   /** Initial search text (e.g., from selected text) */
   initialSearchText?: string;
+  /** New selection text from the most recent openFind/openReplace, if any. */
+  selectedSearchText?: string | undefined;
   /** Whether to start in replace mode */
   replaceMode?: boolean;
   /** External result paired with the query that produced it. */
   currentSearch?: { queryKey: string; result: FindResult } | null;
+  /** Monotonic token bumped on each open/re-open to refocus and select the search input. */
+  focusRequest?: number | undefined;
   /** Additional CSS class */
   className?: string;
   /** Additional inline styles */
@@ -184,7 +188,9 @@ function FindReplaceDialogForm({
   onHighlightMatches,
   onClearHighlights,
   initialSearchText = "",
+  selectedSearchText,
   currentSearch,
+  focusRequest,
   className,
   style,
   matchCase,
@@ -239,13 +245,15 @@ function FindReplaceDialogForm({
 
   // Refs
   const searchInputRef = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    const timeout = setTimeout(() => {
-      searchInputRef.current?.focus();
-      searchInputRef.current?.select();
-    }, 100);
-    return () => clearTimeout(timeout);
-  }, []);
+  const lastFocusRequestRef = useRef(focusRequest);
+  useLayoutEffect(() => {
+    if (focusRequest !== lastFocusRequestRef.current && selectedSearchText) {
+      setSearchText(selectedSearchText);
+    }
+    lastFocusRequestRef.current = focusRequest;
+    searchInputRef.current?.focus();
+    searchInputRef.current?.select();
+  }, [focusRequest, selectedSearchText]);
 
   const performSearch = useCallback(
     (text = searchText, options = { matchCase, matchWholeWord }) => {

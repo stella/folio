@@ -209,7 +209,7 @@ test("history keys have one editor owner and no document-level owner", async () 
           pagesContainer: shallowRef(pages),
         });
         useKeyboardShortcuts({
-          showFindReplace: shallowRef(false),
+          openFindReplace: () => {},
           showHyperlink: shallowRef(false),
           handleZoomKeyDown: () => {},
           scope: () => "document",
