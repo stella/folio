@@ -466,3 +466,106 @@ forEachAdapter(
     }).toPass({ timeout: 5_000 });
   },
 );
+
+/** Scroll so the painted caret sits behind the floating toolbar. */
+const tuckCaretUnderToolbar = async (page: Page) => {
+  await page.evaluate(
+    ([caretSelector, frameSelector]) => {
+      const root = document.querySelector("[data-folio-scroll]");
+      const caret = document
+        .querySelector(caretSelector ?? "")
+        ?.getBoundingClientRect();
+      const bar = document
+        .querySelector(frameSelector ?? "")
+        ?.getBoundingClientRect();
+      if (!root || !caret || !bar) {
+        throw new TypeError("Missing root, caret, or floating toolbar");
+      }
+      const targetY = bar.top + Math.min(16, bar.height / 3);
+      root.scrollTo({
+        top: root.scrollTop + (caret.top - targetY),
+        behavior: "instant",
+      });
+    },
+    [CARET, FRAME],
+  );
+  const underBar = await page.evaluate(
+    ([caretSelector, frameSelector]) => {
+      const caret = document
+        .querySelector(caretSelector ?? "")
+        ?.getBoundingClientRect();
+      const bar = document
+        .querySelector(frameSelector ?? "")
+        ?.getBoundingClientRect();
+      return Boolean(
+        caret && bar && caret.bottom > bar.top && caret.top < bar.bottom,
+      );
+    },
+    [CARET, FRAME],
+  );
+  expect(underBar).toBe(true);
+};
+
+forEachAdapter(
+  "typing reveals a caret that sits behind the floating toolbar",
+  async (adapter, { page }) => {
+    await openOverlay(page, adapter);
+    await scrollTo(page, 3000);
+    await clickIntoText(page);
+    await tuckCaretUnderToolbar(page);
+    await page.keyboard.type("z");
+    await expectUncovered(page, CARET);
+  },
+);
+
+forEachAdapter(
+  "ArrowLeft and ArrowRight reveal a caret that sits behind the floating toolbar",
+  async (adapter, { page }) => {
+    await openOverlay(page, adapter);
+    await scrollTo(page, 3000);
+    await clickIntoText(page);
+    await tuckCaretUnderToolbar(page);
+    await page.keyboard.press("ArrowRight");
+    await expectUncovered(page, CARET);
+    await tuckCaretUnderToolbar(page);
+    await page.keyboard.press("ArrowLeft");
+    await expectUncovered(page, CARET);
+  },
+);
+
+forEachAdapter(
+  "Home and End reveal a caret that sits behind the floating toolbar",
+  async (adapter, { page }) => {
+    await openOverlay(page, adapter);
+    await scrollTo(page, 3000);
+    await clickIntoText(page);
+    await tuckCaretUnderToolbar(page);
+    await page.keyboard.press("End");
+    await expectUncovered(page, CARET);
+    await tuckCaretUnderToolbar(page);
+    await page.keyboard.press("Home");
+    await expectUncovered(page, CARET);
+  },
+);
+
+forEachAdapter(
+  "PageDown and PageUp step within the visible height and keep the caret clear",
+  async (adapter, { page }) => {
+    await openOverlay(page, adapter);
+    await scrollTo(page, 3000);
+    await clickIntoText(page);
+    const { top, bottom } = await visibleBand(page);
+    const maxStep = bottom - top;
+    const beforeDown = await scrollTop(page);
+    await page.keyboard.press("PageDown");
+    await expect.poll(() => scrollTop(page)).toBeGreaterThan(beforeDown);
+    const afterDown = await scrollTop(page);
+    expect(afterDown - beforeDown).toBeLessThanOrEqual(maxStep);
+    await expectUncovered(page, CARET);
+    await page.keyboard.press("PageUp");
+    await expect.poll(() => scrollTop(page)).toBeLessThan(afterDown);
+    const afterUp = await scrollTop(page);
+    expect(afterDown - afterUp).toBeLessThanOrEqual(maxStep);
+    await expectUncovered(page, CARET);
+  },
+);

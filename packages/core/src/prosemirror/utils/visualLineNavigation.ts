@@ -35,7 +35,13 @@ import {
   descendantTextNodes,
   totalTextLength,
 } from "../../layout-bridge/dom/textStreamDom";
-import { scrollEditorElementIntoView } from "../../paged-layout/editorScrollRoot";
+import {
+  getEditorScrollInset,
+  getEditorScrollRoot,
+  getEditorViewport,
+  scrollEditorBy,
+  scrollEditorElementIntoView,
+} from "../../paged-layout/editorScrollRoot";
 import {
   hasPaintedStart,
   PAINTED_RANGE_SELECTOR,
@@ -397,6 +403,10 @@ const handleLineEdgeKey = ({
           pmPos: selection.head,
           setup: step.setup,
         };
+  const root = getEditorScrollRoot(container);
+  if (root && getEditorScrollInset(root) > 0) {
+    scrollIntoViewIfNeeded(line);
+  }
   return true;
 };
 
@@ -426,13 +436,23 @@ export function handleVisualLineKeyDown(
   { container, finishLayout }: NavigablePages,
 ): boolean {
   const lineEdge = event.key === "Home" || event.key === "End";
-  if (event.key !== "ArrowUp" && event.key !== "ArrowDown" && !lineEdge)
+  const pageKey = event.key === "PageUp" || event.key === "PageDown";
+  if (
+    event.key !== "ArrowUp" &&
+    event.key !== "ArrowDown" &&
+    !lineEdge &&
+    !pageKey
+  )
     return false;
-  if (event.ctrlKey || event.metaKey || (lineEdge && event.altKey))
+  if (event.ctrlKey || event.metaKey || ((lineEdge || pageKey) && event.altKey))
     return false;
   if (!isNavigationKey(event)) return false;
   if (getTemplateSlashMenu(view.state).active) return false;
   if (!container) return false;
+  if (pageKey) {
+    const root = getEditorScrollRoot(container);
+    if (!root || getEditorScrollInset(root) <= 0) return false;
+  }
   finishLayout();
 
   const allLines = Array.from(
@@ -446,8 +466,29 @@ export function handleVisualLineKeyDown(
   const step = resolveVisualLineStep({ state, view, container, allLines });
   if (!step) return false;
 
-  const targetIndex =
+  let targetIndex =
     event.key === "ArrowUp" ? step.lineIndex - 1 : step.lineIndex + 1;
+  let pageDelta = 0;
+  if (pageKey) {
+    const root = getEditorScrollRoot(container);
+    const currentLine = allLines[step.lineIndex];
+    if (!root || !currentLine) return false;
+    const { height: visibleHeight } = getEditorViewport(root);
+    if (visibleHeight <= 0) return false;
+    const currentRect = currentLine.getBoundingClientRect();
+    const stepPx = Math.max(1, visibleHeight - Math.max(currentRect.height, 16));
+    pageDelta = event.key === "PageDown" ? stepPx : -stepPx;
+    const targetY = currentRect.top + pageDelta;
+    targetIndex = step.lineIndex;
+    let bestDist = Number.POSITIVE_INFINITY;
+    for (let i = 0; i < allLines.length; i += 1) {
+      const dist = Math.abs(allLines[i]!.getBoundingClientRect().top - targetY);
+      if (dist < bestDist) {
+        bestDist = dist;
+        targetIndex = i;
+      }
+    }
+  }
   const targetLine = allLines[targetIndex];
   if (!targetLine) {
     state.step = null;
@@ -473,6 +514,7 @@ export function handleVisualLineKeyDown(
     setup: step.setup,
   };
 
+  if (pageDelta !== 0) scrollEditorBy(container, pageDelta);
   scrollIntoViewIfNeeded(targetLine);
   return true;
 }

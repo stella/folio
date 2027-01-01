@@ -195,3 +195,38 @@ export const scrollEditorElementIntoView = (
       navigationScrollBehavior(clampedTop - root.scrollTop, root.clientHeight),
   });
 };
+
+const lastRevealedCarets = new WeakMap<
+  HTMLElement,
+  { doc: unknown; head: number }
+>();
+
+/**
+ * Reveal a caret that sits behind floating chrome when the document or caret
+ * position changed, without pulling a caret already scrolled far outside the
+ * viewport. No-op in row mode or on pure scroll updates.
+ */
+export const revealCaretBelowOverlay = (
+  element: HTMLElement | null,
+  caret: { doc: unknown; head: number; left: number; top: number; height: number },
+): boolean => {
+  const root = getEditorScrollRoot(element);
+  if (!root) return false;
+  const prev = lastRevealedCarets.get(root);
+  lastRevealedCarets.set(root, { doc: caret.doc, head: caret.head });
+  if (!prev || (prev.doc === caret.doc && prev.head === caret.head)) {
+    return false;
+  }
+  const inset = getEditorScrollInset(root);
+  if (inset <= 0) return false;
+  const visibleTop = root.getBoundingClientRect().top + root.clientTop;
+  const bottom = caret.top + caret.height;
+  if (bottom <= visibleTop || caret.top >= visibleTop + inset) return false;
+  scrollEditorElementIntoView(root, {
+    block: "nearest",
+    margin: 40,
+    behavior: "instant",
+    rect: { left: caret.left, top: caret.top, right: caret.left + 1, bottom },
+  });
+  return true;
+};

@@ -10,7 +10,10 @@ import {
   syncImeCaretAnchor,
 } from "@stll/folio-core/layout-bridge/dom/imeCaretAnchor";
 import type { DisplayMode } from "@stll/folio-core/managers/EditorModeManager";
-import { getEditorScrollRoot } from "@stll/folio-core/paged-layout/editorScrollRoot";
+import {
+  getEditorScrollRoot,
+  revealCaretBelowOverlay,
+} from "@stll/folio-core/paged-layout/editorScrollRoot";
 import type { LayoutSelectionGate } from "@stll/folio-core/paged-layout/LayoutSelectionGate";
 import {
   projectMarkupView,
@@ -101,6 +104,15 @@ export const useSelectionSync = (
           ? { left: pagesRect.left + place.x, top: pagesRect.top + place.y }
           : null,
       });
+      if (place) {
+        revealCaretBelowOverlay(pagesContainer, {
+          doc: view.state.doc,
+          head: selection.head,
+          left: pagesRect.left + place.x,
+          top: pagesRect.top + place.y,
+          height: caret?.type === "shown" ? caret.caret.height : 16,
+        });
+      }
 
       if (result.type === "image") {
         const current = opts.selectedImage.value;

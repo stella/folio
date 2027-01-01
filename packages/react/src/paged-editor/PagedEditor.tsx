@@ -195,6 +195,7 @@ import {
 } from "@stll/folio-core/paged-layout/blockGeometry";
 import {
   getEditorScrollRoot,
+  revealCaretBelowOverlay,
   scrollEditorElementIntoView,
   scrollEditorTo,
 } from "@stll/folio-core/paged-layout/editorScrollRoot";
@@ -3071,6 +3072,17 @@ export const PagedEditor: React.ForwardRefExoticComponent<
                   }
                 : null,
             });
+            if (overlayRect) {
+              revealCaretBelowOverlay(pagesContainerRef.current, {
+                doc: state.doc,
+                head: from,
+                left: overlayRect.left + place.x * zoom,
+                top: overlayRect.top + place.y * zoom,
+                height:
+                  (domCaret.type === "shown" ? domCaret.caret.height : 16) *
+                  zoom,
+              });
+            }
           } else {
             // Fallback to layout-based calculation if DOM not ready
             const overlay =
