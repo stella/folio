@@ -10094,9 +10094,34 @@ export class CanonicalPublicOperations {
       // and break (`keepsSectionBreakBeforeBlock`), which the block deletion
       // would take there: the range takes the mark before it, past the
       // boundaries between, which stay where they stand while it is pending.
+      const holdsSurvivingCommentReference = (
+        nodes: Paragraph["content"],
+      ): boolean =>
+        nodes.some((node) => {
+          if (node.type === "commentReference") return true;
+          if (node.type === "deletion" || node.type === "moveFrom")
+            return false;
+          if (
+            node.type === "inlineWrapper" ||
+            node.type === "inlineSdt" ||
+            node.type === "insertion" ||
+            node.type === "moveTo" ||
+            node.type === "simpleField"
+          )
+            return holdsSurvivingCommentReference(node.content);
+          if (node.type === "hyperlink")
+            return holdsSurvivingCommentReference(node.children);
+          if (node.type === "complexField")
+            return holdsSurvivingCommentReference(node.fieldResult);
+          return false;
+        });
       if (
         retiring !== previous ||
-        (boundariesBefore && !keepsSectionBreakBeforeBlock)
+        (boundariesBefore && !keepsSectionBreakBeforeBlock) ||
+        (after === null &&
+          !keepsSectionBreakBeforeBlock &&
+          !paragraphContentOf(previous.node, "accepted") &&
+          !holdsSurvivingCommentReference(previous.source.content))
       )
         return tracking({
           intents: [

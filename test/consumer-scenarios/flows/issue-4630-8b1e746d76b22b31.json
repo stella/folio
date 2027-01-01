@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "title": "#4630: deleting the final paragraph after an emptied list item matches direct mode [8b1e746d76b22b31]",
+  "kind": "random",
+  "generation": "targeted",
+  "fixture": "lists",
+  "mode": "tracked-changes",
+  "seed": 1818534664,
+  "steps": [
+    {
+      "action": "core batch",
+      "seed": 1,
+      "operations": [
+        {
+          "type": "replaceRange",
+          "range": {
+            "type": "textRange",
+            "story": "main",
+            "blockId": "1BF99289",
+            "startOffset": 0,
+            "endOffset": 26,
+            "selectedTextHash": "hgzr37t"
+          },
+          "replace": ""
+        }
+      ],
+      "atomic": true
+    },
+    {
+      "action": "core batch",
+      "seed": 4,
+      "atomic": false,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "79D25458"
+        }
+      ]
+    }
+  ],
+  "origin": "shrunk from #4630 (8b1e746d76b22b31)"
+}
