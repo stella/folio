@@ -1,5 +1,4 @@
 import {
-  Component,
   forwardRef,
   lazy,
   Suspense,
@@ -15,7 +14,6 @@ import {
 import type {
   CSSProperties,
   ForwardRefExoticComponent,
-  ReactNode,
   RefAttributes,
   RefObject,
 } from "react";
@@ -339,50 +337,8 @@ type BuiltDocumentChange = {
   settles?: "later";
 };
 
-const loadPasswordDialog = () => lazy(() => import("./dialogs/PasswordDialog"));
-
-type PasswordDialogBoundaryProps = {
-  resetKey: unknown;
-  message: string;
-  retryLabel: string;
-  onRetry: () => void;
-  children: ReactNode;
-};
-class PasswordDialogBoundary extends Component<
-  PasswordDialogBoundaryProps,
-  { failed: boolean; key: unknown }
-> {
-  override state = { failed: false, key: this.props.resetKey };
-  static getDerivedStateFromError() {
-    return { failed: true };
-  }
-  static getDerivedStateFromProps(
-    props: PasswordDialogBoundaryProps,
-    state: { failed: boolean; key: unknown },
-  ) {
-    return props.resetKey === state.key
-      ? null
-      : { failed: false, key: props.resetKey };
-  }
-  override render() {
-    if (!this.state.failed) return this.props.children;
-    return (
-      <div
-        role="alert"
-        className="folio-root flex items-center justify-between gap-3 border-b bg-destructive/10 px-4 py-2 text-sm text-destructive"
-      >
-        <span>{this.props.message}</span>
-        <button
-          type="button"
-          className="rounded border px-2 py-1 text-xs"
-          onClick={this.props.onRetry}
-        >
-          {this.props.retryLabel}
-        </button>
-      </div>
-    );
-  }
-}
+type PasswordDialogComponent =
+  (typeof import("./dialogs/PasswordDialog"))["default"];
 const HorizontalRuler = lazy(() =>
   import("./ui/HorizontalRuler").then(({ HorizontalRuler: Ruler }) => ({
     default: Ruler,
@@ -5291,36 +5247,50 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
     // it, so its placeholder gives way to both at once.
     if (showToolbar && !readOnlyProp) preloadDefaultPrimitives(components);
 
-    const [dialogState, setDialogState] = useState(() => ({
-      attempt: 0,
-      Component: loadPasswordDialog(),
-    }));
+    const [dialogState, setDialogState] = useState<
+      | { status: "idle" }
+      | { status: "loaded"; Dialog: PasswordDialogComponent }
+      | { status: "failed" }
+    >({ status: "idle" });
+    const [dialogRetry, setDialogRetry] = useState(0);
+    useEffect(() => {
+      if (!openingError || dialogState.status !== "idle") return;
+      let active = true;
+      import("./dialogs/PasswordDialog").then(
+        ({ default: Dialog }) => {
+          if (active) setDialogState({ status: "loaded", Dialog });
+        },
+        () => {
+          if (active) setDialogState({ status: "failed" });
+        },
+      );
+      return () => {
+        active = false;
+      };
+    }, [openingError, dialogState.status, dialogRetry]);
     const retryPasswordLoad = useCallback(() => {
-      setDialogState((prev) => ({
-        attempt: prev.attempt + 1,
-        Component: loadPasswordDialog(),
-      }));
+      setDialogState({ status: "idle" });
+      setDialogRetry((count) => count + 1);
       const source = documentLoader.manager.passwords.waiting;
       if (source) void documentLoader.manager.loadBuffer(source);
     }, [documentLoader.manager]);
 
-    const PasswordDialogView = dialogState.Component;
-    const prompt = openingError && (
-      <PasswordDialogBoundary
-        resetKey={`${String(dialogState.attempt)}:${openingError.code}`}
-        message={t("passwordDialog.DOCX_DECRYPTION_FAILED")}
-        retryLabel={t("tryAgain")}
-        onRetry={retryPasswordLoad}
-      >
-        <Suspense fallback={null}>
-          <PasswordDialogView
-            error={openingError}
-            manager={documentLoader.manager}
-            prior={!!history.state}
-          />
-        </Suspense>
-      </PasswordDialogBoundary>
-    );
+    const prompt =
+      openingError &&
+      (dialogState.status === "loaded" ? (
+        <dialogState.Dialog
+          error={openingError}
+          manager={documentLoader.manager}
+          prior={!!history.state}
+        />
+      ) : dialogState.status === "failed" ? (
+        <div role="alert" className="folio-root">
+          {t("passwordDialog.DOCX_DECRYPTION_FAILED")}{" "}
+          <button type="button" onClick={retryPasswordLoad}>
+            {t("tryAgain")}
+          </button>
+        </div>
+      ) : null);
     if (prompt && !history.state) return prompt;
     // Render loading state
     if (
