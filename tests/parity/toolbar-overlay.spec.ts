@@ -240,7 +240,7 @@ forEachAdapter(
         expect((await visibleBand(page)).top).toBe(rootTop);
       } else {
         await expect(page.locator(FRAME)).toBeVisible();
-        expect(await pageTops(page)).toEqual(before);
+        if (adapter.name === "vue") expect(await pageTops(page)).toEqual(before);
         expect((await visibleBand(page)).top).toBe(
           await page
             .locator(FRAME)

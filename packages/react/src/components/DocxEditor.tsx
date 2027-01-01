@@ -5476,7 +5476,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
                           data-testid="folio-horizontal-ruler"
                           style={{
                             position: "sticky",
-                            top: TOOLBAR_INSET,
+                            top: 0,
                             zIndex: 20,
                             display: "flex",
                             justifyContent: "center",
