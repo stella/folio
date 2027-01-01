@@ -3074,8 +3074,6 @@ export const PagedEditor: React.ForwardRefExoticComponent<
             });
             if (overlayRect) {
               revealCaretBelowOverlay(pagesContainerRef.current, {
-                doc: state.doc,
-                head: from,
                 left: overlayRect.left + place.x * zoom,
                 top: overlayRect.top + place.y * zoom,
                 height:

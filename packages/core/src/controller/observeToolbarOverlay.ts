@@ -44,7 +44,7 @@ export function observeToolbarOverlay({
     const inset = frame.offsetHeight;
     host.style.setProperty(INSET_PROPERTY, `${inset}px`);
     host.style.setProperty(SCROLLBAR_PROPERTY, `${scrollbar}px`);
-    setEditorScrollInset(scrollContainer, inset);
+    setEditorScrollInset(scrollContainer, inset, host);
   };
   measure();
   let pending: number | undefined;
@@ -62,6 +62,6 @@ export function observeToolbarOverlay({
     if (pending !== undefined) cancelAnimationFrame(pending);
     host.style.removeProperty(INSET_PROPERTY);
     host.style.removeProperty(SCROLLBAR_PROPERTY);
-    setEditorScrollInset(scrollContainer, null);
+    setEditorScrollInset(scrollContainer, null, host);
   };
 }

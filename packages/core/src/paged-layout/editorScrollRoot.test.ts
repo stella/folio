@@ -5,13 +5,16 @@ GlobalRegistrator.register();
 import { afterAll, describe, expect, test } from "bun:test";
 
 import {
+  armOverlayCaretReveal,
   getEditorScrollInset,
   getEditorScrollRoot,
   getEditorViewport,
   getEditorVisibleBounds,
+  revealCaretBelowOverlay,
   scrollEditorBy,
   scrollEditorElementIntoView,
   scrollEditorTo,
+  setEditorScrollInset,
 } from "./editorScrollRoot";
 
 afterAll(() => GlobalRegistrator.unregister());
@@ -264,5 +267,29 @@ describe("editor scroll root ownership", () => {
     } finally {
       window.getComputedStyle = original;
     }
+  });
+
+  test("revealCaretBelowOverlay reveals on first armed call and ignores unarmed remote edits", () => {
+    const { host, root, target } = fixture();
+    setEditorScrollInset(root, 60, host);
+    root.scrollTop = 500;
+    // Without local arming (e.g. remote colleague edit or manual scroll): no jump.
+    expect(
+      revealCaretBelowOverlay(target, { left: 100, top: 120, height: 18 }),
+    ).toBe(false);
+    expect(root.scrollTop).toBe(500);
+    // First armed call reveals a caret sitting behind the bar immediately.
+    armOverlayCaretReveal(host);
+    expect(
+      revealCaretBelowOverlay(target, { left: 100, top: 120, height: 18 }),
+    ).toBe(true);
+    expect(root.scrollTop).toBeLessThan(500);
+    // One-shot: a subsequent unarmed update does not jump again.
+    const settled = root.scrollTop;
+    expect(
+      revealCaretBelowOverlay(target, { left: 100, top: 120, height: 18 }),
+    ).toBe(false);
+    expect(root.scrollTop).toBe(settled);
+    setEditorScrollInset(root, null, host);
   });
 });

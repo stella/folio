@@ -31,6 +31,8 @@ import {
   sameStory,
   type TextPosition,
 } from "@stll/docx-core/ops";
+
+import { armOverlayCaretReveal } from "../paged-layout/editorScrollRoot";
 /**
  * Hidden-editor view lifecycle manager
  *
@@ -2377,6 +2379,19 @@ export const createHiddenEditorManager = (
       },
       // Intercept key events before ProseMirror processes them
       handleKeyDown: (pmView: EditorView, event: KeyboardEvent): boolean => {
+        if (
+          !event.ctrlKey &&
+          !event.metaKey &&
+          event.key.length > 0 &&
+          event.key !== "Escape" &&
+          event.key !== "Tab" &&
+          event.key !== "Shift" &&
+          event.key !== "Alt" &&
+          event.key !== "Control" &&
+          event.key !== "Meta"
+        ) {
+          armOverlayCaretReveal(pmView.dom);
+        }
         // Menu navigation must precede Enter's canonical paragraph split.
         if (
           !deps.getReadOnly() &&
@@ -2403,10 +2418,12 @@ export const createHiddenEditorManager = (
           return true;
         return deps.onKeyDown(pmView, event);
       },
-      handleTextInput: (pmView, from, to, text) =>
-        editorSession.type === "canonical"
+      handleTextInput: (pmView, from, to, text) => {
+        armOverlayCaretReveal(pmView.dom);
+        return editorSession.type === "canonical"
           ? input.handleTextInput(pmView, from, to, text)
-          : false,
+          : false;
+      },
       handleKeyPress: (pmView, event) =>
         editorSession.type === "canonical" &&
         !deps.getReadOnly() &&

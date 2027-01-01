@@ -106,8 +106,6 @@ export const useSelectionSync = (
       });
       if (place) {
         revealCaretBelowOverlay(pagesContainer, {
-          doc: view.state.doc,
-          head: selection.head,
           left: pagesRect.left + place.x,
           top: pagesRect.top + place.y,
           height: caret?.type === "shown" ? caret.caret.height : 16,

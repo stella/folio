@@ -479,15 +479,20 @@ export function handleVisualLineKeyDown(
     const stepPx = Math.max(1, visibleHeight - Math.max(currentRect.height, 16));
     pageDelta = event.key === "PageDown" ? stepPx : -stepPx;
     const targetY = currentRect.top + pageDelta;
-    targetIndex = step.lineIndex;
-    let bestDist = Number.POSITIVE_INFINITY;
-    for (let i = 0; i < allLines.length; i += 1) {
-      const dist = Math.abs(allLines[i]!.getBoundingClientRect().top - targetY);
-      if (dist < bestDist) {
-        bestDist = dist;
-        targetIndex = i;
-      }
+    let lo = 0;
+    let hi = allLines.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (allLines[mid]!.getBoundingClientRect().top < targetY) lo = mid + 1;
+      else hi = mid;
     }
+    const prevTop =
+      lo > 0 ? allLines[lo - 1]!.getBoundingClientRect().top : null;
+    const currTop = allLines[lo]!.getBoundingClientRect().top;
+    targetIndex =
+      prevTop !== null && Math.abs(prevTop - targetY) < Math.abs(currTop - targetY)
+        ? lo - 1
+        : lo;
   }
   const targetLine = allLines[targetIndex];
   if (!targetLine) {

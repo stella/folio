@@ -9,14 +9,38 @@ export const getEditorScrollRoot = (
   element?.closest<HTMLElement>(EDITOR_SCROLL_ROOT_SELECTOR) ?? null;
 
 const measuredScrollInsets = new WeakMap<HTMLElement, number>();
+const overlayHostToScroll = new WeakMap<HTMLElement, HTMLElement>();
+const armedOverlayCaretReveal = new WeakSet<HTMLElement>();
 
 /** Record the floating chrome height measured for a scroll root (null clears). */
 export const setEditorScrollInset = (
   root: HTMLElement,
   inset: number | null,
+  host?: HTMLElement,
 ): void => {
-  if (inset === null) measuredScrollInsets.delete(root);
-  else measuredScrollInsets.set(root, Math.max(0, inset));
+  if (inset === null) {
+    measuredScrollInsets.delete(root);
+    armedOverlayCaretReveal.delete(root);
+    if (host) overlayHostToScroll.delete(host);
+  } else {
+    measuredScrollInsets.set(root, Math.max(0, inset));
+    if (host) overlayHostToScroll.set(host, root);
+  }
+};
+
+/** Arm a one-shot overlay caret reveal for the scroll root owning `target`. */
+export const armOverlayCaretReveal = (target: HTMLElement | null): void => {
+  for (let node = target; node; node = node.parentElement) {
+    const mapped = overlayHostToScroll.get(node);
+    if (mapped) {
+      armedOverlayCaretReveal.add(mapped);
+      return;
+    }
+    if (measuredScrollInsets.has(node)) {
+      armedOverlayCaretReveal.add(node);
+      return;
+    }
+  }
 };
 
 const parseScrollPaddingTop = (raw: string, clientHeight: number): number => {
@@ -237,27 +261,17 @@ export const scrollEditorElementIntoView = (
   });
 };
 
-const lastRevealedCarets = new WeakMap<
-  HTMLElement,
-  { doc: unknown; head: number }
->();
-
 /**
- * Reveal a caret that sits behind floating chrome when the document or caret
- * position changed, without pulling a caret already scrolled far outside the
- * viewport. No-op in row mode or on pure scroll updates.
+ * Reveal a caret that sits behind floating chrome when armed by local input or
+ * caret navigation, without pulling a caret already scrolled far outside the
+ * viewport or reacting to remote edits or manual scrolling.
  */
 export const revealCaretBelowOverlay = (
   element: HTMLElement | null,
-  caret: { doc: unknown; head: number; left: number; top: number; height: number },
+  caret: { left: number; top: number; height: number },
 ): boolean => {
   const root = getEditorScrollRoot(element);
-  if (!root) return false;
-  const prev = lastRevealedCarets.get(root);
-  lastRevealedCarets.set(root, { doc: caret.doc, head: caret.head });
-  if (!prev || (prev.doc === caret.doc && prev.head === caret.head)) {
-    return false;
-  }
+  if (!root || !armedOverlayCaretReveal.delete(root)) return false;
   const inset = getEditorScrollInset(root);
   if (inset <= 0) return false;
   const visibleTop = root.getBoundingClientRect().top + root.clientTop;
