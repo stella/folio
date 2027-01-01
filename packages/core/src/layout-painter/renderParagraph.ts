@@ -156,6 +156,7 @@ import {
 } from "./renderImage";
 import { isFloatingImageRun } from "./renderUtils";
 import type { RenderContext } from "./renderUtils";
+import { appendReviewBar } from "./reviewBar";
 import { applySdtDataAttrs } from "./sdtBoundary";
 
 /**
@@ -3945,10 +3946,16 @@ export function renderParagraphFragment(
 
   // A review bar is a paragraph-level invariant: inline revision marks can be
   // split across runs and page fragments, but any fragment of a paragraph that
-  // contains a tracked change must remain discoverable by the review-view
-  // presentation layer. CSS paints the bar without affecting line geometry.
+  // contains a tracked change has its bar. In a table the table paints it.
   if (paragraphHasTrackedChanges(block)) {
     fragmentEl.dataset["trackedChanges"] = "true";
+    if (context.reviewBarX !== undefined) {
+      appendReviewBar(fragmentEl, {
+        doc,
+        x: context.reviewBarX - fragment.x,
+        band: "whole",
+      });
+    }
   }
 
   applyPmPositions(fragmentEl, fragment.pmStart, fragment.pmEnd);

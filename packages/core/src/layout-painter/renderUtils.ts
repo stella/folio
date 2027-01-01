@@ -7,6 +7,7 @@ import type {
   LineFieldText,
   PageFieldContext,
 } from "../fields/paintedFieldText";
+import type { VisibleBand } from "../layout-engine/measure/tableVisibleBand";
 import type { HorizontalClipViewport } from "../utils/paragraphInlineLayout";
 import { resolveImageLineAlign } from "../utils/paragraphInlineLayout";
 
@@ -48,6 +49,18 @@ export type RenderContext = PageFieldContext & {
   inlinePictureViewport?: HorizontalClipViewport;
   /** Page-coordinate origin for story-local line positions. */
   inlinePictureOriginX?: number;
+  /**
+   * @internal Where the line beside a changed paragraph stands, in the
+   * coordinates of the story's fragments. Without it none is painted.
+   */
+  reviewBarX?: number | undefined;
+  /**
+   * @internal Holds the lines beside a table, which cuts what stands outside
+   * its box. `left` and `top` are its origin in the fragments' coordinates.
+   */
+  reviewBarHolder?: { element: HTMLElement; left: number; top: number };
+  /** @internal Takes the height a changed paragraph has in a table. */
+  onReviewBand?: ((band: VisibleBand) => void) | undefined;
   /**
    * How the renderer should position its outer element. The body lays
    * fragments at absolute (x, y) on the page (`'absolute'`), while

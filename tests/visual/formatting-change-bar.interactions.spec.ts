@@ -65,12 +65,12 @@ test("a pending formatting change marks its paragraph with the change bar", asyn
               `.layout-paragraph[data-para-id="${paraId}"]`,
             );
             if (!fragment) return [paraId, "missing"];
-            const bar = getComputedStyle(fragment, "::before");
+            const bar = fragment.querySelector(".layout-review-bar");
             return [
               paraId,
               fragment.dataset["trackedChanges"] === "true" &&
-              bar.content !== "none" &&
-              bar.width !== "0px"
+              bar !== null &&
+              bar.getBoundingClientRect().width > 0
                 ? "bar"
                 : "none",
             ];
