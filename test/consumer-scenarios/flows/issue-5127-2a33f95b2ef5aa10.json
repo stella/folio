@@ -1,0 +1,70 @@
+{
+  "version": 1,
+  "title": "#5127: live comment range tracks insertion boundary across deleted trailing paragraph",
+  "kind": "collisions",
+  "generation": "targeted",
+  "fixture": "comments",
+  "mode": "tracked-changes",
+  "seed": 1617459629,
+  "steps": [
+    {
+      "action": "suggest_changes",
+      "seed": 289847092,
+      "operations": [
+        {
+          "type": "splitBlock",
+          "blockId": "31617F9A",
+          "offset": 1
+        }
+      ]
+    },
+    {
+      "action": "suggest_changes",
+      "seed": 2057471708,
+      "operations": [
+        {
+          "type": "replaceBlock",
+          "blockId": "483CD5EB",
+          "text": "Clause"
+        },
+        {
+          "type": "deleteBlock",
+          "blockId": "@3"
+        }
+      ]
+    },
+    {
+      "action": "suggest_changes",
+      "seed": 3129319457,
+      "operations": [
+        {
+          "type": "insertBeforeBlock",
+          "blockId": "@3",
+          "text": "Clause"
+        },
+        {
+          "type": "mergeBlockWithNext",
+          "blockId": "3CEFFC83",
+          "separator": " "
+        }
+      ]
+    },
+    {
+      "action": "reject one",
+      "seed": 1105930053
+    },
+    {
+      "action": "story batch",
+      "seed": 978047659,
+      "atomic": true,
+      "operations": [
+        {
+          "type": "insertAfterBlock",
+          "blockId": "@3",
+          "text": "Party"
+        }
+      ]
+    }
+  ],
+  "title": "Insertion inside a live comment (#5127, 2a33f95b2ef5aa10)"
+}

@@ -1,0 +1,90 @@
+{
+  "version": 1,
+  "title": "#5127: live comment range distinguishes repeated quote in pending join",
+  "kind": "collisions",
+  "generation": "targeted",
+  "fixture": "emoji",
+  "mode": "tracked-changes",
+  "seed": 1436584379,
+  "steps": [
+    {
+      "action": "suggest_changes",
+      "seed": 2636314522,
+      "operations": [
+        {
+          "type": "commentOnRange",
+          "range": {
+            "type": "textRange",
+            "story": "main",
+            "blockId": "3CEFFC83",
+            "startOffset": 37,
+            "endOffset": 42,
+            "selectedTextHash": "h4k7sdk"
+          },
+          "comment": {
+            "text": "Check"
+          }
+        }
+      ]
+    },
+    {
+      "action": "suggest_changes",
+      "seed": 1372643182,
+      "operations": [
+        {
+          "type": "splitBlock",
+          "blockId": "3CEFFC83",
+          "offset": 17
+        },
+        {
+          "type": "replaceRange",
+          "range": {
+            "type": "textRange",
+            "story": "main",
+            "blockId": "3CEFFC83",
+            "startOffset": 37,
+            "endOffset": 42,
+            "selectedTextHash": "h4k7sdk"
+          },
+          "replace": "tail"
+        }
+      ]
+    },
+    {
+      "action": "suggest_changes",
+      "seed": 2572373325,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "31617F9A"
+        },
+        {
+          "type": "mergeBlockWithNext",
+          "blockId": "@2",
+          "separator": " "
+        }
+      ]
+    },
+    {
+      "action": "suggest_changes",
+      "seed": 1748714064,
+      "operations": [
+        {
+          "type": "replaceInBlock",
+          "blockId": "@2",
+          "find": "tail",
+          "replace": "the Customer"
+        },
+        {
+          "type": "insertTable",
+          "blockId": "5E88C024",
+          "rows": [
+            ["Term", "Value"],
+            ["Period", "12 months"]
+          ]
+        }
+      ]
+    }
+  ],
+  "title": "Last quoted letter replaced across a pending join (#5127, b7b771305fa98b98)"
+}
