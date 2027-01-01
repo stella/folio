@@ -1,0 +1,68 @@
+[
+  {
+    "rule": "stll/no-raw-backdrop-filter",
+    "file": "packages/react/src/styles/ai-suggestions.css",
+    "count": 2,
+    "reason": "Legacy CSS value predating UI style ownership adoption."
+  },
+  {
+    "rule": "stll/no-raw-shadow",
+    "file": "packages/core/src/prosemirror/plugins/hiddenEditorLayoutWindow.css",
+    "count": 2,
+    "reason": "Legacy CSS value predating UI style ownership adoption."
+  },
+  {
+    "rule": "stll/no-raw-shadow",
+    "file": "packages/playground/src/styles.css",
+    "count": 1,
+    "reason": "Legacy CSS value predating UI style ownership adoption."
+  },
+  {
+    "rule": "stll/no-raw-shadow",
+    "file": "packages/react/src/styles/ai-suggestions.css",
+    "count": 7,
+    "reason": "Legacy CSS value predating UI style ownership adoption."
+  },
+  {
+    "rule": "stll/no-raw-shadow",
+    "file": "packages/react/src/styles/editor.css",
+    "count": 15,
+    "reason": "Legacy CSS value predating UI style ownership adoption."
+  },
+  {
+    "rule": "stll/no-raw-shadow",
+    "file": "packages/react/src/styles/prosemirror-layer.css",
+    "count": 3,
+    "reason": "Legacy CSS value predating UI style ownership adoption."
+  },
+  {
+    "rule": "stll/text-scale",
+    "file": "packages/playground/src/styles.css",
+    "count": 6,
+    "reason": "Legacy CSS value predating UI style ownership adoption."
+  },
+  {
+    "rule": "stll/text-scale",
+    "file": "packages/react/src/styles/ai-suggestions.css",
+    "count": 26,
+    "reason": "Legacy CSS value predating UI style ownership adoption."
+  },
+  {
+    "rule": "stll/text-scale",
+    "file": "packages/react/src/styles/autocomplete.css",
+    "count": 1,
+    "reason": "Legacy CSS value predating UI style ownership adoption."
+  },
+  {
+    "rule": "stll/text-scale",
+    "file": "packages/react/src/styles/editor.css",
+    "count": 25,
+    "reason": "Legacy CSS value predating UI style ownership adoption."
+  },
+  {
+    "rule": "stll/text-scale",
+    "file": "packages/react/src/styles/prosemirror-layer.css",
+    "count": 4,
+    "reason": "Legacy CSS value predating UI style ownership adoption."
+  }
+]

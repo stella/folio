@@ -7,6 +7,7 @@ import {
 } from "@stll/oxlint-config";
 
 import { baselineRules } from "./scripts/lib/lint-baseline";
+import uiStyleOxlintBaseline from "./scripts/ui-style-oxlint-baseline.json" with { type: "json" };
 
 // Vue composables use hook-like names but follow Vue's lifecycle, not React's.
 // The package census in scripts/react-lint-scope.test.ts keeps this scope exact.
@@ -37,10 +38,62 @@ export const nonReactPackageOverride = {
 // Keep all profiles here so root-relative overrides apply to fixtures too.
 const profile = process.env["FOLIO_LINT_PROFILE"];
 const baselineOverrides = (): NonNullable<LibraryOptions["overrides"]> => {
+  const uiStyleOverrides: NonNullable<LibraryOptions["overrides"]> = [
+    {
+      files: ["packages/*/src/**/*.{ts,tsx}"],
+      rules: {
+        "no-raw-backdrop-filter/no-raw-backdrop-filter": "error",
+        "no-raw-shadow/no-raw-shadow": [
+          "error",
+          {
+            ownerFiles: [
+              {
+                path: "packages/core/src/layout-painter/renderParagraph.ts",
+                reason:
+                  "Paints DOCX inline underline inside the document layout painter via inset box-shadow, not application UI.",
+              },
+            ],
+          },
+        ],
+        "text-scale/text-scale": "error",
+        "no-raw-easing/no-raw-easing": "error",
+        "no-adhoc-loader/no-adhoc-loader": "error",
+        "no-thinned-neutral/no-thinned-neutral": "error",
+      },
+    },
+    {
+      files: [
+        "packages/*/src/**/*.test.{ts,tsx}",
+        "packages/*/src/**/*.property.test.{ts,tsx}",
+        "packages/*/src/**/__tests__/**/*.{ts,tsx}",
+        "packages/*/src/**/__fixtures__/**/*.{ts,tsx}",
+      ],
+      rules: {
+        "no-raw-backdrop-filter/no-raw-backdrop-filter": "off",
+        "no-raw-shadow/no-raw-shadow": "off",
+        "text-scale/text-scale": "off",
+        "no-raw-easing/no-raw-easing": "off",
+        "no-adhoc-loader/no-adhoc-loader": "off",
+        "no-thinned-neutral/no-thinned-neutral": "off",
+      },
+    },
+  ];
+  if (profile !== "ui-styles") {
+    const byRule = new Map<string, string[]>();
+    for (const row of uiStyleOxlintBaseline) {
+      const files = byRule.get(row.rule) ?? [];
+      files.push(row.file);
+      byRule.set(row.rule, files);
+    }
+    for (const [rule, files] of byRule) {
+      uiStyleOverrides.push({ files, rules: { [rule]: "off" } });
+    }
+  }
   if (profile !== "identity-attributes" && profile !== "reserved-values")
-    return [];
+    return uiStyleOverrides;
   const rule = baselineRules[profile];
   return [
+    ...uiStyleOverrides,
     { files: ["packages/*/src/**/*.{ts,tsx}"], rules: { [rule]: "error" } },
     {
       files: [
@@ -183,6 +236,12 @@ export default library({
     "./.oxlint-plugins/folio-async-properties.ts",
     "./.oxlint-plugins/folio-story-paragraphs.ts",
     "./.oxlint-plugins/folio-replay-oracle.ts",
+    "./scripts/oxlint-presets/no-raw-backdrop-filter-plugin.mjs",
+    "./scripts/oxlint-presets/no-raw-shadow-plugin.mjs",
+    "./scripts/oxlint-presets/text-scale-plugin.mjs",
+    "./scripts/oxlint-presets/no-raw-easing-plugin.mjs",
+    "./scripts/oxlint-presets/no-adhoc-loader-plugin.mjs",
+    "./scripts/oxlint-presets/no-thinned-neutral-plugin.mjs",
   ],
   ignorePatterns: [
     // Module-augmentation files must use `interface` for declaration merging;

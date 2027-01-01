@@ -1,0 +1,3 @@
+// @stll/oxlint-plugin's no-adhoc-loader plugin, loaded through an ES import so
+// Bun's linter and Node resolve the same plugin object.
+export { default } from "@stll/oxlint-plugin/no-adhoc-loader";

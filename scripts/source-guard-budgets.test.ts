@@ -216,7 +216,7 @@ const lintRoots = (): string[] => {
     readSource(path.join(REPO_ROOT, "package.json")) ?? "{}",
   ) as { scripts?: Record<string, string> };
   const [, roots = ""] =
-    /bun lint --no-script -c oxlint\.config\.ts ([^&]+) && bun run lint:typed$/u.exec(
+    /bun lint --no-script -c oxlint\.config\.ts ([^&]+) && bun run lint:typed(?:\s+&&\s+.*)?$/u.exec(
       manifest.scripts?.["lint"] ?? "",
     ) ?? [];
   return roots.split(/\s+/u).filter((root) => root !== "");
