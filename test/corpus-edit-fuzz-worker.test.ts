@@ -469,6 +469,20 @@ test("adjacent hyperlink fragments retain destination, attributes and extent", a
     "</w:hyperlink>";
   const fragments = link("a") + link("b", "alias");
   assert.equal(await compareInline(link("ab"), fragments), "");
+  assert.equal(
+    await compareInline(
+      link("ab", "link", 'w:history="true"'),
+      link("ab", "link", 'w:history="1"'),
+    ),
+    "",
+  );
+  assert.notEqual(
+    await compareInline(
+      link("ab", "link", 'w:history="true"'),
+      link("ab", "link", 'w:history="0"'),
+    ),
+    "",
+  );
   assert.notEqual(
     await compareInline(link("ab"), fragments, "https://example.org/b"),
     "",
