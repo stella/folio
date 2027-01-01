@@ -50,6 +50,8 @@ export type TableModel = {
   sources: Map<string, Source>;
   /** Pre-state rows locate an inserted table among prose and existing tables. */
   rows: readonly Row[];
+  /** Live pre-state rows identify continuation cells covered by a pending vertical merge. */
+  liveRows?: readonly Row[];
   /**
    * Text box paragraphs the batch removes with the paragraph their box is
    * drawn in: a table inserted next to one is in that box and goes with it.
@@ -577,6 +579,23 @@ export const applyTableOperation = (
       const { table, cell } = sourceOf(model, operation["blockId"]);
       if (table.height <= 1) unsupported("deleting the last row");
       const removed = cell.row;
+      const anchorRow = model.rows.find(
+        (candidate) => candidate.id === operation["blockId"],
+      )?.table;
+      const nestedTables = new Set<Table>();
+      if (anchorRow !== undefined) {
+        for (const candidate of model.rows) {
+          if (
+            isNestedInTableRow(
+              candidate,
+              anchorRow.tableIndex,
+              anchorRow.rowIndex,
+            )
+          ) {
+            nestedTables.add(sourceOf(model, candidate.id).table);
+          }
+        }
+      }
       // A span crossing the removed row shortens. If it started there,
       // the next row becomes its owner at the same resulting row index.
       table.cells = table.cells.filter(
@@ -588,6 +607,11 @@ export const applyTableOperation = (
           candidate.rowSpan--;
       }
       table.height--;
+      if (nestedTables.size > 0) {
+        model.tables = model.tables.filter(
+          (candidate) => !nestedTables.has(candidate),
+        );
+      }
       return true;
     }
     case "insertTableColumn": {
@@ -669,8 +693,51 @@ export const applyTableOperation = (
     case "splitTableCell":
       split(model, operation);
       return true;
-    default:
+    default: {
+      // Inserting content into a covered continuation cell of a pending vertical
+      // merge keeps the merged cells separate on accept (#5162).
+      if (
+        (operation.type === "insertAfterBlock" ||
+          operation.type === "insertBeforeBlock" ||
+          operation.type === "replaceBlock" ||
+          operation.type === "replaceInBlock") &&
+        typeof operation["blockId"] === "string" &&
+        !model.rows.some((row) => row.id === operation["blockId"])
+      ) {
+        const addedText =
+          operation.type === "replaceInBlock"
+            ? String(operation["replace"] ?? "")
+            : String(operation["text"] ?? "");
+        const liveCell = model.liveRows?.find(
+          (row) => row.id === operation["blockId"],
+        )?.table;
+        if (addedText !== "" && liveCell !== undefined) {
+          const table = model.tables[liveCell.tableIndex];
+          const owner = table?.cells.find(
+            (candidate) =>
+              candidate.rowSpan > 1 &&
+              candidate.row < liveCell.rowIndex &&
+              liveCell.rowIndex < candidate.row + candidate.rowSpan &&
+              candidate.column <= liveCell.gridColumnIndex &&
+              liveCell.gridColumnIndex <
+                candidate.column + candidate.columnSpan,
+          );
+          if (table !== undefined && owner !== undefined) {
+            const span = owner.rowSpan;
+            owner.rowSpan = 1;
+            for (let offset = 1; offset < span; offset += 1) {
+              table.cells.push({
+                row: owner.row + offset,
+                column: owner.column,
+                rowSpan: 1,
+                columnSpan: owner.columnSpan,
+              });
+            }
+          }
+        }
+      }
       return false;
+    }
   }
 };
 
@@ -1016,3 +1083,14 @@ export const sourceOperationFootprint = ({
   }
   return { type: "known", ids };
 };
+
+/** Whether `row` lives inside a nested table hosted by `(tableIndex, rowIndex)`. */
+export const isNestedInTableRow = (
+  row: Row,
+  tableIndex: number,
+  rowIndex: number,
+): boolean =>
+  row.tableAncestors?.some(
+    (ancestor) =>
+      ancestor.tableIndex === tableIndex && ancestor.rowIndex === rowIndex,
+  ) === true;

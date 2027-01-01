@@ -3,6 +3,7 @@ import { test } from "node:test";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 import {
+  createDocx,
   createFolioAITextRangeHandle,
   FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
 } from "@stll/folio-core/server";
@@ -17,6 +18,9 @@ import { renderFixtureSpec } from "./consumer-scenarios/support/fixture-render";
 import { coreBatch } from "./consumer-scenarios/support/operations.ts";
 import {
   capture,
+  compareWithModel,
+  expectOperation,
+  modelOf,
   resolvedState,
   rowsOf,
   withLiveMintedIds,
@@ -24,9 +28,15 @@ import {
 } from "./consumer-scenarios/support/oracle.ts";
 import * as xml from "./consumer-scenarios/support/structure-fixtures.ts";
 import {
+  rawStoryCommentRangePresence,
   readStories,
   writeStories,
 } from "./consumer-scenarios/support/structure-package";
+import {
+  applyTableOperation,
+  compareTableGeometry,
+  modelFromRows,
+} from "./consumer-scenarios/support/table-oracle";
 import {
   assertSavedOutcome,
   checkedSdkErrors,
@@ -109,6 +119,327 @@ test("saved-only comment loss fails the edit outcome check", async () => {
     }),
     /comment/u,
   );
+});
+
+test("commentOnRange on an unnamed paragraph after a pending-deleted break follows the join", async () => {
+  const zip = await ZipArchive.read(
+    await createDocx({
+      package: {
+        document: {
+          content: [
+            {
+              type: "paragraph",
+              pPrMark: {
+                kind: "del",
+                info: {
+                  id: 1,
+                  author: "Author",
+                  date: "2026-01-01T00:00:00Z",
+                },
+              },
+              content: [
+                {
+                  type: "run",
+                  content: [{ type: "text", text: "You can type." }],
+                },
+              ],
+            },
+            {
+              type: "paragraph",
+              content: [
+                {
+                  type: "run",
+                  content: [{ type: "text", text: "To make your document." }],
+                },
+              ],
+            },
+          ],
+        },
+      },
+    }),
+  );
+  const docXml = await zip.entry("word/document.xml")?.text();
+  assert.ok(docXml !== undefined);
+  zip.set(
+    "word/document.xml",
+    docXml.replace(/\s(?:w14:paraId|w14:textId)="[^"]*"/gu, ""),
+  );
+  const unnamed = new Uint8Array(await zip.generate({ compression: "store" }));
+  const reviewer = await openReviewer(unnamed);
+  const second = reviewer
+    .getContent()
+    .find(({ text }) => text === "To make your document.");
+  assert.ok(second);
+  const operation = {
+    id: "comment-joined",
+    type: "commentOnRange",
+    range: createFolioAITextRangeHandle({
+      blockId: second.id,
+      text: second.text,
+      startOffset: 13,
+      endOffset: 21,
+    }),
+    comment: { text: "Check wording." },
+  };
+  const pre = await capture(reviewer, "tracked-changes");
+  const receipt = reviewer.applyDocumentOperations(
+    coreBatch([operation], "tracked-changes") as never,
+    { undefinedReferences: "refuse" },
+  );
+  assert.equal(receipt.applied.length, 1);
+
+  // Green: actual comment anchors "document" at live [13..21].
+  const saved = new Uint8Array(await reviewer.toBuffer());
+  assert.deepEqual(
+    await assertSavedOutcome({
+      reopened: await openReviewer(saved),
+      pre,
+      operation,
+      applied: true,
+      context: "joined comment range",
+    }),
+    [],
+  );
+
+  // Red: a comment anchored to the wrong slice ("To make ") must fail.
+  const wrongReviewer = await openReviewer(unnamed);
+  wrongReviewer.applyDocumentOperations(
+    coreBatch(
+      [
+        {
+          type: "commentOnRange",
+          range: createFolioAITextRangeHandle({
+            blockId: second.id,
+            text: second.text,
+            startOffset: 0,
+            endOffset: 8,
+          }),
+          comment: { text: "Check wording." },
+        },
+      ],
+      "tracked-changes",
+    ) as never,
+    { undefinedReferences: "refuse" },
+  );
+  const wrongSaved = new Uint8Array(await wrongReviewer.toBuffer());
+  await assert.rejects(
+    assertSavedOutcome({
+      reopened: await openReviewer(wrongSaved),
+      pre,
+      operation,
+      applied: true,
+      context: "wrong slice in joined paragraph",
+    }),
+    /comment/u,
+  );
+});
+
+test("deleteTableRow renumbers surviving note references by note id while keeping literal markers", async () => {
+  const doc = await xml.wordPackage({
+    body: `<w:tbl>
+      <w:tr><w:tc><w:p><w:r><w:t>head</w:t></w:r><w:r><w:footnoteReference w:id="1"/></w:r><w:r><w:t> and</w:t></w:r><w:r><w:endnoteReference w:id="1"/></w:r></w:p></w:tc></w:tr>
+      <w:tr><w:tc><w:p><w:r><w:t>literal [^3] and </w:t></w:r><w:r><w:footnoteReference w:id="2"/></w:r><w:r><w:t> again </w:t></w:r><w:r><w:footnoteReference w:id="2"/></w:r><w:r><w:t> next</w:t></w:r><w:r><w:endnoteReference w:id="2"/></w:r></w:p></w:tc></w:tr>
+    </w:tbl>`,
+    footnotes:
+      `<w:footnote w:id="1"><w:p><w:r><w:t>f1</w:t></w:r></w:p></w:footnote>` +
+      `<w:footnote w:id="2"><w:p><w:r><w:t>f2</w:t></w:r></w:p></w:footnote>`,
+    parts: [
+      {
+        name: "word/endnotes.xml",
+        data: xml.storyPartXml(
+          "w:endnotes",
+          '<w:endnote w:type="separator" w:id="-1"><w:p><w:r><w:separator/></w:r></w:p></w:endnote>' +
+            '<w:endnote w:type="continuationSeparator" w:id="0"><w:p><w:r><w:continuationSeparator/></w:r></w:p></w:endnote>' +
+            '<w:endnote w:id="1"><w:p><w:r><w:t>e1</w:t></w:r></w:p></w:endnote>' +
+            '<w:endnote w:id="2"><w:p><w:r><w:t>e2</w:t></w:r></w:p></w:endnote>',
+        ),
+        contentType:
+          "application/vnd.openxmlformats-officedocument.wordprocessingml.endnotes+xml",
+      },
+    ],
+    relationships: [
+      {
+        id: "rIdEndnotes",
+        type: xml.relationshipType("endnotes"),
+        target: "endnotes.xml",
+      },
+    ],
+  });
+  const rows = rowsOf(await openReviewer(doc));
+  const [row0, row1, ...rest] = rows;
+  assert.ok(row0 && row1);
+  const model = modelOf(rows);
+  expectOperation(model, { type: "deleteTableRow", blockId: row0.id });
+  // Green: real note references renumber by (noteType, noteId) — duplicate
+  // references to footnote 2 both become [^1], while literal "[^3]" stays untouched.
+  assert.deepEqual(
+    compareWithModel(model, [
+      { ...row1, text: "literal [^3] and [^1] again [^1] next[^e1]" },
+      ...rest,
+    ]),
+    [],
+  );
+  // Red: lost note marker fails.
+  assert.equal(
+    compareWithModel(model, [
+      { ...row1, text: "literal [^3] and  again [^1] next[^e1]" },
+      ...rest,
+    ]).length,
+    1,
+  );
+  // Red: stale un-renumbered marker fails.
+  assert.equal(
+    compareWithModel(model, [
+      { ...row1, text: "literal [^3] and [^2] again [^2] next[^e2]" },
+      ...rest,
+    ]).length,
+    1,
+  );
+  // Red: incrementing a repeated reference to the same note fails.
+  assert.equal(
+    compareWithModel(model, [
+      { ...row1, text: "literal [^3] and [^1] again [^2] next[^e1]" },
+      ...rest,
+    ]).length,
+    1,
+  );
+  // Red: renumbering a literal typed "[^3]" fails.
+  assert.equal(
+    compareWithModel(model, [
+      { ...row1, text: "literal [^1] and [^2] again [^2] next[^e1]" },
+      ...rest,
+    ]).length,
+    1,
+  );
+});
+
+test("deleteTableRow removes nested tables hosted in the deleted row (leading, doubly nested) while keeping previous-row trailing nested tables", async () => {
+  // Outer row 0 ends with a trailing nested table (must survive when row 1 is deleted).
+  // Outer row 1 starts with a leading nested table BEFORE its own paragraph, and
+  // that nested table itself holds a doubly nested table (both must be removed).
+  const doc = await xml.wordPackage({
+    body: `<w:tbl>
+      <w:tr><w:tc>
+        <w:p><w:r><w:t>outer-0</w:t></w:r></w:p>
+        <w:tbl><w:tr><w:tc><w:p><w:r><w:t>prev-trailing-nested</w:t></w:r></w:p></w:tc></w:tr></w:tbl>
+      </w:tc></w:tr>
+      <w:tr><w:tc>
+        <w:tbl><w:tr><w:tc>
+          <w:p><w:r><w:t>leading-nested</w:t></w:r></w:p>
+          <w:tbl><w:tr><w:tc><w:p><w:r><w:t>doubly-nested</w:t></w:r></w:p></w:tc></w:tr></w:tbl>
+        </w:tc></w:tr></w:tbl>
+        <w:p><w:r><w:t>outer-1</w:t></w:r></w:p>
+      </w:tc></w:tr>
+    </w:tbl>`,
+  });
+  const reviewer = await openReviewer(doc);
+  const pre = await capture(reviewer, "direct");
+  const outer1 = pre.rows.find((row) => row.text === "outer-1");
+  assert.ok(outer1);
+  const operation = {
+    id: "op-1",
+    type: "deleteTableRow",
+    blockId: outer1.id,
+  };
+  const receipt = reviewer.applyDocumentOperations(
+    coreBatch([operation], "direct") as never,
+    { undefinedReferences: "refuse" },
+  );
+  assert.equal(receipt.applied.length, 1);
+  const saved = new Uint8Array(await reviewer.toBuffer());
+  // Green: outer-0 and its trailing nested table survive; outer-1, leading-nested,
+  // and doubly-nested are removed.
+  assert.deepEqual(
+    await assertSavedOutcome({
+      reopened: await openReviewer(saved),
+      pre,
+      operation,
+      applied: true,
+      context: "delete row with leading and doubly nested tables",
+    }),
+    [],
+  );
+  // Red: dropping the previous row's trailing nested table must fail.
+  const droppedPrevNested = await xml.wordPackage({
+    body: `<w:tbl><w:tr><w:tc><w:p><w:r><w:t>outer-0</w:t></w:r></w:p></w:tc></w:tr></w:tbl>`,
+  });
+  await assert.rejects(
+    assertSavedOutcome({
+      reopened: await openReviewer(droppedPrevNested),
+      pre,
+      operation,
+      applied: true,
+      context: "dropped previous row trailing nested table",
+    }),
+    /prev-trailing-nested/u,
+  );
+});
+
+test("inserting into a covered vertical-merge continuation keeps separate cells on accept and rejects a collapsed span", () => {
+  const cell = (id: string, rowIndex: number, rowSpan: number, text = "") => ({
+    id,
+    kind: "paragraph" as const,
+    text,
+    table: {
+      outerTableIndex: 0,
+      tableIndex: 0,
+      rowIndex,
+      cellIndex: 0,
+      gridColumnIndex: 0,
+      columnSpan: 1,
+      rowSpan,
+      paragraphIndex: 0,
+    },
+  });
+  const col1 = (id: string, rowIndex: number) => ({
+    id,
+    kind: "paragraph" as const,
+    text: `r${rowIndex}`,
+    table: {
+      outerTableIndex: 0,
+      tableIndex: 0,
+      rowIndex,
+      cellIndex: 1,
+      gridColumnIndex: 1,
+      columnSpan: 1,
+      rowSpan: 1,
+      paragraphIndex: 0,
+    },
+  });
+  const acceptedBefore = [
+    cell("C0", 0, 3, "top"),
+    col1("B0", 0),
+    col1("B1", 1),
+    col1("B2", 2),
+  ];
+  const liveBefore = [
+    cell("C0", 0, 1, "top"),
+    col1("B0", 0),
+    cell("C1", 1, 1, ""),
+    col1("B1", 1),
+    cell("C2", 2, 1, ""),
+    col1("B2", 2),
+  ];
+  const tables = { ...modelFromRows(acceptedBefore), liveRows: liveBefore };
+  applyTableOperation(tables, {
+    type: "insertAfterBlock",
+    blockId: "C1",
+    text: "occupied",
+  });
+
+  // Green: three separate rowSpan=1 cells keep the occupied continuation visible.
+  const separateAfter = [
+    cell("C0", 0, 1, "top"),
+    col1("B0", 0),
+    cell("C1", 1, 1, "occupied"),
+    col1("B1", 1),
+    cell("C2", 2, 1, ""),
+    col1("B2", 2),
+  ];
+  assert.deepEqual(compareTableGeometry(tables, separateAfter), []);
+
+  // Red: keeping the collapsed rowSpan=3 span fails.
+  assert.equal(compareTableGeometry(tables, acceptedBefore).length, 1);
 });
 
 test("a refused edit is checked after save and reopen", async () => {
@@ -469,6 +800,20 @@ test("adjacent hyperlink fragments retain destination, attributes and extent", a
     "</w:hyperlink>";
   const fragments = link("a") + link("b", "alias");
   assert.equal(await compareInline(link("ab"), fragments), "");
+  assert.equal(
+    await compareInline(
+      link("ab", "link", 'w:history="true"'),
+      link("ab", "link", 'w:history="1"'),
+    ),
+    "",
+  );
+  assert.notEqual(
+    await compareInline(
+      link("ab", "link", 'w:history="true"'),
+      link("ab", "link", 'w:history="0"'),
+    ),
+    "",
+  );
   assert.notEqual(
     await compareInline(link("ab"), fragments, "https://example.org/b"),
     "",
@@ -826,4 +1171,44 @@ test("cached resolvedState accepts a strongly compressed binary part", async () 
   });
   assert.ok(state.rows.length > 0);
   assert.equal(cache.size, 1);
+});
+
+test("replaceInBlock beside a footnote reference fails assertSavedOutcome when the footnote is lost", async () => {
+  const original = await xml.wordPackage({
+    body: `<w:p><w:r><w:t>alpha </w:t></w:r><w:r><w:footnoteReference w:id="1"/></w:r></w:p>`,
+    footnotes: `<w:footnote w:id="1"><w:p><w:r><w:t>note</w:t></w:r></w:p></w:footnote>`,
+  });
+  const reviewer = await openReviewer(original);
+  const block = rowsOf(reviewer)[0];
+  assert.ok(block);
+  const operation = {
+    id: "op-1",
+    type: "replaceInBlock",
+    blockId: block.id,
+    find: "alpha",
+    replace: "beta",
+  };
+  const pre = await capture(reviewer, "direct");
+  const droppedNote = await xml.wordPackage({
+    body: `<w:p><w:r><w:t>beta </w:t></w:r></w:p>`,
+  });
+  await assert.rejects(
+    assertSavedOutcome({
+      reopened: await openReviewer(droppedNote),
+      pre,
+      operation,
+      applied: true,
+      context: "replaceInBlock dropped adjacent footnote",
+    }),
+    /\[\^1\]/u,
+  );
+});
+
+test("rawStoryCommentRangePresence refuses malformed XML parts", async () => {
+  const zip = await ZipArchive.read(await plainDocument());
+  zip.set("word/document.xml", "<w:document><w:body><w:p></w:document>");
+  await assert.rejects(
+    rawStoryCommentRangePresence(await zip.generate(), { type: "main" }),
+    /failed to parse XML part/u,
+  );
 });

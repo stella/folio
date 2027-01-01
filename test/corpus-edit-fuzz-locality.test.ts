@@ -162,3 +162,123 @@ describe("direct edits of a bound XML leaf", () => {
     });
   }
 });
+
+describe("removing unreferenced note and comment entries", () => {
+  const W_NS =
+    'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"';
+  const DELETE_OP = { type: "deleteBlock", blockId: "1" } as const;
+
+  test("allows removing only the unreferenced footnote and rejects changes to surviving entries", () => {
+    const docWith = (refs: readonly string[]) =>
+      `<w:document ${W_NS}><w:body><w:p>${refs
+        .map((id) => `<w:r><w:footnoteReference w:id="${id}"/></w:r>`)
+        .join("")}</w:p></w:body></w:document>`;
+    const notesWith = (entries: readonly [string, string][]) =>
+      `<w:footnotes ${W_NS}>${entries
+        .map(
+          ([id, text]) =>
+            `<w:footnote w:id="${id}"><w:p><w:r><w:t>${text}</w:t></w:r></w:p></w:footnote>`,
+        )
+        .join("")}</w:footnotes>`;
+
+    const before = partsOf({
+      "word/document.xml": docWith(["1", "2"]),
+      "word/footnotes.xml": notesWith([
+        ["1", "First"],
+        ["2", "Second"],
+      ]),
+    });
+    // Green: reference 1 removed, only footnote 1 removed.
+    const removedFirst = partsOf({
+      "word/document.xml": docWith(["2"]),
+      "word/footnotes.xml": notesWith([["2", "Second"]]),
+    });
+    expect(unrelatedPartChanges(before, removedFirst, DELETE_OP)).toEqual([]);
+
+    // Red: surviving footnote 2 altered.
+    const alteredSecond = partsOf({
+      "word/document.xml": docWith(["2"]),
+      "word/footnotes.xml": notesWith([["2", "Changed"]]),
+    });
+    expect(unrelatedPartChanges(before, alteredSecond, DELETE_OP)).toEqual([
+      "word/footnotes.xml",
+    ]);
+
+    // Red: still-referenced footnote 2 removed instead of unreferenced 1.
+    const removedWrong = partsOf({
+      "word/document.xml": docWith(["2"]),
+      "word/footnotes.xml": notesWith([["1", "First"]]),
+    });
+    expect(unrelatedPartChanges(before, removedWrong, DELETE_OP)).toEqual([
+      "word/footnotes.xml",
+    ]);
+
+    // Red: a property edit cannot remove a footnote or comment reference.
+    expect(
+      unrelatedPartChanges(before, removedFirst, {
+        type: "setBlockParagraphProperties",
+        blockId: "1",
+        alignment: "center",
+      }),
+    ).toEqual(["word/footnotes.xml"]);
+
+    // Red: an untouched footnote losing a whitespace-only text run must fail.
+    const spacedBefore = partsOf({
+      "word/document.xml": docWith(["1", "2"]),
+      "word/footnotes.xml":
+        `<w:footnotes ${W_NS}>` +
+        `<w:footnote w:id="1"><w:p><w:r><w:t>First</w:t></w:r></w:p></w:footnote>` +
+        `<w:footnote w:id="2"><w:p><w:r><w:t>Hello</w:t></w:r><w:r><w:t xml:space="preserve"> </w:t></w:r><w:r><w:t>world</w:t></w:r></w:p></w:footnote>` +
+        `</w:footnotes>`,
+    });
+    const lostSpaceInT = partsOf({
+      "word/document.xml": docWith(["2"]),
+      "word/footnotes.xml":
+        `<w:footnotes ${W_NS}>` +
+        `<w:footnote w:id="2"><w:p><w:r><w:t>Hello</w:t></w:r><w:r><w:t xml:space="preserve"></w:t></w:r><w:r><w:t>world</w:t></w:r></w:p></w:footnote>` +
+        `</w:footnotes>`,
+    });
+    const lostSpaceRun = partsOf({
+      "word/document.xml": docWith(["2"]),
+      "word/footnotes.xml":
+        `<w:footnotes ${W_NS}>` +
+        `<w:footnote w:id="2"><w:p><w:r><w:t>Hello</w:t></w:r><w:r><w:t>world</w:t></w:r></w:p></w:footnote>` +
+        `</w:footnotes>`,
+    });
+    expect(unrelatedPartChanges(spacedBefore, lostSpaceInT, DELETE_OP)).toEqual(
+      ["word/footnotes.xml"],
+    );
+    expect(unrelatedPartChanges(spacedBefore, lostSpaceRun, DELETE_OP)).toEqual(
+      ["word/footnotes.xml"],
+    );
+  });
+
+  test("rejects comment loss under a property edit even when the reference was dropped", () => {
+    const docWith = (hasRef: boolean) =>
+      `<w:document ${W_NS}><w:body><w:p><w:r><w:t>Hello</w:t></w:r>${
+        hasRef ? '<w:r><w:commentReference w:id="1"/></w:r>' : ""
+      }</w:p></w:body></w:document>`;
+    const commentsWith = (hasEntry: boolean) =>
+      `<w:comments ${W_NS}>${
+        hasEntry
+          ? '<w:comment w:id="1"><w:p><w:r><w:t>Note</w:t></w:r></w:p></w:comment>'
+          : ""
+      }</w:comments>`;
+    const before = partsOf({
+      "word/document.xml": docWith(true),
+      "word/comments.xml": commentsWith(true),
+    });
+    const after = partsOf({
+      "word/document.xml": docWith(false),
+      "word/comments.xml": commentsWith(false),
+    });
+    expect(unrelatedPartChanges(before, after, DELETE_OP)).toEqual([]);
+    expect(
+      unrelatedPartChanges(before, after, {
+        type: "setBlockParagraphProperties",
+        blockId: "1",
+        alignment: "center",
+      }),
+    ).toEqual(["word/comments.xml"]);
+  });
+});

@@ -686,6 +686,10 @@ const readInline = (container: Container, node: XmlNode): void => {
               ) ?? ["unresolved", value],
             ];
           }
+          if (key === "w:history") {
+            if (value === "true" || value === "on") return [key, "1"];
+            if (value === "false" || value === "off") return [key, "0"];
+          }
           return [key, value];
         })
         .sort();

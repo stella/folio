@@ -23,9 +23,7 @@ import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 
 import { preservedCommentRangeMarkersAt } from "@stll/docx-core/ops";
-import { readXml, type XmlElement } from "@stll/docx-core/xml";
-import { OOXML_NS, resolveNamespaceUri } from "@stll/docx-core/xml/namespaces";
-import { readDocxZip, ZipArchive } from "@stll/docx-core/zip";
+import { readDocxZip } from "@stll/docx-core/zip";
 import { buildCleanBlockText } from "@stll/folio-core/ai-edits/clean-text";
 import { sourceDocumentOf } from "@stll/folio-core/ai-edits/snapshot";
 import type { FolioContentStatedNumbering } from "@stll/folio-core/compare/content-types";
@@ -71,10 +69,12 @@ import {
   type Mode,
   type Operation,
 } from "./operations.ts";
+import { rawStoryCommentRangePresence } from "./structure-package.js";
 import {
   applyTableOperation,
   captureSourceOwners,
   compareTableGeometry,
+  isNestedInTableRow,
   modelFromRows,
   removeTextBoxTables,
   signatureCellTexts,
@@ -461,6 +461,14 @@ type Run = {
   directFormatting?: Record<string, unknown>;
 };
 
+export type RowNoteReference = {
+  offset: number;
+  length: number;
+  noteType: "footnote" | "endnote";
+  noteId: string;
+  label: string;
+};
+
 /** One block as a reader sees it, with the fields the oracle compares. */
 export type Row = {
   id: string;
@@ -480,7 +488,9 @@ export type Row = {
   directAlignment?: string;
   directSpacing?: Record<string, unknown>;
   table?: TableLocation;
+  tableAncestors?: readonly { tableIndex: number; rowIndex: number }[];
   previewRuns?: readonly Run[];
+  noteReferences?: readonly RowNoteReference[];
 };
 
 /** The fields every block keeps unless an operation asked to change them. */
@@ -594,6 +604,110 @@ export const retireNoteReferences = (
   return [...candidates];
 };
 
+const captureRowNoteReferences = (
+  reviewer: Reviewer,
+  story: Story,
+  rows: readonly Row[],
+): void => {
+  const snapshot = reviewer.snapshotStory(story);
+  if (snapshot === null) return;
+  const counts = { footnote: 0, endnote: 0 };
+  const labels = new Map<string, string>();
+  const noteReferences = {
+    labelOf: (ref: { noteType: "footnote" | "endnote"; noteId: string }) => {
+      const key = `${ref.noteType}:${ref.noteId}`;
+      let label = labels.get(key);
+      if (label === undefined) {
+        counts[ref.noteType] += 1;
+        label =
+          ref.noteType === "endnote"
+            ? `[^e${String(counts.endnote)}]`
+            : `[^${String(counts.footnote)}]`;
+        labels.set(key, label);
+      }
+      return label;
+    },
+  };
+  const byId = new Map<string, Row>();
+  for (const row of rows) byId.set(row.id, row);
+  let ordinal = 0;
+  sourceDocumentOf(snapshot).descendants((node, position) => {
+    if (node.type.name !== "paragraph") return true;
+    const clean = buildCleanBlockText(node, position, {
+      fieldResults: "text",
+      noteReferences,
+    });
+    const refs: RowNoteReference[] = [];
+    for (const boundary of clean.structuralBoundaries) {
+      if (boundary.type !== "noteReference") continue;
+      refs.push({
+        offset: boundary.offset,
+        length: boundary.length,
+        noteType: boundary.noteType,
+        noteId: boundary.noteId,
+        label: noteReferences.labelOf(boundary),
+      });
+    }
+    const { paraId } = expectParagraphAttrs(node);
+    const row =
+      (typeof paraId === "string" ? byId.get(paraId) : undefined) ??
+      rows[ordinal];
+    ordinal += 1;
+    if (row !== undefined && refs.length > 0 && row.text === clean.text) {
+      row.noteReferences = refs;
+    }
+    return false;
+  });
+};
+
+const captureRowTableAncestors = (
+  reviewer: Reviewer,
+  story: Story,
+  rows: readonly Row[],
+): void => {
+  const snapshot = reviewer.snapshotStory(story);
+  if (snapshot === null) return;
+  const byId = new Map<string, Row>();
+  for (const row of rows) byId.set(row.id, row);
+  let nextTableIndex = 0;
+  let ordinal = 0;
+  const stack: { tableIndex: number; rowIndex: number }[] = [];
+  const visit = (node: ReturnType<typeof sourceDocumentOf>): void => {
+    if (node.type.spec["tableRole"] === "table") {
+      const tableIndex = nextTableIndex;
+      nextTableIndex += 1;
+      let rowIndex = 0;
+      for (let i = 0; i < node.childCount; i += 1) {
+        const child = node.child(i);
+        if (child.type.spec["tableRole"] === "row") {
+          stack.push({ tableIndex, rowIndex });
+          visit(child);
+          stack.pop();
+          rowIndex += 1;
+        } else {
+          visit(child);
+        }
+      }
+      return;
+    }
+    if (node.type.name === "paragraph") {
+      const { paraId } = expectParagraphAttrs(node);
+      const row =
+        (typeof paraId === "string" ? byId.get(paraId) : undefined) ??
+        rows[ordinal];
+      ordinal += 1;
+      if (row !== undefined && stack.length > 1) {
+        row.tableAncestors = stack.slice(0, -1);
+      }
+      return;
+    }
+    for (let i = 0; i < node.childCount; i += 1) {
+      visit(node.child(i));
+    }
+  };
+  visit(sourceDocumentOf(snapshot));
+};
+
 /** The blocks of `story` (the body by default) a reader lists. */
 export const rowsOf = (reviewer: Reviewer, story: Story = MAIN): Row[] => {
   const rows: Row[] = [];
@@ -649,6 +763,8 @@ export const rowsOf = (reviewer: Reviewer, story: Story = MAIN): Row[] => {
       }
     }
   }
+  captureRowNoteReferences(reviewer, story, rows);
+  captureRowTableAncestors(reviewer, story, rows);
   captureSourceOwners({ document: reviewer.toDocument(), rows });
   return rows;
 };
@@ -1476,7 +1592,10 @@ const markedJoinSourcesOf = async (
   const emptyIds = new Set<string>();
   const deletedContentIds = new Set<string>();
   const addedAfterIds = new Set<string>();
-  const parsed = await parseDocx(toArrayBuffer(bytes), { preloadFonts: false });
+  const withIds = await ensureParaIds(bytes);
+  const parsed = await parseDocx(toArrayBuffer(withIds.docx), {
+    preloadFonts: false,
+  });
   const visitBlocks = (blocks: readonly unknown[]): void => {
     let previousMark: unknown;
     for (const block of blocks) {
@@ -1558,7 +1677,7 @@ export const modelOf = (
     pendingJoins: new Map(),
     preservedJoinPrefixes: new Map(),
     mode: "direct",
-    tables: modelFromRows(rows),
+    tables: { ...modelFromRows(rows), liveRows: live },
     tableGaps: [],
     styleExamples: new Map(
       rows.flatMap((row) =>
@@ -4113,9 +4232,13 @@ export const EXPECTATIONS = {
         )
         .map((row) => row.id),
     );
-    const rows = tableRows(model, anchor.tableIndex).filter(
+    const rows = model.rows.filter(
       (row) =>
-        row.pre?.table?.rowIndex === anchor.rowIndex && !owners.has(row.pre.id),
+        row.pre !== undefined &&
+        ((row.pre.table?.tableIndex === anchor.tableIndex &&
+          row.pre.table.rowIndex === anchor.rowIndex &&
+          !owners.has(row.pre.id)) ||
+          isNestedInTableRow(row.pre, anchor.tableIndex, anchor.rowIndex)),
     );
     for (const row of rows) row.rowDeleted = true;
     removeTableRows(model, rows);
@@ -5059,12 +5182,58 @@ const formattingAt = ({
   });
 };
 
+const renumberRemovedNoteMarkers = (
+  model: Model,
+  expected: readonly Expected[],
+): Expected[] => {
+  const removedNote = model.rows.some(
+    (row) => row.removed && (row.pre?.noteReferences?.length ?? 0) > 0,
+  );
+  if (!removedNote) return [...expected];
+  const counts = { footnote: 0, endnote: 0 };
+  const assigned = new Map<string, string>();
+  const labelFor = (noteType: "footnote" | "endnote", noteId: string) => {
+    const key = `${noteType}:${noteId}`;
+    let label = assigned.get(key);
+    if (label === undefined) {
+      counts[noteType] += 1;
+      label =
+        noteType === "endnote"
+          ? `[^e${String(counts.endnote)}]`
+          : `[^${String(counts.footnote)}]`;
+      assigned.set(key, label);
+    }
+    return label;
+  };
+  return expected.map((entry) => {
+    const refs = entry.pre?.noteReferences;
+    if (refs === undefined || refs.length === 0) return entry;
+    const valid = refs.every(
+      (ref) =>
+        entry.text.slice(ref.offset, ref.offset + ref.length) === ref.label,
+    );
+    if (!valid) return entry;
+    let out = "";
+    let cursor = 0;
+    for (const ref of refs) {
+      out += entry.text.slice(cursor, ref.offset);
+      out += labelFor(ref.noteType, ref.noteId);
+      cursor = ref.offset + ref.length;
+    }
+    out += entry.text.slice(cursor);
+    return out === entry.text ? entry : { ...entry, text: out };
+  });
+};
+
 /** Compare `actual` with what `model` expects; every mismatch, as text. */
 export const compareWithModel = (
   model: Model,
   actual: readonly Row[],
 ): string[] => {
-  const expected = visible(materialize(model));
+  const expected = renumberRemovedNoteMarkers(
+    model,
+    visible(materialize(model)),
+  );
   const got = visible(actual);
   const problems: string[] = [];
   const expectedTexts = expected.map((row) => row.text);
@@ -6460,150 +6629,6 @@ const preservedChildrenOf = (
     }
   }
   return children;
-};
-
-const isWordprocessingNs = (uri: string | undefined): boolean =>
-  uri === OOXML_NS.w ||
-  uri === "http://purl.oclc.org/ooxml/wordprocessingml/main";
-
-const wordprocessingAttr = (
-  node: XmlElement,
-  localName: string,
-): string | undefined => {
-  for (const [name, raw] of Object.entries(node.attributes ?? {})) {
-    if (typeof raw !== "string") continue;
-    const colon = name.indexOf(":");
-    if (colon < 0) continue;
-    if (
-      name.slice(colon + 1) === localName &&
-      isWordprocessingNs(
-        resolveNamespaceUri(node.namespaceScope, name.slice(0, colon)),
-      )
-    ) {
-      return raw;
-    }
-  }
-  return undefined;
-};
-
-const resolveRelPart = (base: string, relTarget: string): string => {
-  if (relTarget.startsWith("/")) return relTarget.slice(1);
-  const parts = base.split("/").slice(0, -1);
-  for (const segment of relTarget.split("/")) {
-    if (segment === "..") parts.pop();
-    else if (segment !== ".") parts.push(segment);
-  }
-  return parts.join("/");
-};
-
-const relsForPart = (part: string): string => {
-  const slash = part.lastIndexOf("/");
-  return `${part.slice(0, slash + 1)}_rels/${part.slice(slash + 1)}.rels`;
-};
-
-const parseRels = (
-  xml: string,
-): { id: string; type: string; target: string }[] =>
-  [...xml.matchAll(/<(?:\w+:)?Relationship\b([^>]*)>/gu)].map((match) => {
-    const attrs = match[1] ?? "";
-    const attr = (name: string) =>
-      new RegExp(`\\b${name}="([^"]*)"`, "u").exec(attrs)?.[1] ?? "";
-    return { id: attr("Id"), type: attr("Type"), target: attr("Target") };
-  });
-
-/**
- * Scan raw saved XML for WordprocessingML commentRangeStart / commentRangeEnd
- * markers before `parseDocx` repairs unpaired references.
- */
-const rawStoryCommentRangePresence = async (
-  bytes: Uint8Array,
-  story: Story,
-): Promise<{ rawStart: Set<number>; rawEnd: Set<number> }> => {
-  const rawStart = new Set<number>();
-  const rawEnd = new Set<number>();
-  const zip = await ZipArchive.read(bytes);
-  const rootRels = await zip.entry("_rels/.rels")?.text();
-  const mainRel = parseRels(rootRels ?? "").find(({ type }) =>
-    type.endsWith("/officeDocument"),
-  );
-  const docPath =
-    mainRel === undefined
-      ? "word/document.xml"
-      : resolveRelPart("", mainRel.target);
-  let partPath: string | undefined;
-  if (story.type === "main") {
-    partPath = docPath;
-  } else {
-    const docRels = parseRels(
-      (await zip.entry(relsForPart(docPath))?.text()) ?? "",
-    );
-    let rel: { id: string; type: string; target: string } | undefined;
-    if (story.type === "footnote") {
-      rel = docRels.find(({ type }) => type.endsWith("/footnotes"));
-    } else if (story.type === "endnote") {
-      rel = docRels.find(({ type }) => type.endsWith("/endnotes"));
-    } else {
-      rel = docRels.find(({ id }) => id === story.relationshipId);
-    }
-    partPath = rel ? resolveRelPart(docPath, rel.target) : undefined;
-  }
-  const xml =
-    partPath === undefined ? undefined : await zip.entry(partPath)?.text();
-  assert.ok(
-    xml !== undefined,
-    `saved package is missing XML part for story ${JSON.stringify(story)}`,
-  );
-  const parsed = readXml(xml, { conformance: "ooxml" });
-  assert.equal(
-    parsed.status,
-    "parsed",
-    `failed to parse XML part ${String(partPath)}`,
-  );
-  let noteTag: "footnote" | "endnote" | undefined;
-  if (story.type === "footnote") noteTag = "footnote";
-  else if (story.type === "endnote") noteTag = "endnote";
-  const noteId =
-    story.type === "footnote" || story.type === "endnote"
-      ? String(story.noteId)
-      : undefined;
-  const localTag = (node: XmlElement): string => {
-    const name = node.name ?? "";
-    const colon = name.indexOf(":");
-    return colon >= 0 ? name.slice(colon + 1) : name;
-  };
-  const visit = (node: XmlElement): void => {
-    if (node.type === "element" && isWordprocessingNs(node.namespaceUri)) {
-      const tag = localTag(node);
-      if (tag === "commentRangeStart") {
-        const id = Number(wordprocessingAttr(node, "id"));
-        if (Number.isSafeInteger(id)) rawStart.add(id);
-      } else if (tag === "commentRangeEnd") {
-        const id = Number(wordprocessingAttr(node, "id"));
-        if (Number.isSafeInteger(id)) rawEnd.add(id);
-      }
-    }
-    for (const child of node.elements ?? []) visit(child);
-  };
-  const rootElement = parsed.value.elements?.find(
-    ({ type }) => type === "element",
-  );
-  if (rootElement !== undefined) {
-    if (noteTag !== undefined && noteId !== undefined) {
-      for (const child of rootElement.elements ?? []) {
-        if (
-          child.type === "element" &&
-          isWordprocessingNs(child.namespaceUri) &&
-          localTag(child) === noteTag &&
-          wordprocessingAttr(child, "id") === noteId
-        ) {
-          visit(child);
-        }
-      }
-    } else {
-      visit(rootElement);
-    }
-  }
-  return { rawStart, rawEnd };
 };
 
 type SavedCommentMarkers = {
