@@ -41,6 +41,7 @@ const SOURCES = {
   "layout-paragraph": "region: paragraph",
   "layout-line": "region: line",
   "layout-empty-run": "region: emptyRun",
+  "layout-textbox": "region: textBox",
   "layout-table": "region: table",
   "layout-table-cell": "region: tableCell",
   "layout-run-text": "run",

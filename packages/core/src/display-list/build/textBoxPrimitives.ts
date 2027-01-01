@@ -27,7 +27,12 @@ import {
 import type { BuildContext } from "./buildContext";
 import { parseDisplayColor } from "./colors";
 import { paintParagraphFragment } from "./paragraphPrimitives";
-import { blockRegion, createPageComposer, type PageComposer } from "./regions";
+import {
+  blockRegion,
+  createPageComposer,
+  type PageComposer,
+  paintOverBehindText,
+} from "./regions";
 import { resolveOutlineStroke } from "./strokes";
 import { paintTableBlock } from "./tablePrimitives";
 import { unsupportedItem } from "./unsupported";
@@ -245,118 +250,116 @@ const paintUnrotatedTextBoxFragment = ({
     verticalAlignment.kind === "aligned" ? verticalAlignment.offsetPx : 0;
 
   let cursorYPx = box.yPx + outlineWidthPx + margins.top + verticalOffsetPx;
-  for (let index = 0; index < block.content.length; index += 1) {
-    const contentBlock = block.content[index];
-    const contentMeasure = measure.innerMeasures[index];
-    const placement = layout.placements[index];
-    if (!contentBlock || !contentMeasure || !placement) {
-      continue;
-    }
-    cursorYPx += placement.leadingSpacing;
+  composer.push(primitives);
+  const paintContent = (content: PageComposer): void => {
+    for (let index = 0; index < block.content.length; index += 1) {
+      const contentBlock = block.content[index];
+      const contentMeasure = measure.innerMeasures[index];
+      const placement = layout.placements[index];
+      if (!contentBlock || !contentMeasure || !placement) {
+        continue;
+      }
+      cursorYPx += placement.leadingSpacing;
 
-    if (
-      contentBlock.kind === "paragraph" &&
-      contentMeasure.kind === "paragraph"
-    ) {
-      const previous = block.content[index - 1];
-      const next = block.content[index + 1];
-      const nextPlacement = layout.placements[index + 1];
-      composer.push(primitives);
-      primitives.length = 0;
-      const contentFragment = {
-        kind: "paragraph",
-        blockId: contentBlock.id,
-        x: box.xPx + outlineWidthPx + margins.left,
-        y: cursorYPx,
-        width: innerWidthPx,
-        height: placement.contentHeight,
-        fromLine: 0,
-        toLine: contentMeasure.lines.length,
-      } as const;
-      composer.region(
-        blockRegion({
-          fragment: contentFragment,
-          kind: HIT_REGION_KINDS.paragraph,
-          context,
-        }),
-        () => {
-          paintParagraphFragment({
-            composer,
+      if (
+        contentBlock.kind === "paragraph" &&
+        contentMeasure.kind === "paragraph"
+      ) {
+        const previous = block.content[index - 1];
+        const next = block.content[index + 1];
+        const nextPlacement = layout.placements[index + 1];
+        const contentFragment = {
+          kind: "paragraph",
+          blockId: contentBlock.id,
+          x: box.xPx + outlineWidthPx + margins.left,
+          y: cursorYPx,
+          width: innerWidthPx,
+          height: placement.contentHeight,
+          fromLine: 0,
+          toLine: contentMeasure.lines.length,
+        } as const;
+        content.region(
+          blockRegion({
             fragment: contentFragment,
-            block: contentBlock,
-            measure: contentMeasure,
+            kind: HIT_REGION_KINDS.paragraph,
             context,
-            inlinePictureViewport: {
-              left: contentFragment.x,
-              right: contentFragment.x + contentFragment.width,
-            },
-            ...(previous?.kind === "paragraph"
-              ? {
-                  prevParagraph: {
-                    block: previous,
-                    gapPx: placement.leadingSpacing,
-                  },
-                }
-              : {}),
-            ...(next?.kind === "paragraph"
-              ? {
-                  nextParagraph: {
-                    block: next,
-                    ...(nextPlacement !== undefined
-                      ? { gapPx: nextPlacement.leadingSpacing }
-                      : {}),
-                  },
-                }
-              : {}),
-          });
-        },
-      );
-    } else if (
-      contentBlock.kind === "table" &&
-      contentMeasure.kind === "table"
-    ) {
-      composer.push(primitives);
-      primitives.length = 0;
-      const contentFragment = {
-        blockId: contentBlock.id,
-        x: box.xPx + outlineWidthPx + margins.left,
-        y: cursorYPx,
-        width: contentMeasure.totalWidth,
-        height: contentMeasure.totalHeight,
-      };
-      composer.region(
-        blockRegion({
-          fragment: contentFragment,
-          kind: HIT_REGION_KINDS.table,
-          context,
-        }),
-        () => {
-          paintTableBlock({
-            composer,
-            block: contentBlock,
-            measure: nestedTableMeasure({
+          }),
+          () => {
+            paintParagraphFragment({
+              composer: content,
+              fragment: contentFragment,
               block: contentBlock,
               measure: contentMeasure,
-              opening: undefined,
-            }),
-            xPx: contentFragment.x,
-            yPx: contentFragment.y,
+              context,
+              inlinePictureViewport: {
+                left: contentFragment.x,
+                right: contentFragment.x + contentFragment.width,
+              },
+              ...(previous?.kind === "paragraph"
+                ? {
+                    prevParagraph: {
+                      block: previous,
+                      gapPx: placement.leadingSpacing,
+                    },
+                  }
+                : {}),
+              ...(next?.kind === "paragraph"
+                ? {
+                    nextParagraph: {
+                      block: next,
+                      ...(nextPlacement !== undefined
+                        ? { gapPx: nextPlacement.leadingSpacing }
+                        : {}),
+                    },
+                  }
+                : {}),
+            });
+          },
+        );
+      } else if (
+        contentBlock.kind === "table" &&
+        contentMeasure.kind === "table"
+      ) {
+        const contentFragment = {
+          blockId: contentBlock.id,
+          x: box.xPx + outlineWidthPx + margins.left,
+          y: cursorYPx,
+          width: contentMeasure.totalWidth,
+          height: contentMeasure.totalHeight,
+        };
+        content.region(
+          blockRegion({
+            fragment: contentFragment,
+            kind: HIT_REGION_KINDS.table,
             context,
-            paintTextBox: paintTextBoxFragment,
-          });
-        },
-      );
-    } else {
-      context.unsupported.report({
-        construct: UNSUPPORTED_CONSTRUCT.fragmentKind,
-        pageIndex: context.pageIndex,
-        detail: `text box content of kind ${contentBlock.kind} is not painted`,
-        item: unsupportedItem(context, contentBlock.id),
-      });
+          }),
+          () => {
+            paintTableBlock({
+              composer: content,
+              block: contentBlock,
+              measure: nestedTableMeasure({
+                block: contentBlock,
+                measure: contentMeasure,
+                opening: undefined,
+              }),
+              xPx: contentFragment.x,
+              yPx: contentFragment.y,
+              context,
+              paintTextBox: paintTextBoxFragment,
+            });
+          },
+        );
+      } else {
+        context.unsupported.report({
+          construct: UNSUPPORTED_CONSTRUCT.fragmentKind,
+          pageIndex: context.pageIndex,
+          detail: `text box content of kind ${contentBlock.kind} is not painted`,
+          item: unsupportedItem(context, contentBlock.id),
+        });
+      }
+
+      cursorYPx += placement.contentHeight;
     }
-
-    cursorYPx += placement.contentHeight;
-  }
-
-  composer.push(primitives);
+  };
+  paintOverBehindText({ composer, context, paint: paintContent });
 };

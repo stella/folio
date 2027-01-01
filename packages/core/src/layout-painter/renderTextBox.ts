@@ -28,6 +28,7 @@ import { writePaintedRange } from "../utils/paintedPositions";
 import {
   getAutomaticTextColorForBackground,
   setAuthoredBackgroundColor,
+  setAuthoredBackgroundGradient,
   setAuthoredTextColor,
 } from "./documentColors";
 import { renderParagraphFragment } from "./renderParagraph";
@@ -95,10 +96,15 @@ function paintGradientFill(
     return;
   }
   const angle = formatCssNumber(cssLinearGradientAngle(fill, width, height));
-  const stops = fill.stops
-    .map((stop) => `${stop.color} ${formatCssNumber(stop.offset * 100)}%`)
-    .join(", ");
-  style.backgroundImage = `linear-gradient(${angle}deg, ${stops})`;
+  setAuthoredBackgroundGradient(style, (paintColor) => {
+    const stops = fill.stops
+      .map(
+        ({ color, offset }) =>
+          `${paintColor(color)} ${formatCssNumber(offset * 100)}%`,
+      )
+      .join(", ");
+    return `linear-gradient(${angle}deg, ${stops})`;
+  });
 }
 
 /**
@@ -122,6 +128,13 @@ export function renderTextBoxFragment(
   containerEl.style.height = `${fragment.height}px`;
   containerEl.style.overflow = block.textWrap === "none" ? "visible" : "hidden";
   containerEl.style.boxSizing = "border-box";
+  // What lies behind the text of the box stays over its fill.
+  containerEl.style.isolation = "isolate";
+
+  // Under the text of the story; a cell orders the layer it floats boxes in.
+  if (block.wrapType === "behind" && context.insideTableCell !== true) {
+    containerEl.style.zIndex = "-1";
+  }
 
   // Fill color
   if (block.fillColor) {

@@ -73,7 +73,13 @@ import {
   paintPageBackground,
 } from "./pageFurniture";
 import { paintParagraphFragment } from "./paragraphPrimitives";
-import { blockRegion, createPageComposer, type PageComposer } from "./regions";
+import {
+  blockRegion,
+  createPageComposer,
+  type DeferredPaint,
+  type PageComposer,
+  paintOverBehindText,
+} from "./regions";
 import { tableFragmentPaint, type TableRowsPaint } from "./tablePrimitives";
 import { paintTextBoxFragment } from "./textBoxPrimitives";
 import { UnsupportedCollector, unsupportedItem } from "./unsupported";
@@ -464,6 +470,7 @@ const buildPage = ({
   const links: DisplayLink[] = [];
   const commentRects = new Map<number, DisplayRect[]>();
   const context: BuildContext = {
+    behindText: [],
     cellTextMode,
     splitRowText,
     splitFootnoteText,
@@ -566,9 +573,9 @@ const buildPage = ({
     paintLayer[layer](composer);
   }
 
-  // The main document, back to front: behind-document floats, body fragments
-  // in `page.fragments` order, front floats, column separators and the
-  // footnote band.
+  // The main document, back to front: behind-document floats, text boxes
+  // behind the text, the other body fragments in `page.fragments` order,
+  // front floats, column separators and the footnote band.
   paintFloats(composer, behindFloats);
 
   // The body's own box. A click outside it is in a margin, where the caret
@@ -584,72 +591,88 @@ const buildPage = ({
       },
     },
     () => {
-      for (const [index, fragment] of page.fragments.entries()) {
-        const entry = entries[index];
-        if (!entry) {
-          unsupported.report({
-            construct: UNSUPPORTED_CONSTRUCT.missingBlock,
-            pageIndex,
-            detail: `no block lookup entry for ${fragment.kind} fragment ${String(fragment.blockId)}`,
-            item: unsupportedItem(context, fragment.blockId),
-          });
-          continue;
-        }
-        const paint = (fragmentContext: BuildContext): void => {
-          const inlinePictureViewport =
-            fragment.kind === "paragraph" && entry.block.kind === "paragraph"
-              ? paragraphInlinePictureViewport({
-                  block: entry.block,
-                  fragment,
-                  paper: paperPictureViewport,
-                  columns: pictureColumns,
-                })
-              : undefined;
-          composer.region(
-            blockRegion({
-              fragment,
-              kind: FRAGMENT_REGION_KIND[fragment.kind],
-              context: fragmentContext,
-            }),
-            () => {
-              paintFragment({
+      const paintContent = (content: PageComposer): void => {
+        for (const [index, fragment] of page.fragments.entries()) {
+          const entry = entries[index];
+          if (!entry) {
+            unsupported.report({
+              construct: UNSUPPORTED_CONSTRUCT.missingBlock,
+              pageIndex,
+              detail: `no block lookup entry for ${fragment.kind} fragment ${String(fragment.blockId)}`,
+              item: unsupportedItem(context, fragment.blockId),
+            });
+            continue;
+          }
+          const paintIn = (
+            target: PageComposer,
+            fragmentContext: BuildContext,
+          ): void => {
+            const inlinePictureViewport =
+              fragment.kind === "paragraph" && entry.block.kind === "paragraph"
+                ? paragraphInlinePictureViewport({
+                    block: entry.block,
+                    fragment,
+                    paper: paperPictureViewport,
+                    columns: pictureColumns,
+                  })
+                : undefined;
+            target.region(
+              blockRegion({
                 fragment,
-                entry,
+                kind: FRAGMENT_REGION_KIND[fragment.kind],
                 context: fragmentContext,
-                table: tablePaints[index],
-                composer,
-                prevFragment: page.fragments[index - 1],
-                prevEntry: entries[index - 1],
-                nextFragment: page.fragments[index + 1],
-                nextEntry: entries[index + 1],
-                ...(inlinePictureViewport === undefined
-                  ? {}
-                  : { inlinePictureViewport }),
-              });
-            },
-          );
-        };
-        const story = flowedNoteStoryOf(entry);
-        if (story === undefined) {
-          paint(context);
-          continue;
+              }),
+              () => {
+                paintFragment({
+                  fragment,
+                  entry,
+                  context: fragmentContext,
+                  table: tablePaints[index],
+                  composer: target,
+                  prevFragment: page.fragments[index - 1],
+                  prevEntry: entries[index - 1],
+                  nextFragment: page.fragments[index + 1],
+                  nextEntry: entries[index + 1],
+                  ...(inlinePictureViewport === undefined
+                    ? {}
+                    : { inlinePictureViewport }),
+                });
+              },
+            );
+          };
+          const story = flowedNoteStoryOf(entry);
+          const paint: DeferredPaint = (target) => {
+            if (story === undefined) {
+              paintIn(target, context);
+              return;
+            }
+            target.region(
+              {
+                kind: HIT_REGION_KINDS.note,
+                rect: {
+                  xPx: fragment.x,
+                  yPx: fragment.y,
+                  widthPx: fragment.width,
+                  heightPx: fragment.height,
+                },
+                model: { story },
+              },
+              () => {
+                paintIn(target, { ...context, story });
+              },
+            );
+          };
+          if (
+            entry.block.kind === "textBox" &&
+            entry.block.wrapType === "behind"
+          ) {
+            context.behindText.push(paint);
+          } else {
+            paint(content);
+          }
         }
-        composer.region(
-          {
-            kind: HIT_REGION_KINDS.note,
-            rect: {
-              xPx: fragment.x,
-              yPx: fragment.y,
-              widthPx: fragment.width,
-              heightPx: fragment.height,
-            },
-            model: { story },
-          },
-          () => {
-            paint({ ...context, story });
-          },
-        );
-      }
+      };
+      paintOverBehindText({ composer, context, paint: paintContent });
     },
   );
 

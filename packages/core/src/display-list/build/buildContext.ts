@@ -27,6 +27,7 @@ import type {
 import { parseDisplayColor, SUGGESTION_COLOR } from "./colors";
 import type { FontTable } from "./fontTable";
 import type { ImageTable } from "./imagePrimitives";
+import type { DeferredPaint } from "./regions";
 import type { UnsupportedCollector } from "./unsupported";
 
 /** Word's per-author redline palette, assigned in first-seen order per build. */
@@ -82,6 +83,8 @@ export type BuildContext = PageFieldContext & {
    * known, which is why this is resolved before any page is painted.
    */
   readonly bookmarkTargets: ReadonlyMap<string, DisplayLinkTarget>;
+  /** Text boxes behind the text of the content being painted. */
+  readonly behindText: DeferredPaint[];
   readonly story: DisplayStory;
   readonly pageIndex: number;
   /** The line being painted's field runs, as it was measured. */

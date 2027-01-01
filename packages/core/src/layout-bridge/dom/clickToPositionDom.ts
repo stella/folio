@@ -41,6 +41,7 @@ import {
 import { paintedPageScale, paintedTextScale } from "../../utils/paintedScale";
 import type { CaretLookup, CaretPosition } from "../engine/selectionRects";
 import { nearestLine } from "./nearestLine";
+import { findNoteStoryForTarget } from "./noteStoryDom";
 import {
   descendantTextNodes,
   logicalTextOffset,
@@ -59,10 +60,10 @@ import {
  * @returns ProseMirror position, or null if not found
  */
 export function clickToPositionDom(
-  container: HTMLElement,
+  _container: HTMLElement,
   clientX: number,
   clientY: number,
-  zoom: number = 1,
+  _zoom: number = 1,
 ): number | null {
   // Get all elements at the click point
   const elements = document.elementsFromPoint(clientX, clientY);
@@ -80,26 +81,51 @@ export function clickToPositionDom(
   const hitLine = findHtmlElement(elements, (el) =>
     el.classList.contains("layout-line"),
   );
+  // The empty part of a line lets the text box right behind it take the click,
+  // unless the box belongs to another story of the page.
+  const lineBehind =
+    hitLine &&
+    findHtmlElement(
+      elements,
+      (el) =>
+        el.matches(".layout-line, .layout-empty-run") && isInBoxOf(el, hitLine),
+    );
+  const boxBehind = closestHtmlElement(lineBehind, TEXT_BOX_SELECTOR);
   const spanEl = findHtmlElement(elements, (el) => {
     if (el.tagName !== "SPAN" || !hasPaintedRange(el)) return false;
     if (!hitLine) return true;
     const owner = closestHtmlElement(el, ".layout-line");
-    return !owner || owner === hitLine;
+    return !owner || owner === hitLine || (boxBehind?.contains(owner) ?? false);
   });
 
   if (spanEl) {
     return findPositionInSpan(spanEl, clientX, clientY);
   }
 
+  const under = hitLine ? elements.slice(elements.indexOf(hitLine)) : [];
+  const boxesUnder = under.filter(
+    (el) =>
+      el !== boxBehind &&
+      el.matches(TEXT_BOX_SELECTOR) &&
+      !el.contains(hitLine),
+  );
+  const isCovered = (el: HTMLElement) =>
+    boxesUnder.some((box) => box.contains(el)) &&
+    boxBehind?.contains(el) !== true;
+
   // Check for empty paragraphs (including inside table cells)
-  const emptyRun = findHtmlElement(elements, (el) =>
-    el.classList.contains("layout-empty-run"),
+  const emptyRun = findHtmlElement(
+    elements,
+    (el) => el.classList.contains("layout-empty-run") && !isCovered(el),
   );
   if (emptyRun) {
     const paragraph = closestHtmlElement(emptyRun, ".layout-paragraph");
     if (paragraph && hasPaintedStart(paragraph)) {
       return readPaintedStart(paragraph) ?? Number.NaN;
     }
+    // The display list paints the position on the blank line only.
+    const start = readPaintedStart(emptyRun);
+    if (start !== undefined && isBodyLine(emptyRun)) return start;
   }
 
   // Check for paragraph elements directly (handles clicks in whitespace
@@ -107,7 +133,10 @@ export function clickToPositionDom(
   // isn't hit but the parent paragraph div is)
   const paragraphEl = findHtmlElement(
     elements,
-    (el) => el.classList.contains("layout-paragraph") && hasPaintedStart(el),
+    (el) =>
+      el.classList.contains("layout-paragraph") &&
+      hasPaintedStart(el) &&
+      !isCovered(el),
   );
   if (paragraphEl && hasPaintedStart(paragraphEl)) {
     // Try to find the nearest span within this paragraph so clicks to the
@@ -122,16 +151,48 @@ export function clickToPositionDom(
   // Check if click is within a table cell. When clicking in empty space below
   // text in a cell, restrict the search to spans within that cell to avoid
   // the cursor jumping to a different cell (fixes #54).
-  const cellEl = findHtmlElement(elements, (el) =>
-    el.classList.contains("layout-table-cell"),
+  const cellEl = findHtmlElement(
+    elements,
+    (el) => el.classList.contains("layout-table-cell") && !isCovered(el),
   );
   if (cellEl) {
     return findNearestSpanInElement(cellEl, clientX, clientY);
   }
 
   // Fallback: Find nearest text span on the page
-  return findNearestSpan(container, pageEl, clientX, clientY, zoom);
+  return findNearestSpan({ pageEl, clientX, clientY, isCovered });
 }
+
+const TEXT_BOX_SELECTOR = ".layout-textbox";
+const STORY_SELECTOR =
+  ".layout-page-content, .layout-page-header, .layout-page-footer";
+
+/** Whether `line` counts its positions in the body of the document. */
+const isBodyLine = (line: HTMLElement) =>
+  line.closest(".layout-page-content") !== null &&
+  findNoteStoryForTarget(line) === null;
+
+/** What tells the story of a painted line from the others on its page. */
+const storyOf = (line: HTMLElement) => {
+  const note = findNoteStoryForTarget(line);
+  return note
+    ? `${note.kind}:${note.noteId}`
+    : closestHtmlElement(line, STORY_SELECTOR);
+};
+
+/** Whether `line` is in a text box held by the text that `hitLine` is in. */
+const isInBoxOf = (line: HTMLElement, hitLine: HTMLElement) => {
+  const around = closestHtmlElement(hitLine, TEXT_BOX_SELECTOR);
+  const box = closestHtmlElement(line, TEXT_BOX_SELECTOR);
+  const story = storyOf(line);
+  return (
+    box !== null &&
+    !box.contains(hitLine) &&
+    (around === null || around.contains(line)) &&
+    story !== null &&
+    story === storyOf(hitLine)
+  );
+};
 
 /** Keeps a queried height clear of the pixel a run's box shares with its edge. */
 const GLYPH_BOX_INSET_PX = 1;
@@ -377,17 +438,24 @@ function findNearestSpanInElement(
   return positionBesideSpan(closestSpan, clientX);
 }
 
+type NearestSpanOptions = {
+  pageEl: HTMLElement;
+  clientX: number;
+  clientY: number;
+  /** Whether an element is in a text box that the line hit hides. */
+  isCovered: (element: HTMLElement) => boolean;
+};
+
 /**
  * Find the nearest text span when click is not directly on text.
  * This handles clicks in margins, between lines, etc.
  */
-function findNearestSpan(
-  _container: HTMLElement,
-  pageEl: HTMLElement,
-  clientX: number,
-  clientY: number,
-  _zoom: number,
-): number | null {
+function findNearestSpan({
+  pageEl,
+  clientX,
+  clientY,
+  isCovered,
+}: NearestSpanOptions): number | null {
   // Get all text spans on this page
   // Scope to body content — `pageEl` is the whole `.layout-page` and
   // includes header/footer subtrees whose `data-pm-start` collides with body
@@ -409,7 +477,10 @@ function findNearestSpan(
   }
 
   // Find the closest line to the click Y
-  const lines = htmlQueryAll(pageEl, ".layout-page-content .layout-line");
+  const lines = htmlQueryAll(
+    pageEl,
+    ".layout-page-content .layout-line",
+  ).filter((line) => !isCovered(line));
   const closestLine = nearestLine(lines, clientY);
   if (!closestLine) {
     return null;

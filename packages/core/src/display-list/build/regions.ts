@@ -22,6 +22,7 @@ import type {
   DisplayHitRegion,
   DisplayHitRegionKind,
   DisplayHitRegionModel,
+  DisplayLink,
   DisplayPrimitive,
   DisplayRect,
   DisplayStoryRef,
@@ -50,6 +51,9 @@ export type PageComposer = {
    */
   readonly adopt: (painted: PageComposer, band: VisibleBand) => void;
 };
+
+/** A paint held back for its place in the paint order. */
+export type DeferredPaint = (composer: PageComposer) => void;
 
 type AdoptedRegionOptions = {
   readonly region: DisplayHitRegion;
@@ -135,6 +139,39 @@ export const createPageComposer = (): PageComposer => {
     regions: () => roots,
     adopt,
   };
+};
+
+/** A band that cuts nothing. */
+const UNCUT: VisibleBand = {
+  top: Number.NEGATIVE_INFINITY,
+  bottom: Number.POSITIVE_INFINITY,
+};
+
+type PaintOverBehindTextOptions = {
+  readonly composer: PageComposer;
+  readonly context: {
+    readonly behindText: DeferredPaint[];
+    readonly links: DisplayLink[];
+  };
+  /** Paints the content, and leaves what goes behind it in `behindText`. */
+  readonly paint: DeferredPaint;
+};
+
+/** Paint content over the text boxes it holds behind its text and shading. */
+export const paintOverBehindText = ({
+  composer,
+  context: { behindText, links },
+  paint,
+}: PaintOverBehindTextOptions): void => {
+  const outer = behindText.length;
+  const firstLink = links.length;
+  const content = createPageComposer();
+  paint(content);
+  const contentLinks = links.splice(firstLink);
+  for (const paintBehind of behindText.splice(outer)) paintBehind(composer);
+  // The later of two links that overlap takes the click.
+  for (const link of contentLinks) links.push(link);
+  composer.adopt(content, UNCUT);
 };
 
 /**

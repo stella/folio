@@ -444,6 +444,7 @@ function renderCellContent({
   }
 
   let floatingTextBoxesLayer: HTMLElement | undefined;
+  let behindTextBoxesLayer: HTMLElement | undefined;
   const wrap =
     contentWidthOverride === undefined
       ? ({ kind: "measured", width: contentWidth } as const)
@@ -602,7 +603,6 @@ function renderCellContent({
         );
 
         if (isFloatingTextBoxBlock(textBoxBlock)) {
-          floatingTextBoxesLayer ??= createCellFloatingTextBoxesLayer(doc);
           const origin = tableCellFloatingTextBoxOrigin({
             block: textBoxBlock,
             anchorTop: floatAnchorTop,
@@ -611,6 +611,18 @@ function renderCellContent({
           textBoxEl.style.left = `${origin.x}px`;
           textBoxEl.style.top = `${origin.y}px`;
           textBoxEl.style.pointerEvents = "auto";
+          if (textBoxBlock.wrapType === "behind") {
+            behindTextBoxesLayer ??= createCellFloatingTextBoxesLayer(
+              doc,
+              "-1",
+            );
+            behindTextBoxesLayer.append(textBoxEl);
+            return;
+          }
+          floatingTextBoxesLayer ??= createCellFloatingTextBoxesLayer(
+            doc,
+            "10",
+          );
           floatingTextBoxesLayer.append(textBoxEl);
           return;
         }
@@ -629,6 +641,9 @@ function renderCellContent({
   );
   contentEl.style.height = `${flowHeight}px`;
 
+  if (behindTextBoxesLayer) {
+    floatingLayers.push(behindTextBoxesLayer);
+  }
   if (floatingTextBoxesLayer) {
     floatingLayers.push(floatingTextBoxesLayer);
   }
@@ -639,13 +654,16 @@ function renderCellContent({
   };
 }
 
-function createCellFloatingTextBoxesLayer(doc: Document): HTMLElement {
+function createCellFloatingTextBoxesLayer(
+  doc: Document,
+  zIndex: "-1" | "10",
+): HTMLElement {
   const layer = doc.createElement("div");
   layer.className = "layout-cell-floating-text-boxes-layer";
   layer.style.position = "absolute";
   layer.style.inset = "0";
   layer.style.pointerEvents = "none";
-  layer.style.zIndex = "10";
+  layer.style.zIndex = zIndex;
   layer.style.overflow = "visible";
   return layer;
 }
