@@ -17,6 +17,7 @@ import type { BatchRejection, DocumentBatch, SequencedBatch } from "./envelope";
 import { isSeamJoin } from "./inlineTransform";
 import { sameParagraph } from "./points";
 import { restoredText } from "./restoreTransform";
+import { stepPosition } from "./stepPosition";
 
 /** A batch that may take back, or put again, the pending edit `moved` names. */
 export type MovingBatch = SequencedBatch & {
@@ -97,17 +98,40 @@ export const staysWithMovedText = (
 
 /**
  * The position `inside` units into the text a batch puts again, or where the
- * batch deletes again.
+ * batch deletes again, carried through any remaining operations in the batch
+ * so it stands in the document the batch leaves.
  */
 export const insidePutAgain = (
-  { ops }: MovingBatch,
+  { ops, effects }: MovingBatch,
   inside: number,
+  affinity: "before" | "after" = "after",
 ): TextPosition | undefined => {
-  const put = ops.find((op) => op.type === DOCUMENT_OP_TYPES.INSERT_CONTENT);
-  if (put !== undefined)
-    return { ...put.at, offset: put.at.offset + inside, zeroWidthBefore: 0 };
-  const removal = ops.find((op) => op.type === DOCUMENT_OP_TYPES.DELETE_RANGE);
-  return removal !== undefined && inside === 0 ? removal.from : undefined;
+  const putIndex = ops.findIndex(
+    (op) => op.type === DOCUMENT_OP_TYPES.INSERT_CONTENT,
+  );
+  let anchorIndex: number;
+  let point: TextPosition | undefined;
+  if (putIndex >= 0) {
+    const put = ops[putIndex];
+    if (put?.type !== DOCUMENT_OP_TYPES.INSERT_CONTENT) return undefined;
+    anchorIndex = putIndex;
+    point = { ...put.at, offset: put.at.offset + inside, zeroWidthBefore: 0 };
+  } else {
+    if (inside !== 0) return undefined;
+    const removalIndex = ops.findIndex(
+      (op) => op.type === DOCUMENT_OP_TYPES.DELETE_RANGE,
+    );
+    const removal = removalIndex >= 0 ? ops[removalIndex] : undefined;
+    if (removal?.type !== DOCUMENT_OP_TYPES.DELETE_RANGE) return undefined;
+    anchorIndex = removalIndex;
+    point = removal.from;
+  }
+  for (let index = anchorIndex + 1; index < ops.length; index += 1) {
+    const over = ops[index];
+    if (over === undefined || point === undefined) return undefined;
+    point = stepPosition(point, over, effects?.at(index), affinity);
+  }
+  return point;
 };
 
 type Move = { takenBack: MovingBatch; putAgain: MovingBatch };
@@ -119,9 +143,14 @@ const withMovedText = (
 ): DocumentBatch | undefined => {
   const [first, ...seams] = batch.ops;
   if (first === undefined || !seams.every(isSeamJoin)) return undefined;
-  const follow = (point: TextPosition): TextPosition | undefined => {
+  const follow = (
+    point: TextPosition,
+    affinity: "before" | "after" = "after",
+  ): TextPosition | undefined => {
     const inside = insideTakenBack(point, takenBack);
-    return inside === undefined ? undefined : insidePutAgain(putAgain, inside);
+    return inside === undefined
+      ? undefined
+      : insidePutAgain(putAgain, inside, affinity);
   };
   let edit: DocumentOp;
   let by: number;
@@ -140,7 +169,7 @@ const withMovedText = (
     by = at.offset - first.at.offset;
   } else if (first.type === DOCUMENT_OP_TYPES.DELETE_RANGE) {
     const from = follow(first.from);
-    const to = follow(first.to);
+    const to = follow(first.to, "before");
     if (from === undefined || to === undefined) return undefined;
     edit = { ...first, from, to };
     by = from.offset - first.from.offset;
