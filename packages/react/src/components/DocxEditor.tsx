@@ -343,7 +343,10 @@ const PasswordDialog = lazy(() => import("./dialogs/PasswordDialog"));
 
 type PasswordDialogBoundaryProps = {
   resetKey: unknown;
-  fallback: ReactNode;
+  prior: boolean;
+  message: string;
+  retryLabel: string;
+  onRetry: () => void;
   children: ReactNode;
 };
 class PasswordDialogBoundary extends Component<
@@ -363,7 +366,16 @@ class PasswordDialogBoundary extends Component<
       : { failed: false, key: props.resetKey };
   }
   override render() {
-    return this.state.failed ? this.props.fallback : this.props.children;
+    if (!this.state.failed) return this.props.children;
+    if (this.props.prior) return null;
+    return (
+      <div role="alert">
+        {this.props.message}{" "}
+        <button type="button" onClick={this.props.onRetry}>
+          {this.props.retryLabel}
+        </button>
+      </div>
+    );
   }
 }
 const HorizontalRuler = lazy(() =>
@@ -5279,19 +5291,13 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
       if (source) void documentLoader.manager.loadBuffer(source);
     }, [documentLoader.manager]);
 
-    const promptFallback = history.state ? null : (
-      <div role="alert">
-        {t("passwordDialog.DOCX_DECRYPTION_FAILED")}{" "}
-        <button type="button" onClick={retryPasswordLoad}>
-          {t("tryAgain")}
-        </button>
-      </div>
-    );
-
     const prompt = openingError && (
       <PasswordDialogBoundary
         resetKey={openingError}
-        fallback={promptFallback}
+        prior={!!history.state}
+        message={t("passwordDialog.DOCX_DECRYPTION_FAILED")}
+        retryLabel={t("tryAgain")}
+        onRetry={retryPasswordLoad}
       >
         <Suspense fallback={null}>
           <PasswordDialog

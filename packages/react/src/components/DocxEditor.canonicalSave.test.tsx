@@ -2360,11 +2360,13 @@ test("two editors on one page: cancelling a password prompt in one leaves the ot
   const signalsB: AbortSignal[] = [];
   const answerB = Promise.withResolvers<string | null>();
   const promptedB = Promise.withResolvers<void>();
-  const requestA = () => null;
-  const requestB = ({ signal }: { signal: AbortSignal }) => {
-    signalsB.push(signal);
-    promptedB.resolve();
-    return answerB.promise;
+  const prompts = {
+    a: () => null,
+    b: ({ signal }: { signal: AbortSignal }) => {
+      signalsB.push(signal);
+      promptedB.resolve();
+      return answerB.promise;
+    },
   };
   const renderPair = async (bufA: ArrayBuffer, bufB: ArrayBuffer) => {
     await act(async () => {
@@ -2378,14 +2380,14 @@ test("two editors on one page: cancelling a password prompt in one leaves the ot
             ref={editorA}
             accessibleName="Editor A"
             documentBuffer={bufA}
-            requestPassword={requestA}
+            requestPassword={prompts.a}
             showToolbar={false}
           />
           <DocxEditor
             ref={editorB}
             accessibleName="Editor B"
             documentBuffer={bufB}
-            requestPassword={requestB}
+            requestPassword={prompts.b}
             showToolbar={false}
           />
         </IntlProvider>,
