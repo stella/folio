@@ -414,10 +414,26 @@ function onClickOutside(e: MouseEvent) {
   if (panelRef.value?.contains(target)) return;
   isOpen.value = false;
 }
-onMounted(() => document.addEventListener("mousedown", onClickOutside));
-onBeforeUnmount(() =>
-  document.removeEventListener("mousedown", onClickOutside),
-);
+function onKeyDown(e: KeyboardEvent) {
+  if (
+    e.key !== "Escape" ||
+    e.isComposing ||
+    e.defaultPrevented ||
+    !isOpen.value
+  )
+    return;
+  e.preventDefault();
+  e.stopPropagation();
+  isOpen.value = false;
+}
+onMounted(() => {
+  document.addEventListener("mousedown", onClickOutside);
+  window.addEventListener("keydown", onKeyDown, true);
+});
+onBeforeUnmount(() => {
+  document.removeEventListener("mousedown", onClickOutside);
+  window.removeEventListener("keydown", onKeyDown, true);
+});
 </script>
 
 <style scoped>

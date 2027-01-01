@@ -79,7 +79,7 @@
         :image-context="imageToolbarContext"
         :theme="theme ?? null"
         v-bind="toolbarDynamicProps"
-        @find-replace="showFindReplace = true"
+        @find-replace="openFindReplace"
         @insert-link="showHyperlink = true"
         @insert-symbol="showInsertSymbol = true"
         @insert-page-break="handleInsertPageBreakAction"
@@ -120,6 +120,7 @@
     <DocxEditorDialogs
       :search="documentSearch"
       v-model:show-find-replace="showFindReplace"
+      :find-focus-request="findFocusRequest"
       v-model:show-hyperlink="showHyperlink"
       v-model:show-insert-symbol="showInsertSymbol"
       v-model:show-image-properties="showImageProperties"
@@ -926,6 +927,11 @@ function toggleRuler() {
 // ---- Chrome state -------------------------------------------------------
 const stateTick = ref(0);
 const showFindReplace = ref(false);
+const findFocusRequest = ref(0);
+function openFindReplace() {
+  showFindReplace.value = true;
+  findFocusRequest.value += 1;
+}
 const showHyperlink = ref(false);
 const showInsertSymbol = ref(false);
 const showImageProperties = ref(false);
@@ -982,7 +988,7 @@ function handleWheelZoomGated(event: WheelEvent): void {
 // hyperlink). Installs its own window-level listener on mount and tears it down
 // on unmount, so no further wiring is needed here.
 useKeyboardShortcuts({
-  showFindReplace,
+  openFindReplace,
   showHyperlink,
   handleZoomKeyDown,
   scope: () => props.keyboardShortcuts ?? DEFAULT_KEYBOARD_SHORTCUT_SCOPE,
@@ -1821,7 +1827,7 @@ function handleMenuAction(action: string): void {
   switch (action) {
     case "find":
     case "findReplace":
-      showFindReplace.value = true;
+      openFindReplace();
       break;
     case "insertSymbol":
       showInsertSymbol.value = true;
@@ -2187,7 +2193,7 @@ const { exposed } = useDocxEditorRefApi({
   setZoom,
   search: documentSearch,
   openFindReplace: () => {
-    showFindReplace.value = true;
+    openFindReplace();
   },
   print: () => {
     if (props.onPrint) {

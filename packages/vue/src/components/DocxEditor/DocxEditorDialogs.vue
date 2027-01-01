@@ -16,6 +16,7 @@
   <FindReplaceDialog
     v-if="showFindReplace"
     :is-open="showFindReplace"
+    :focus-request="findFocusRequest"
     :search="search"
     @close="emit('update:showFindReplace', false)"
   />
@@ -129,6 +130,7 @@ defineProps<{
   selectedImagePmPos: number | null;
   sectionProperties: DeepReadonly<SectionProperties> | null;
   showFindReplace: boolean;
+  findFocusRequest?: number | undefined;
   showHyperlink: boolean;
   showInsertSymbol: boolean;
   showImageProperties: boolean;

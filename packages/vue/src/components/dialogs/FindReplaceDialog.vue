@@ -148,7 +148,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, ref, toRef, watch } from "vue";
+import { computed, onMounted, ref, toRef, watch } from "vue";
 
 import type { ReplaceAllSummary } from "@stll/folio-core/utils/findReplace";
 
@@ -170,6 +170,7 @@ const {
 const props = defineProps<{
   isOpen: boolean;
   search: UseFindReplaceReturn;
+  focusRequest?: number | undefined;
 }>();
 
 const emit = defineEmits<{
@@ -222,21 +223,30 @@ const matchCountText = computed(() => {
   });
 });
 
-// Focus search input when dialog opens
+const focusSearchInput = () => {
+  searchInputRef.value?.focus();
+  searchInputRef.value?.select();
+};
+
+onMounted(() => {
+  if (props.isOpen) {
+    focusSearchInput();
+    performSearch();
+  }
+});
+
+// Focus search input when dialog opens or is re-requested while already open
 watch(
-  () => props.isOpen,
-  async (open) => {
+  [() => props.isOpen, () => props.focusRequest],
+  ([open], [wasOpen]) => {
     if (open) {
-      await nextTick();
-      searchInputRef.value?.focus();
-      searchInputRef.value?.select();
-      performSearch();
+      focusSearchInput();
+      if (!wasOpen) performSearch();
     } else {
       clearHighlights();
     }
   },
-  // Immediate: the editor mounts a dialog only while it is open.
-  { immediate: true },
+  { flush: "post" },
 );
 
 function close() {

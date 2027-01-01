@@ -56,6 +56,10 @@ export type FindReplaceState = FindReplaceDialogState & {
   matches: FindMatch[];
   /** Current match index */
   currentIndex: number;
+  /** Incremented on each openFind / openReplace so the input refocuses when already open. */
+  focusRequest: number;
+  /** Non-empty selection text passed on the most recent openFind / openReplace, if any. */
+  selectedSearchText: string | undefined;
 };
 
 /**
@@ -112,6 +116,8 @@ export function useFindReplace(
     options: createDefaultFindOptions(),
     matches: [],
     currentIndex: 0,
+    focusRequest: 0,
+    selectedSearchText: undefined,
   });
 
   const openFind = useCallback((selectedText?: string) => {
@@ -121,6 +127,8 @@ export function useFindReplace(
       searchText: selectedText || prev.searchText,
       matches: [],
       currentIndex: 0,
+      focusRequest: prev.focusRequest + 1,
+      selectedSearchText: selectedText || undefined,
     }));
   }, []);
 
@@ -131,6 +139,8 @@ export function useFindReplace(
       searchText: selectedText || prev.searchText,
       matches: [],
       currentIndex: 0,
+      focusRequest: prev.focusRequest + 1,
+      selectedSearchText: selectedText || undefined,
     }));
   }, []);
 
@@ -145,7 +155,10 @@ export function useFindReplace(
     setState((prev) => ({
       ...prev,
       ...(prev.dialog.status === "closed"
-        ? openDialogState(prev.lastMode)
+        ? {
+            ...openDialogState(prev.lastMode),
+            focusRequest: prev.focusRequest + 1,
+          }
         : closedDialogState(prev.lastMode)),
     }));
   }, []);

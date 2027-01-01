@@ -36,11 +36,13 @@ export type FindReplaceDialogProps = {
     onHighlightMatches?: (matches: FindMatch[]) => void;
     onClearHighlights?: () => void;
     initialSearchText?: string;
+    selectedSearchText?: string | undefined;
     replaceMode?: boolean;
     currentSearch?: {
         queryKey: string;
         result: FindResult;
     } | null;
+    focusRequest?: number | undefined;
     className?: string;
     style?: CSSProperties;
 };

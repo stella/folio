@@ -93,7 +93,11 @@ function onClickOutside(e: MouseEvent) {
   close();
 }
 function onEscape(e: KeyboardEvent) {
-  if (e.key === "Escape" && props.open) close();
+  if (e.key !== "Escape" || e.isComposing || e.defaultPrevented || !props.open)
+    return;
+  e.preventDefault();
+  e.stopPropagation();
+  close();
 }
 function onScroll(e: Event) {
   // Capture-phase listener: fires for descendant scrolls too. Scrolling
@@ -119,13 +123,13 @@ function onResize() {
 
 function addListeners() {
   document.addEventListener("mousedown", onClickOutside);
-  document.addEventListener("keydown", onEscape);
+  window.addEventListener("keydown", onEscape, true);
   window.addEventListener("scroll", onScroll, true);
   window.addEventListener("resize", onResize);
 }
 function removeListeners() {
   document.removeEventListener("mousedown", onClickOutside);
-  document.removeEventListener("keydown", onEscape);
+  window.removeEventListener("keydown", onEscape, true);
   window.removeEventListener("scroll", onScroll, true);
   window.removeEventListener("resize", onResize);
 }

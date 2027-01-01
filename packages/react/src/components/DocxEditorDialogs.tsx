@@ -169,9 +169,11 @@ export function DocxEditorDialogs({
           onReplace={findReplace.onReplace}
           onReplaceAll={findReplace.onReplaceAll}
           initialSearchText={findReplace.state.searchText}
+          selectedSearchText={findReplace.state.selectedSearchText}
           currentSearch={findReplace.currentSearch}
           readOnly={findReplace.readOnly}
           replaceMode={findReplace.state.dialog.mode === "replace"}
+          focusRequest={findReplace.state.focusRequest}
         />
       )}
       {tableProperties.isOpen && (

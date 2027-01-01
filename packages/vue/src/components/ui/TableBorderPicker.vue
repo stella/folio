@@ -17,6 +17,7 @@
         class="docx-tbp__btn"
         v-bind="gatedButtonAttrs(readOnlyGate, t('table.borders'))"
         :aria-haspopup="readOnlyGate ? undefined : 'true'"
+        @mousedown.prevent
         @click.prevent="
           readOnlyGate ? reportGatedPress(readOnlyGate, $event) : toggle()
         "

@@ -21,6 +21,7 @@
         :aria-label="ariaLabel ?? tooltipContent"
         :aria-expanded="readOnlyGate ? undefined : isOpen"
         :aria-haspopup="readOnlyGate ? undefined : 'true'"
+        @mousedown.prevent
         @click.prevent="
           readOnlyGate ? reportGatedPress(readOnlyGate, $event) : toggle()
         "

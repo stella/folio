@@ -17,7 +17,7 @@ import { isKeydownInShortcutScope } from "@stll/folio-core/managers/editorShortc
 import type { KeyboardShortcutScope } from "@stll/folio-core/managers/editorShortcuts";
 
 export type UseKeyboardShortcutsOptions = {
-  showFindReplace: Ref<boolean>;
+  openFindReplace: () => void;
   showHyperlink: Ref<boolean>;
   /** From useZoom — handles Ctrl+= / Ctrl+- / Ctrl+0. */
   handleZoomKeyDown: (e: KeyboardEvent) => void;
@@ -69,7 +69,7 @@ export function useKeyboardShortcuts(opts: UseKeyboardShortcutsOptions) {
       return;
     if (e.key === "f" || e.key === "h") {
       e.preventDefault();
-      opts.showFindReplace.value = true;
+      opts.openFindReplace();
     } else if (e.key === "k") {
       e.preventDefault();
       opts.showHyperlink.value = true;
