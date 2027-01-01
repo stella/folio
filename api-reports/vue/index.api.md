@@ -202,6 +202,7 @@ import { TiffDecoder } from '@stll/folio-core/tiff-decoding';
 import { TiffDecodingOptions } from '@stll/folio-core/tiff-decoding';
 import { toMarkdown } from '@stll/folio-core/markdown';
 import { toMarkdownResult } from '@stll/folio-core/markdown';
+import { ToolbarPlacement } from '@stll/folio-core/controller/observeToolbarOverlay';
 import { ToolbarReadOnly } from '@stll/folio-core/managers/EditorModeManager';
 import { TripwireResult } from '@stll/folio-core/docx/selectiveSaveTripwire';
 import { VNode } from 'vue';
@@ -372,6 +373,7 @@ export type DocxEditorProps = {
     fonts?: ReadonlyArray<FontDefinition>;
     theme?: DeepReadonly<Theme> | null;
     showToolbar?: boolean;
+    toolbarPlacement?: ToolbarPlacement;
     showZoomControl?: boolean;
     showReviewControls?: boolean;
     showHeaderFooterEditing?: boolean;
