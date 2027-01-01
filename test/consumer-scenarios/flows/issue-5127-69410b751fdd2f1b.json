@@ -1,0 +1,69 @@
+{
+  "version": 1,
+  "title": "#5127: comment whose entire text is replaced in a pending join retires on accept [69410b751fdd2f1b]",
+  "kind": "collisions",
+  "generation": "targeted",
+  "fixture": "tables",
+  "mode": "tracked-changes",
+  "seed": 1226983583,
+  "steps": [
+    {
+      "action": "suggest_changes",
+      "seed": 2426713726,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "3CEFFC83"
+        }
+      ]
+    },
+    {
+      "action": "suggest_changes",
+      "seed": 4066455948,
+      "operations": [
+        {
+          "type": "mergeBlockWithNext",
+          "blockId": "412DDC7F"
+        }
+      ]
+    },
+    {
+      "action": "suggest_changes",
+      "seed": 2738843411,
+      "operations": [
+        {
+          "type": "commentOnRange",
+          "range": {
+            "type": "textRange",
+            "story": "main",
+            "blockId": "412DDC7F",
+            "startOffset": 6,
+            "endOffset": 14,
+            "selectedTextHash": "hnavq79"
+          },
+          "comment": {
+            "text": "Check"
+          }
+        }
+      ]
+    },
+    {
+      "action": "suggest_changes",
+      "seed": 2987031899,
+      "operations": [
+        {
+          "type": "replaceRange",
+          "range": {
+            "type": "textRange",
+            "story": "main",
+            "blockId": "412DDC7F",
+            "startOffset": 6,
+            "endOffset": 14,
+            "selectedTextHash": "hnavq79"
+          },
+          "replace": "updated"
+        }
+      ]
+    }
+  ]
+}
