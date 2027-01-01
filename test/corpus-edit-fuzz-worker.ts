@@ -23,6 +23,7 @@ import {
 import {
   assertRequestedOutcome,
   capture,
+  pointCommentIdsOf,
   type Pre,
   resolvedState,
   type Row,
@@ -247,9 +248,17 @@ export const runSteps = async (
   const stop = (terminal: EditFailure): EditFailure[] => [...found, terminal];
   const reviewer = await openReviewer(original);
   const control = new Uint8Array(await reviewer.toBuffer());
+  let pointCommentIds: ReadonlySet<number> | undefined;
   for (const [index, { mode, operation }] of steps.entries()) {
     try {
-      const pre = await capture(reviewer, mode);
+      if (pointCommentIds === undefined && reviewer.getComments().length > 0) {
+        pointCommentIds = await pointCommentIdsOf(original);
+      }
+      const pre = await capture(
+        reviewer,
+        mode,
+        pointCommentIds ? { pointCommentIds } : {},
+      );
       if (
         operation.type === "replaceInBlock" &&
         pre.numberingSource.type === "package" &&

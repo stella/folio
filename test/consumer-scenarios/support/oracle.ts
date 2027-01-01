@@ -21,6 +21,10 @@
 import assert from "node:assert/strict";
 import { isDeepStrictEqual } from "node:util";
 
+import { preservedCommentRangeMarkersAt } from "@stll/docx-core/ops";
+import { readXml, type XmlElement } from "@stll/docx-core/xml";
+import { OOXML_NS, resolveNamespaceUri } from "@stll/docx-core/xml/namespaces";
+import { ZipArchive } from "@stll/docx-core/zip";
 import { buildCleanBlockText } from "@stll/folio-core/ai-edits/clean-text";
 import { sourceDocumentOf } from "@stll/folio-core/ai-edits/snapshot";
 import type { FolioContentStatedNumbering } from "@stll/folio-core/compare/content-types";
@@ -34,6 +38,7 @@ import {
   expectPreservedXmlAttrs,
 } from "@stll/folio-core/prosemirror/attrs";
 import {
+  ensureParaIds,
   FOLIO_DOCUMENT_OPERATION_TYPES,
   type FolioDocumentOperationType,
   type FolioDocumentStoryHandle,
@@ -5990,7 +5995,11 @@ export type Pre = {
   capturedInline?: ReadonlySet<string>;
 };
 
-export type CaptureOptions = { story?: Story; step?: StepKind };
+export type CaptureOptions = {
+  story?: Story;
+  step?: StepKind;
+  pointCommentIds?: ReadonlySet<number>;
+};
 
 const liveState = (reviewer: Reviewer, story: Story = MAIN): string =>
   JSON.stringify({
@@ -6374,20 +6383,184 @@ const capturedInlineParagraphs = (
   return ids;
 };
 
+const preservedChildrenOf = (
+  preserved: unknown,
+): { index: number; xml: string }[] => {
+  if (!isRecord(preserved) || !Array.isArray(preserved["children"])) return [];
+  const children: { index: number; xml: string }[] = [];
+  for (const child of preserved["children"]) {
+    if (
+      isRecord(child) &&
+      typeof child["index"] === "number" &&
+      typeof child["xml"] === "string"
+    ) {
+      children.push({ index: child["index"], xml: child["xml"] });
+    }
+  }
+  return children;
+};
+
+const isWordprocessingNs = (uri: string | undefined): boolean =>
+  uri === OOXML_NS.w ||
+  uri === "http://purl.oclc.org/ooxml/wordprocessingml/main";
+
+const wordprocessingAttr = (
+  node: XmlElement,
+  localName: string,
+): string | undefined => {
+  for (const [name, raw] of Object.entries(node.attributes ?? {})) {
+    if (typeof raw !== "string") continue;
+    const colon = name.indexOf(":");
+    if (colon < 0) continue;
+    if (
+      name.slice(colon + 1) === localName &&
+      isWordprocessingNs(
+        resolveNamespaceUri(node.namespaceScope, name.slice(0, colon)),
+      )
+    ) {
+      return raw;
+    }
+  }
+  return undefined;
+};
+
+const resolveRelPart = (base: string, relTarget: string): string => {
+  if (relTarget.startsWith("/")) return relTarget.slice(1);
+  const parts = base.split("/").slice(0, -1);
+  for (const segment of relTarget.split("/")) {
+    if (segment === "..") parts.pop();
+    else if (segment !== ".") parts.push(segment);
+  }
+  return parts.join("/");
+};
+
+const relsForPart = (part: string): string => {
+  const slash = part.lastIndexOf("/");
+  return `${part.slice(0, slash + 1)}_rels/${part.slice(slash + 1)}.rels`;
+};
+
+const parseRels = (
+  xml: string,
+): { id: string; type: string; target: string }[] =>
+  [...xml.matchAll(/<(?:\w+:)?Relationship\b([^>]*)>/gu)].map((match) => {
+    const attrs = match[1] ?? "";
+    const attr = (name: string) =>
+      new RegExp(`\\b${name}="([^"]*)"`, "u").exec(attrs)?.[1] ?? "";
+    return { id: attr("Id"), type: attr("Type"), target: attr("Target") };
+  });
+
 /**
- * Verify that every live comment range captured from Folio's live marks
- * (`comment.range.start` and `comment.range.endBlockId`) matches the
- * `commentRangeStart` / `commentRangeEnd` markers in the pre-step saved bytes.
+ * Scan raw saved XML for WordprocessingML commentRangeStart / commentRangeEnd
+ * markers before `parseDocx` repairs unpaired references.
  */
-export const assertSavedCommentRangesMatch = async (
+const rawStoryCommentRangePresence = async (
   bytes: Uint8Array,
   story: Story,
-  comments: readonly Comment[],
-): Promise<void> => {
-  const checked = comments.filter((comment) => comment.range !== undefined);
-  if (checked.length === 0) return;
-  const byId = new Map(checked.map((comment) => [comment.id, comment]));
-  const parsed = await parseDocx(toArrayBuffer(bytes), { preloadFonts: false });
+): Promise<{ rawStart: Set<number>; rawEnd: Set<number> }> => {
+  const rawStart = new Set<number>();
+  const rawEnd = new Set<number>();
+  const zip = await ZipArchive.read(bytes);
+  const rootRels = await zip.entry("_rels/.rels")?.text();
+  const mainRel = parseRels(rootRels ?? "").find(({ type }) =>
+    type.endsWith("/officeDocument"),
+  );
+  const docPath =
+    mainRel === undefined
+      ? "word/document.xml"
+      : resolveRelPart("", mainRel.target);
+  let partPath: string | undefined;
+  if (story.type === "main") {
+    partPath = docPath;
+  } else {
+    const docRels = parseRels(
+      (await zip.entry(relsForPart(docPath))?.text()) ?? "",
+    );
+    let rel: { id: string; type: string; target: string } | undefined;
+    if (story.type === "footnote") {
+      rel = docRels.find(({ type }) => type.endsWith("/footnotes"));
+    } else if (story.type === "endnote") {
+      rel = docRels.find(({ type }) => type.endsWith("/endnotes"));
+    } else {
+      rel = docRels.find(({ id }) => id === story.relationshipId);
+    }
+    partPath = rel ? resolveRelPart(docPath, rel.target) : undefined;
+  }
+  const xml =
+    partPath === undefined ? undefined : await zip.entry(partPath)?.text();
+  assert.ok(
+    xml !== undefined,
+    `saved package is missing XML part for story ${JSON.stringify(story)}`,
+  );
+  const parsed = readXml(xml, { conformance: "ooxml" });
+  assert.equal(
+    parsed.status,
+    "parsed",
+    `failed to parse XML part ${String(partPath)}`,
+  );
+  let noteTag: "footnote" | "endnote" | undefined;
+  if (story.type === "footnote") noteTag = "footnote";
+  else if (story.type === "endnote") noteTag = "endnote";
+  const noteId =
+    story.type === "footnote" || story.type === "endnote"
+      ? String(story.noteId)
+      : undefined;
+  const localTag = (node: XmlElement): string => {
+    const name = node.name ?? "";
+    const colon = name.indexOf(":");
+    return colon >= 0 ? name.slice(colon + 1) : name;
+  };
+  const visit = (node: XmlElement): void => {
+    if (node.type === "element" && isWordprocessingNs(node.namespaceUri)) {
+      const tag = localTag(node);
+      if (tag === "commentRangeStart") {
+        const id = Number(wordprocessingAttr(node, "id"));
+        if (Number.isSafeInteger(id)) rawStart.add(id);
+      } else if (tag === "commentRangeEnd") {
+        const id = Number(wordprocessingAttr(node, "id"));
+        if (Number.isSafeInteger(id)) rawEnd.add(id);
+      }
+    }
+    for (const child of node.elements ?? []) visit(child);
+  };
+  const rootElement = parsed.value.elements?.find(
+    ({ type }) => type === "element",
+  );
+  if (rootElement !== undefined) {
+    if (noteTag !== undefined && noteId !== undefined) {
+      for (const child of rootElement.elements ?? []) {
+        if (
+          child.type === "element" &&
+          isWordprocessingNs(child.namespaceUri) &&
+          localTag(child) === noteTag &&
+          wordprocessingAttr(child, "id") === noteId
+        ) {
+          visit(child);
+        }
+      }
+    } else {
+      visit(rootElement);
+    }
+  }
+  return { rawStart, rawEnd };
+};
+
+type SavedCommentMarkers = {
+  sawStart: Set<number>;
+  sawEnd: Set<number>;
+  refBlock: Map<number, string>;
+  firstMarkedOffset: Map<number, number>;
+  lastMarkedBlock: Map<number, string>;
+};
+
+const scanSavedCommentMarkers = async (
+  bytes: Uint8Array,
+  story: Story,
+  byId: ReadonlyMap<number, Comment> | null,
+): Promise<SavedCommentMarkers> => {
+  const withIds = await ensureParaIds(bytes);
+  const parsed = await parseDocx(toArrayBuffer(withIds.docx), {
+    preloadFonts: false,
+  });
   const storyBlocks = (): readonly unknown[] => {
     const pkg = parsed.package;
     if (story.type === "main") return pkg.document.content;
@@ -6400,9 +6573,11 @@ export const assertSavedCommentRangesMatch = async (
     return pkg.endnotes?.find((n) => n.id === story.noteId)?.content ?? [];
   };
 
+  const track = (id: number): boolean => byId === null || byId.has(id);
   const open = new Set<number>();
   const sawStart = new Set<number>();
   const sawEnd = new Set<number>();
+  const refBlock = new Map<number, string>();
   const firstMarkedOffset = new Map<number, number>();
   const lastMarkedBlock = new Map<number, string>();
 
@@ -6413,7 +6588,7 @@ export const assertSavedCommentRangesMatch = async (
         block["type"] === "commentRangeStart" &&
         typeof block["id"] === "number"
       ) {
-        if (byId.has(block["id"])) {
+        if (track(block["id"])) {
           open.add(block["id"]);
           sawStart.add(block["id"]);
         }
@@ -6423,27 +6598,66 @@ export const assertSavedCommentRangesMatch = async (
         block["type"] === "commentRangeEnd" &&
         typeof block["id"] === "number"
       ) {
-        if (byId.has(block["id"])) {
+        if (track(block["id"])) {
           open.delete(block["id"]);
           sawEnd.add(block["id"]);
         }
         continue;
       }
       if (block["type"] === "table" && Array.isArray(block["rows"])) {
-        for (const row of block["rows"])
-          if (isRecord(row) && Array.isArray(row["cells"]))
-            for (const cell of row["cells"])
+        const applyPreservedMarkers = (
+          children: readonly { index: number; xml: string }[],
+          at: number,
+          childCount: number,
+        ): void => {
+          for (const marker of preservedCommentRangeMarkersAt(children, {
+            at,
+            childCount,
+          })) {
+            if (!track(marker.id)) continue;
+            if (marker.type === "commentRangeStart") {
+              open.add(marker.id);
+              sawStart.add(marker.id);
+            } else {
+              open.delete(marker.id);
+              sawEnd.add(marker.id);
+            }
+          }
+        };
+        const rows = block["rows"];
+        const tablePreserved = preservedChildrenOf(block["preserved"]);
+        for (let rowIndex = 0; rowIndex < rows.length; rowIndex += 1) {
+          applyPreservedMarkers(tablePreserved, rowIndex, rows.length);
+          const row = rows[rowIndex];
+          if (isRecord(row) && Array.isArray(row["cells"])) {
+            const cells = row["cells"];
+            const rowPreserved = preservedChildrenOf(row["preserved"]);
+            for (let cellIndex = 0; cellIndex < cells.length; cellIndex += 1) {
+              applyPreservedMarkers(rowPreserved, cellIndex, cells.length);
+              const cell = cells[cellIndex];
               if (isRecord(cell) && Array.isArray(cell["content"]))
                 walkBlocks(cell["content"]);
+            }
+            applyPreservedMarkers(rowPreserved, cells.length, cells.length);
+          }
+        }
+        applyPreservedMarkers(tablePreserved, rows.length, rows.length);
         continue;
       }
-      if (block["type"] === "sdt" && Array.isArray(block["content"])) {
+      if (
+        (block["type"] === "blockSdt" ||
+          block["type"] === "sdt" ||
+          block["type"] === "blockCustomXml") &&
+        Array.isArray(block["content"])
+      ) {
         walkBlocks(block["content"]);
         continue;
       }
       if (block["type"] !== "paragraph") continue;
       const paraId =
-        typeof block["paraId"] === "string" ? block["paraId"] : undefined;
+        typeof block["paraId"] === "string"
+          ? block["paraId"].toUpperCase()
+          : undefined;
       let cleanOffset = 0;
       let footnoteCount = 0;
       let endnoteCount = 0;
@@ -6455,17 +6669,26 @@ export const assertSavedCommentRangesMatch = async (
           if (!isRecord(item)) continue;
           const kind = item["type"];
           if (kind === "commentRangeStart" && typeof item["id"] === "number") {
-            if (byId.has(item["id"])) {
+            if (track(item["id"])) {
               open.add(item["id"]);
               sawStart.add(item["id"]);
             }
             continue;
           }
           if (kind === "commentRangeEnd" && typeof item["id"] === "number") {
-            if (byId.has(item["id"])) {
+            if (track(item["id"])) {
               open.delete(item["id"]);
               sawEnd.add(item["id"]);
             }
+            continue;
+          }
+          if (
+            kind === "commentReference" &&
+            typeof item["id"] === "number" &&
+            paraId !== undefined &&
+            track(item["id"])
+          ) {
+            refBlock.set(item["id"], paraId);
             continue;
           }
           if (kind === "deletion" || kind === "moveFrom") {
@@ -6477,10 +6700,15 @@ export const assertSavedCommentRangesMatch = async (
             kind === "insertion" ||
             kind === "moveTo" ||
             kind === "simpleField" ||
-            kind === "inlineSdt"
+            kind === "inlineSdt" ||
+            kind === "inlineWrapper"
           ) {
             if (Array.isArray(item["content"]))
               walkInline(item["content"], deleted);
+            continue;
+          }
+          if (kind === "complexField" && Array.isArray(item["fieldResult"])) {
+            walkInline(item["fieldResult"], deleted);
             continue;
           }
           if (kind === "hyperlink" && Array.isArray(item["children"])) {
@@ -6488,10 +6716,11 @@ export const assertSavedCommentRangesMatch = async (
             continue;
           }
           if (kind === "run" && Array.isArray(item["content"])) {
-            const vanish =
+            const hidden =
               isRecord(item["formatting"]) &&
-              item["formatting"]["vanish"] === true;
-            const omitted = deleted || vanish;
+              (item["formatting"]["hidden"] === true ||
+                item["formatting"]["vanish"] === true);
+            const omitted = deleted || hidden;
             for (const part of item["content"]) {
               if (!isRecord(part)) continue;
               if (part["type"] === "shape" && isRecord(part["shape"])) {
@@ -6516,7 +6745,7 @@ export const assertSavedCommentRangesMatch = async (
               ) {
                 if (paraId !== undefined)
                   for (const id of open) {
-                    const entry = byId.get(id);
+                    const entry = byId?.get(id);
                     if (
                       entry !== undefined &&
                       !firstMarkedOffset.has(id) &&
@@ -6547,7 +6776,7 @@ export const assertSavedCommentRangesMatch = async (
               if (text.length === 0) continue;
               if (paraId !== undefined)
                 for (const id of open) {
-                  const entry = byId.get(id);
+                  const entry = byId?.get(id);
                   if (
                     entry !== undefined &&
                     !firstMarkedOffset.has(id) &&
@@ -6565,10 +6794,74 @@ export const assertSavedCommentRangesMatch = async (
     }
   };
   walkBlocks(storyBlocks());
+  return { sawStart, sawEnd, refBlock, firstMarkedOffset, lastMarkedBlock };
+};
+
+/**
+ * Comment ids in `bytes` that carry a `commentReference` without
+ * `commentRangeStart` or `commentRangeEnd` markers (point-anchored comments).
+ */
+export const pointCommentIdsOf = async (
+  bytes: Uint8Array,
+  story: Story = MAIN,
+): Promise<ReadonlySet<number>> => {
+  const [{ sawStart, sawEnd, refBlock }, { rawStart, rawEnd }] =
+    await Promise.all([
+      scanSavedCommentMarkers(bytes, story, null),
+      rawStoryCommentRangePresence(bytes, story),
+    ]);
+  const pointIds = new Set<number>();
+  for (const id of refBlock.keys()) {
+    if (
+      !sawStart.has(id) &&
+      !sawEnd.has(id) &&
+      !rawStart.has(id) &&
+      !rawEnd.has(id)
+    )
+      pointIds.add(id);
+  }
+  return pointIds;
+};
+
+/**
+ * Verify that every live comment range captured from Folio's live marks
+ * (`comment.range.start` and `comment.range.endBlockId`) matches the
+ * `commentRangeStart` / `commentRangeEnd` markers in the pre-step saved bytes.
+ */
+export const assertSavedCommentRangesMatch = async (
+  bytes: Uint8Array,
+  story: Story,
+  comments: readonly Comment[],
+  pointCommentIds?: ReadonlySet<number>,
+): Promise<void> => {
+  const checked = comments.filter((comment) => comment.range !== undefined);
+  if (checked.length === 0) return;
+  const byId = new Map(checked.map((comment) => [comment.id, comment]));
+  const [
+    { sawStart, sawEnd, refBlock, firstMarkedOffset, lastMarkedBlock },
+    { rawStart, rawEnd },
+  ] = await Promise.all([
+    scanSavedCommentMarkers(bytes, story, byId),
+    rawStoryCommentRangePresence(bytes, story),
+  ]);
 
   for (const comment of checked) {
     const range = comment.range;
     if (range === undefined) continue;
+    // Allow a bare commentReference only when neither the raw saved XML nor
+    // the parsed story carries range markers for this id and the comment is
+    // genuinely point-anchored.
+    if (
+      !rawStart.has(comment.id) &&
+      !rawEnd.has(comment.id) &&
+      !sawStart.has(comment.id) &&
+      !sawEnd.has(comment.id) &&
+      (comment.anchor === "" || pointCommentIds?.has(comment.id) === true) &&
+      refBlock.get(comment.id) === comment.blockId &&
+      range.endBlockId === comment.blockId
+    ) {
+      continue;
+    }
     assert.ok(
       sawStart.has(comment.id) && sawEnd.has(comment.id),
       `saved bytes for comment ${String(comment.id)} are missing commentRangeStart or commentRangeEnd`,
@@ -6591,7 +6884,7 @@ export const assertSavedCommentRangesMatch = async (
 export const capture = async (
   editable: Reviewer,
   mode: Mode,
-  { story = MAIN, step = "fresh" }: CaptureOptions = {},
+  { story = MAIN, step = "fresh", pointCommentIds }: CaptureOptions = {},
 ): Promise<Pre> => {
   const reviewer = readOnce(editable);
   const live = liveState(reviewer, story);
@@ -6671,7 +6964,12 @@ export const capture = async (
         }
       : { type: "not-observed" };
   const textBoxAnchors = captureLiveAnchors(reviewer, story, liveComments);
-  await assertSavedCommentRangesMatch(bytes, story, liveComments);
+  await assertSavedCommentRangesMatch(
+    bytes,
+    story,
+    liveComments,
+    pointCommentIds,
+  );
   return {
     mode,
     textBoxAnchors,
