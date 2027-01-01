@@ -508,4 +508,231 @@ describe("footnotes of a table row that breaks", () => {
     },
     propertyTestTimeout(30_000),
   );
+
+  test("staggered single-line nested table cells split cleanly (1-line, multi-row, 2-deep) with notes in either cell", () => {
+    const checkNoOverlap = (
+      layout: Layout,
+      heights: ReadonlyMap<number, number>,
+      expectedNotes: readonly number[],
+    ) => {
+      const seenNotes: number[] = [];
+      for (const page of layout.pages) {
+        const ids = page.footnoteIds ?? [];
+        seenNotes.push(...ids);
+        const reserved = ids.reduce(
+          (sum, id) => sum + (heights.get(id) ?? 0),
+          ids.length > 0 ? SEPARATOR : 0,
+        );
+        for (const fragment of tablesOn(page)) {
+          expect(fragment.y + fragment.height).toBeLessThanOrEqual(
+            MARGIN + BODY - reserved + 0.05,
+          );
+        }
+      }
+      expect(seenNotes.toSorted((a, b) => a - b)).toEqual([...expectedNotes]);
+    };
+
+    // 1. Single-line nested table with notes in both nested and plain cells.
+    const oneLine = layoutCase({
+      above: 0,
+      columns: 1,
+      rows: [
+        [
+          {
+            paragraphs: [{ lines: 1, after: 0 }],
+            notes: [
+              { line: 0, height: 31 },
+              { line: 0, height: 33 },
+            ],
+            align: "bottom",
+            nested: false,
+          },
+          {
+            paragraphs: [{ lines: 1, after: 8 }],
+            notes: [
+              { line: 0, height: 47 },
+              { line: 0, height: 37 },
+              { line: 0, height: 43 },
+            ],
+            align: "top",
+            nested: true,
+          },
+        ],
+      ],
+    });
+    expect(oneLine.layout.pages.length).toBe(2);
+    checkNoOverlap(oneLine.layout, oneLine.heights, [1, 2, 3, 4, 5]);
+
+    // 2. Multi-row nested table with notes in the nested cell and the plain cell.
+    const multiRowNested = layoutCase({
+      above: 0,
+      columns: 1,
+      rows: [
+        [
+          {
+            paragraphs: [{ lines: 1, after: 0 }],
+            notes: [
+              { line: 0, height: 50 },
+              { line: 0, height: 50 },
+            ],
+            align: "bottom",
+            nested: false,
+          },
+          {
+            paragraphs: [{ lines: 2, after: 8 }],
+            notes: [
+              { line: 0, height: 50 },
+              { line: 1, height: 50 },
+            ],
+            align: "top",
+            nested: true,
+          },
+        ],
+      ],
+    });
+    expect(multiRowNested.layout.pages.length).toBeGreaterThanOrEqual(2);
+    checkNoOverlap(multiRowNested.layout, multiRowNested.heights, [1, 2, 3, 4]);
+
+    // 3. Two-deep single-line nested table staggered against a bottom-aligned plain cell.
+    const innerLeaf = paragraph("leaf", [[1, 2]], 8);
+    const innerTable = single(
+      "inner",
+      [innerLeaf.block],
+      [innerLeaf.measure],
+      LINE + 8,
+    );
+    const midTable = single(
+      "mid",
+      [innerTable.block],
+      [innerTable.measure],
+      LINE + 8,
+    );
+    const plainLeaf = paragraph("plain", [[3, 4]], 0);
+    const twoDeepBlock: TableBlock = {
+      kind: "table",
+      id: "outer",
+      columnWidths: [100, 100],
+      rows: [
+        {
+          id: "r0",
+          cells: [
+            {
+              id: "r0c0",
+              blocks: [plainLeaf.block],
+              padding: NO_PADDING,
+              verticalAlign: "bottom",
+            },
+            {
+              id: "r0c1",
+              blocks: [midTable.block],
+              padding: NO_PADDING,
+              verticalAlign: "top",
+            },
+          ],
+        },
+      ],
+    };
+    const twoDeepMeasure: TableMeasure = {
+      kind: "table",
+      columnWidths: [100, 100],
+      totalWidth: 200,
+      totalHeight: LINE + 8,
+      rows: [
+        {
+          height: LINE + 8,
+          cells: [
+            { width: 100, height: LINE, blocks: [plainLeaf.measure] },
+            { width: 100, height: LINE + 8, blocks: [midTable.measure] },
+          ],
+        },
+      ],
+    };
+    const twoDeepHeights = new Map([
+      [1, 60],
+      [2, 60],
+      [3, 50],
+      [4, 50],
+    ]);
+    const twoDeepLayout = layoutDocument([twoDeepBlock], [twoDeepMeasure], {
+      pageSize: { w: 500, h: BODY + 2 * MARGIN },
+      margins: { top: MARGIN, right: MARGIN, bottom: MARGIN, left: MARGIN },
+      footnoteSeparator: { height: SEPARATOR, ruleTop: 4 },
+      footnoteHeightById: twoDeepHeights,
+    });
+    expect(twoDeepLayout.pages.length).toBe(2);
+    checkNoOverlap(twoDeepLayout, twoDeepHeights, [1, 2, 3, 4]);
+  });
+
+  test("uncuttable single-line nested rows (aligned, cantSplit, exact height) place without looping", () => {
+    // Aligned single-line cells (same bottom): ends.size < 2, cannot split.
+    const aligned = layoutCase({
+      above: 0,
+      columns: 1,
+      rows: [
+        [
+          {
+            paragraphs: [{ lines: 1, after: 0 }],
+            notes: [
+              { line: 0, height: 60 },
+              { line: 0, height: 60 },
+            ],
+            align: "top",
+            nested: false,
+          },
+          {
+            paragraphs: [{ lines: 1, after: 0 }],
+            notes: [
+              { line: 0, height: 60 },
+              { line: 0, height: 60 },
+            ],
+            align: "top",
+            nested: true,
+          },
+        ],
+      ],
+    });
+    expect(aligned.layout.pages.length).toBe(1);
+
+    // cantSplit and exact height keep the staggered nested row unsplit on page 1.
+    for (const override of [
+      { cantSplit: true },
+      { heightRule: "exact" as const },
+    ]) {
+      const built = buildTable({
+        above: 0,
+        columns: 1,
+        rows: [
+          [
+            {
+              paragraphs: [{ lines: 1, after: 0 }],
+              notes: [
+                { line: 0, height: 31 },
+                { line: 0, height: 33 },
+              ],
+              align: "bottom",
+              nested: false,
+            },
+            {
+              paragraphs: [{ lines: 1, after: 8 }],
+              notes: [
+                { line: 0, height: 47 },
+                { line: 0, height: 37 },
+                { line: 0, height: 43 },
+              ],
+              align: "top",
+              nested: true,
+            },
+          ],
+        ],
+      });
+      Object.assign(built.block.rows[0]!, override);
+      const layout = layoutDocument([built.block], [built.measure], {
+        pageSize: { w: 500, h: BODY + 2 * MARGIN },
+        margins: { top: MARGIN, right: MARGIN, bottom: MARGIN, left: MARGIN },
+        footnoteSeparator: { height: SEPARATOR, ruleTop: 4 },
+        footnoteHeightById: built.heights,
+      });
+      expect(layout.pages.length).toBe(1);
+    }
+  });
 });

@@ -605,10 +605,7 @@ export function layoutTable({
           !regionIsFresh(state) ||
           multiRow ||
           sourceRow.cantSplit ||
-          bandFootnoteIds(rowIndex).length === 0 ||
-          sourceRow.cells.some((cell) =>
-            cell.blocks.some((child) => child.kind === "table"),
-          )
+          bandFootnoteIds(rowIndex).length === 0
         ) {
           return false;
         }
