@@ -1,11 +1,5 @@
 [
   {
-    "rule": "stll/no-raw-backdrop-filter",
-    "file": "packages/react/src/styles/ai-suggestions.css",
-    "count": 2,
-    "reason": "Legacy CSS value predating UI style ownership adoption."
-  },
-  {
     "rule": "stll/no-raw-shadow",
     "file": "packages/core/src/prosemirror/plugins/hiddenEditorLayoutWindow.css",
     "count": 2,
@@ -20,7 +14,7 @@
   {
     "rule": "stll/no-raw-shadow",
     "file": "packages/react/src/styles/ai-suggestions.css",
-    "count": 7,
+    "count": 3,
     "reason": "Legacy CSS value predating UI style ownership adoption."
   },
   {
@@ -44,7 +38,7 @@
   {
     "rule": "stll/text-scale",
     "file": "packages/react/src/styles/ai-suggestions.css",
-    "count": 26,
+    "count": 13,
     "reason": "Legacy CSS value predating UI style ownership adoption."
   },
   {
