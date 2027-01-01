@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "title": "#5157: second suggested join continues the head paragraph's properties",
+  "kind": "collisions",
+  "generation": "targeted",
+  "fixture": "directNumbered",
+  "mode": "suggested",
+  "seed": 1263159332,
+  "steps": [
+    {
+      "action": "story batch",
+      "seed": 4087752536,
+      "operations": [
+        {
+          "type": "mergeBlockWithNext",
+          "blockId": "412DDC7F"
+        }
+      ],
+      "atomic": true
+    },
+    {
+      "action": "suggest_changes",
+      "seed": 1631653914,
+      "operations": [
+        {
+          "type": "mergeBlockWithNext",
+          "blockId": "3CEFFC83"
+        }
+      ]
+    }
+  ],
+  "origin": "shrunk from insert+swap+unpin of 90530113e421a47d"
+}

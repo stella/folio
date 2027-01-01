@@ -33,6 +33,7 @@ import {
 import { runFlow, runFlowFile } from "../support/fuzz.ts";
 import {
   applyChecked,
+  assertRequestedOutcome,
   capture,
   compareWithModel,
   expectOperation,
@@ -1618,4 +1619,235 @@ test("a heading inserted beside a join into a deleted list item takes no numberi
       mode,
     );
   }
+});
+
+test("a second suggested join carries the pending join head's properties and matches direct on accept, save+reopen, and reject", async () => {
+  const bytes = await directNumberedDocument();
+  const summarize = (reviewer: Awaited<ReturnType<typeof openReviewer>>) =>
+    reviewer.getContent().map((b) => ({
+      text: b.text,
+      kind: b.kind,
+      styleId: b.styleId,
+      listReference: "listReference" in b ? b.listReference : undefined,
+    }));
+
+  // Direct yardstick: merge 412DDC7F (Heading1, unnumbered) into 3CEFFC83 (numId 7),
+  // then merge 3CEFFC83 into 31617F9A (plain paragraph).
+  const direct = await openReviewer(bytes);
+  direct.applyDocumentOperations(
+    {
+      version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+      mode: "direct",
+      operations: [
+        { id: "m1", type: "mergeBlockWithNext", blockId: "412DDC7F" },
+      ],
+    },
+    { snapshot: direct.snapshot(), undefinedReferences: "refuse" },
+  );
+  direct.applyDocumentOperations(
+    {
+      version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+      mode: "direct",
+      operations: [
+        { id: "m2", type: "mergeBlockWithNext", blockId: "3CEFFC83" },
+      ],
+    },
+    { snapshot: direct.snapshot(), undefinedReferences: "refuse" },
+  );
+  const directSummary = summarize(direct);
+
+  // Helper: apply step 1 and optionally step 2 in suggested mode on a fresh reviewer.
+  const runSuggested = async (withStep2: boolean) => {
+    const reviewer = await openReviewer(bytes);
+    await applyChecked(
+      reviewer,
+      [{ id: "m1", type: "mergeBlockWithNext", blockId: "412DDC7F" }],
+      "suggested",
+      "first suggested join",
+    );
+    if (withStep2) {
+      const preStep2 = await capture(reviewer, "suggested");
+      const step2Ops = [
+        { id: "m2", type: "mergeBlockWithNext" as const, blockId: "3CEFFC83" },
+      ];
+      const res2 = reviewer.applyDocumentOperations(
+        {
+          version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+          mode: "suggested",
+          operations: step2Ops,
+        },
+        { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
+      );
+      assert.equal(res2.applied.length, 1);
+      await assertRequestedOutcome(
+        reviewer,
+        preStep2,
+        { applied: step2Ops, attempted: step2Ops },
+        "second suggested join continues pending join head",
+      );
+    }
+    return reviewer;
+  };
+
+  // Condition (1): accept all pending suggestions + acceptAll AND save+reopen equal direct.
+  const forAccept = await runSuggested(true);
+  for (const s of forAccept.exportPendingSuggestions())
+    forAccept.acceptSuggestion(s.suggestionId);
+  forAccept.acceptAll();
+  assert.deepEqual(summarize(forAccept), directSummary);
+  const reopenedAccepted = await openReviewer(
+    new Uint8Array(await forAccept.toBuffer()),
+  );
+  assert.deepEqual(summarize(reopenedAccepted), directSummary);
+
+  // Condition (2a): rejecting both joins restores 3CEFFC83's numbering (numId 7).
+  const forRejectAll = await runSuggested(true);
+  for (const s of forRejectAll.exportPendingSuggestions().toReversed())
+    forRejectAll.rejectSuggestion(s.suggestionId);
+  const restored = forRejectAll.getContent().find((b) => b.id === "3CEFFC83");
+  assert.equal(
+    restored !== undefined && "listReference" in restored
+      ? restored.listReference?.numId
+      : undefined,
+    7,
+  );
+
+  // Condition (2b): rejecting only the second join leaves the Heading1 result of the first.
+  const forRejectSecond = await runSuggested(true);
+  const suggestions = forRejectSecond.exportPendingSuggestions();
+  assert.equal(suggestions.length, 2);
+  const secondSuggestion = suggestions.at(-1);
+  assert.ok(secondSuggestion);
+  forRejectSecond.rejectSuggestion(secondSuggestion.suggestionId);
+  for (const s of forRejectSecond.exportPendingSuggestions())
+    forRejectSecond.acceptSuggestion(s.suggestionId);
+  forRejectSecond.acceptAll();
+  const onlyFirst = await runSuggested(false);
+  for (const s of onlyFirst.exportPendingSuggestions())
+    onlyFirst.acceptSuggestion(s.suggestionId);
+  onlyFirst.acceptAll();
+  assert.deepEqual(summarize(forRejectSecond), summarize(onlyFirst));
+
+  // Condition (b): a deliberately wrong folio result (giving 31617F9A numId 7) turns the oracle red.
+  const wrong = await runSuggested(false);
+  const wrongPre = await capture(wrong, "suggested");
+  const step2Ops = [
+    { id: "m2", type: "mergeBlockWithNext" as const, blockId: "3CEFFC83" },
+  ];
+  wrong.applyDocumentOperations(
+    {
+      version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+      mode: "suggested",
+      operations: [
+        {
+          id: "m2",
+          type: "mergeBlockWithNext",
+          blockId: "3CEFFC83",
+          mergedParagraphProperties: {
+            numbering: { kind: "newList", format: "bullet" },
+          },
+        },
+      ],
+    },
+    { snapshot: wrong.snapshot(), undefinedReferences: "refuse" },
+  );
+  await assert.rejects(
+    () =>
+      assertRequestedOutcome(
+        wrong,
+        wrongPre,
+        { applied: step2Ops, attempted: step2Ops },
+        "deliberately numbered second join",
+      ),
+    /the result is not what was asked/,
+  );
+});
+
+for (const props of [
+  { styleId: "Heading2" },
+  { numbering: { kind: "newList", format: "bullet" } },
+] as const) {
+  for (const omitted of [false, true]) {
+    test(`suggested second merge keeps explicit ${JSON.stringify(props)} over pending head (omitted=${omitted})`, async () => {
+      const reviewer = await openReviewer(await directNumberedDocument());
+      const merge = (blockId: string) => ({
+        id: blockId,
+        type: "mergeBlockWithNext" as const,
+        blockId,
+      });
+      const applyOp = (
+        op: ReturnType<typeof merge> & {
+          mergedParagraphProperties?: typeof props;
+        },
+      ) => {
+        const result = reviewer.applyDocumentOperations(
+          {
+            version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+            mode: "suggested",
+            operations: [op],
+          },
+          { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
+        );
+        assert.equal(result.applied.length, 1);
+      };
+      applyOp(merge("412DDC7F"));
+      const pre = await capture(reviewer, "suggested");
+      const second = merge("3CEFFC83");
+      const requested = { ...second, mergedParagraphProperties: props };
+      applyOp(omitted ? second : requested);
+      const check = () =>
+        assertRequestedOutcome(
+          reviewer,
+          pre,
+          { applied: [requested], attempted: [requested] },
+          "second join",
+        );
+      if (omitted)
+        await assert.rejects(check, /the result is not what was asked/);
+      else await check();
+    });
+  }
+}
+
+test("suggested plain second merge inherits a new list created by the first merge", async () => {
+  const reviewer = await openReviewer(await directNumberedDocument());
+  const first = reviewer.applyDocumentOperations(
+    {
+      version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+      mode: "suggested",
+      operations: [
+        {
+          id: "m1",
+          type: "mergeBlockWithNext",
+          blockId: "412DDC7F",
+          mergedParagraphProperties: {
+            numbering: { kind: "newList", format: "bullet" },
+          },
+        },
+      ],
+    },
+    { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
+  );
+  assert.equal(first.applied.length, 1);
+  const pre = await capture(reviewer, "suggested");
+  const secondOp = {
+    id: "m2",
+    type: "mergeBlockWithNext" as const,
+    blockId: "3CEFFC83",
+  };
+  const second = reviewer.applyDocumentOperations(
+    {
+      version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+      mode: "suggested",
+      operations: [secondOp],
+    },
+    { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
+  );
+  assert.equal(second.applied.length, 1);
+  await assertRequestedOutcome(
+    reviewer,
+    pre,
+    { applied: [secondOp], attempted: [secondOp] },
+    "plain second join after new-list first join",
+  );
 });
