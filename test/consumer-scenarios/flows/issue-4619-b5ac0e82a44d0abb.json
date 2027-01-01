@@ -1,0 +1,34 @@
+{
+  "version": 1,
+  "title": "#4619: planned merge drops separator when trailing paragraph is deleted in the same batch",
+  "kind": "collisions",
+  "generation": "targeted",
+  "fixture": "lists",
+  "mode": "tracked-changes",
+  "seed": 1579,
+  "steps": [
+    {
+      "action": "story batch",
+      "seed": 2705858912,
+      "atomic": true,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "79D25458"
+        },
+        {
+          "type": "mergeBlockWithNext",
+          "blockId": "1BF99289",
+          "separator": " ",
+          "mergedParagraphProperties": {
+            "spacing": {
+              "spaceBefore": 120,
+              "spaceAfter": 120
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "origin": "shrunk from 0b52b6743527150e"
+}

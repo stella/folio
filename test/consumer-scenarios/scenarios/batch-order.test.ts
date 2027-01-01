@@ -1855,3 +1855,90 @@ test("empty mergedParagraphProperties follows the product !== undefined rule in 
     /expected at least one property to set/,
   );
 });
+
+test("the planned merge separates only surviving words and keeps its properties", () => {
+  const remove = { id: "remove", type: "deleteBlock", blockId: "B" };
+  const join = {
+    id: "join",
+    type: "mergeBlockWithNext",
+    blockId: "A",
+    separator: " / ",
+    mergedParagraphProperties: { spacing: { spaceAfter: 120 } },
+  };
+  const applied = [remove, join];
+  const replay = (ids: string[]) =>
+    sequentialGroups({
+      mode: "tracked-changes",
+      preRows: ids.map((id) => ({ id, text: id, kind: "paragraph" })),
+      applied,
+    })
+      .flat()
+      .find(({ id }) => id === join.id);
+  const { separator, ...withoutSeparator } = join;
+  assert.deepEqual(replay(["A", "B"]), withoutSeparator);
+  assert.deepEqual(replay(["A", "B", "C"]), join);
+  assert.equal(applied[1], join);
+  assert.equal(join.separator, separator);
+});
+
+test("direct and tracked batches both omit the separator when the final paragraph goes, and a wrong result fails the check", async () => {
+  const bytes = await packDocument(fromMarkdown("First.\n\nLast."));
+  for (const mode of ["direct", "tracked-changes"] as const) {
+    const reviewer = await openReviewer(bytes);
+    const [first, last] = reviewer.getContent();
+    assert.ok(first && last);
+    const ops: FolioDocumentOperation[] = [
+      { id: "del", type: "deleteBlock", blockId: last.id },
+      {
+        id: "join",
+        type: "mergeBlockWithNext",
+        blockId: first.id,
+        separator: " / ",
+      },
+    ];
+    const batchResult = reviewer.applyDocumentOperations(
+      {
+        version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+        mode,
+        operations: ops,
+      },
+      { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
+    );
+    const batchText = reviewer.getContent()[0]?.text;
+    assert.equal(batchText, "First.");
+    if (mode === "direct") {
+      assert.equal(batchResult.applied.length, 1);
+      continue;
+    }
+    assert.deepEqual(batchResult.skipped, []);
+    assert.equal(batchResult.applied.length, 2);
+
+    // Replaying the planned sequentialGroups reproduces "First.", so a
+    // deliberately wrong result ("First. / ") turns the check red.
+    const sequential = await openReviewer(bytes);
+    const groups = sequentialGroups({
+      mode,
+      preRows: [
+        { id: first.id, text: first.text, kind: "paragraph" },
+        { id: last.id, text: last.text, kind: "paragraph" },
+      ],
+      applied: ops,
+    });
+    for (const group of groups) {
+      assert.deepEqual(
+        sequential.applyDocumentOperations(
+          {
+            version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+            mode,
+            operations: group as FolioDocumentOperation[],
+          },
+          { snapshot: sequential.snapshot(), undefinedReferences: "refuse" },
+        ).skipped,
+        [],
+      );
+    }
+    const expectedText = sequential.getContent()[0]?.text;
+    assert.equal(batchText, expectedText);
+    assert.throws(() => assert.equal("First. / ", expectedText));
+  }
+});
