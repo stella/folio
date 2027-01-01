@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "kind": "collisions",
+  "generation": "targeted",
+  "fixture": "comments",
+  "mode": "suggested",
+  "seed": 1527605488,
+  "steps": [
+    {
+      "action": "story batch",
+      "seed": 4047371868,
+      "atomic": false,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "483CD5EB"
+        },
+        {
+          "type": "insertAfterBlock",
+          "blockId": "5E88C024",
+          "text": "Goods"
+        },
+        {
+          "type": "insertAfterBlock",
+          "blockId": "5E88C024",
+          "text": "Schedule"
+        }
+      ]
+    }
+  ],
+  "origin": "shrunk from collisions flow seed 1527605488"
+}
