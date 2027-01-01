@@ -40,6 +40,9 @@ test("second-engine specs run only in the report-only projects", () => {
   }
   const webkit = projects.find(({ name }) => name === "webkit-layout-parity");
   expect(webkit?.use?.browserName).toBe("webkit");
+  const behavior = projects.find(({ name }) => name === "webkit-parity");
+  expect(behavior?.use?.browserName).toBe("webkit");
+  expect(matching("host-field-focus.spec.ts")).toEqual(["webkit-parity"]);
   const record = projects.find(({ name }) => name === "engine-layout-record");
   expect(record?.use?.browserName).toBeUndefined();
 });
@@ -62,6 +65,7 @@ test("the WebKit workflow is manual, on macOS, read-only and never files issues"
     "engine-layout-record",
     "webkit-layout-parity",
     "webkit-measure-backend",
+    "webkit-parity",
   ]) {
     expect(source).toContain(`--project=${project}`);
   }

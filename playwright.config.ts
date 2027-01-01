@@ -90,6 +90,13 @@ const managedConfig = defineConfig({
       testMatch: /measure-backend-parity\.spec\.ts/u,
       use: { browserName: "webkit" },
     },
+    // Cross-adapter specs whose behavior depends on the browser engine.
+    {
+      name: "webkit-parity",
+      testDir: "./tests/parity",
+      testMatch: /host-field-focus\.spec\.ts/u,
+      use: { browserName: "webkit" },
+    },
     {
       name: "engine-layout-record",
       testMatch: /engine-layout-parity\.spec\.ts/u,
