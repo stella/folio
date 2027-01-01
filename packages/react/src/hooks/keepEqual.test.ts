@@ -72,6 +72,8 @@ const RAW_STATE: Record<string, Record<string, string>> = {
     setHasTrackedChanges: "boolean",
     setShowPageSetup: "boolean",
     setControlledCommentsRetry: "number",
+    setOpeningError: "set when opening a protected document fails",
+    setDialogStatus: "string status of the dynamic password dialog import",
   },
   "paged-editor/PagedEditor.tsx": {
     setImageOverlayRequested: "boolean set on image selection",

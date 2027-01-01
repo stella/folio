@@ -5,6 +5,16 @@ import { useTranslations } from "use-intl";
 import type { DocxEncryptionError } from "@stll/folio-core/docx/encryption/errors";
 import type { DocumentLoaderManager } from "@stll/folio-core/managers/DocumentLoaderManager";
 
+import {
+  DIALOG_BODY_CLASS,
+  DIALOG_FOOTER_CLASS,
+  DIALOG_INPUT_CLASS,
+  DIALOG_LABEL_CLASS,
+  DIALOG_PRIMARY_BUTTON_CLASS,
+  DIALOG_SECONDARY_BUTTON_CLASS,
+  DIALOG_TITLE_CLASS,
+} from "./dialogChrome";
+
 type Props = {
   error: DocxEncryptionError;
   manager: DocumentLoaderManager;
@@ -29,7 +39,7 @@ export default function PasswordDialog({ error, manager, prior }: Props) {
   };
   if (current?.status === "dismissed")
     return prior ? null : (
-      <div role="status">
+      <div role="status" className="folio-root">
         {t("passwordDialog.cancelled")}{" "}
         {source && (
           <button type="button" onClick={retry}>
@@ -46,41 +56,70 @@ export default function PasswordDialog({ error, manager, prior }: Props) {
     input.value = "";
     setAction({ status: "submitted", error, source });
   };
+  const showError = !busy && error.code !== "DOCX_PASSWORD_REQUIRED";
   return (
-    <dialog
-      className="folio-root bg-popover text-popover-foreground m-auto max-w-sm rounded-lg border p-5 shadow-lg"
-      aria-label={t("passwordDialog.title")}
-      ref={show}
-      onCancel={close}
-    >
-      <h2 className="font-semibold">{t("passwordDialog.title")}</h2>
-      <p role="status" className="my-3">
-        {busy ? t("loadingDocument") : t(`passwordDialog.${error.code}`)}
-      </p>
-      <form className="grid gap-3" onSubmit={submit}>
-        {source && !busy && (
-          <label>
-            {t("passwordDialog.password")}
-            <input
-              type="password"
-              ref={(input) => input?.focus()}
-              autoComplete="off"
-              className="w-full rounded border p-2"
-            />
-          </label>
-        )}
-        <div className="flex justify-end gap-3">
-          <button type="button" onClick={close}>
-            {t(source ? "common.cancel" : "common.closeDialog")}
-          </button>
-          {source && !busy && (
-            <button className="bg-primary text-primary-foreground rounded px-4 py-2">
-              {t("toolbar.open")}
+    <div className="folio-root">
+      <dialog
+        className="bg-popover text-popover-foreground border-border m-auto w-[calc(100vw-2rem)] max-w-[420px] rounded-lg border p-0 shadow-xl backdrop:bg-black/50"
+        aria-label={t("passwordDialog.title")}
+        ref={show}
+        onCancel={close}
+      >
+        <h2 className={DIALOG_TITLE_CLASS}>{t("passwordDialog.title")}</h2>
+        <form onSubmit={submit}>
+          <div className={DIALOG_BODY_CLASS}>
+            {source ? (
+              <>
+                <p className={DIALOG_LABEL_CLASS}>
+                  {t("passwordDialog.DOCX_PASSWORD_REQUIRED")}
+                </p>
+                {!busy && (
+                  <label className="flex flex-col gap-1">
+                    <span className={DIALOG_LABEL_CLASS}>
+                      {t("passwordDialog.password")}
+                    </span>
+                    <input
+                      type="password"
+                      ref={(input) => input?.focus()}
+                      autoComplete="off"
+                      className={DIALOG_INPUT_CLASS}
+                    />
+                  </label>
+                )}
+                {busy && (
+                  <p role="status" className={DIALOG_LABEL_CLASS}>
+                    {t("loadingDocument")}
+                  </p>
+                )}
+                {showError && (
+                  <p role="status" className="text-destructive text-xs">
+                    {t(`passwordDialog.${error.code}`)}
+                  </p>
+                )}
+              </>
+            ) : (
+              <p role="status" className="text-destructive text-xs">
+                {t(`passwordDialog.${error.code}`)}
+              </p>
+            )}
+          </div>
+          <div className={DIALOG_FOOTER_CLASS}>
+            <button
+              type="button"
+              className={DIALOG_SECONDARY_BUTTON_CLASS}
+              onClick={close}
+            >
+              {t(source ? "common.cancel" : "common.closeDialog")}
             </button>
-          )}
-        </div>
-      </form>
-    </dialog>
+            {source && !busy && (
+              <button className={DIALOG_PRIMARY_BUTTON_CLASS}>
+                {t("toolbar.open")}
+              </button>
+            )}
+          </div>
+        </form>
+      </dialog>
+    </div>
   );
 }
 function show(node: HTMLDialogElement | null) {

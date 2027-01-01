@@ -1,5 +1,5 @@
 {
-  "reason": "Both editors track cancellation from the start of each load, cap repeated wrong passwords, guard the lazy dialog boundary, and include opening messages in the shared English fallback catalog.",
-  "react": { "minified": 5064, "gzip": 2244 },
-  "vue": { "minified": 4072, "gzip": 1786 }
+  "reason": "Both editors track cancellation from the start of each load, cap repeated wrong passwords, retry dynamic dialog loading in state, and include opening messages in the shared English fallback catalog.",
+  "react": { "gzip": 2301 },
+  "vue": { "minified": 4121, "gzip": 1798 }
 }
