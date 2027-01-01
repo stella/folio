@@ -181,15 +181,14 @@ const keepsContent = (options: PendingJoinBoundsOptions): boolean => {
     );
   if (paragraph?.type.name !== "paragraph") return false;
   if (options.wordsWritten?.has(options.paragraphPos) === true) return true;
-  if (options.contentWritten?.has(options.paragraphPos) === true) return true;
   if (keepsWords(options)) return true;
   // `paragraphGoes` returns false whenever the paragraph's own break stays
   // (`!markGoesWhenAccepted`), even if all of its words are pending deletion.
   // Only check non-text live content when the paragraph's break goes.
   return (
     markGoesWhenAccepted(paragraph.attrs["pPrMark"]) &&
-    paragraph.content.size > 0 &&
-    !paragraphGoes(paragraph, "accept")
+    (options.contentWritten?.has(options.paragraphPos) === true ||
+      (paragraph.content.size > 0 && !paragraphGoes(paragraph, "accept")))
   );
 };
 

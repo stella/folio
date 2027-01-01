@@ -900,3 +900,120 @@ test("footnote [D(with footnoteRef), E, D, L]: table after E lands after L (not 
     .blocks.map(({ text }) => text);
   expect(afterTexts).toEqual(["Live", "H", "V", ""]);
 });
+
+test("deletedC: comment on last paragraph whose break stays agrees between batch and one at a time for insertBefore and tableBefore", async () => {
+  const baseBytes = await createDocx({
+    package: {
+      document: {
+        content: [
+          {
+            type: "paragraph",
+            paraId: "1000000A",
+            content: [textRun("Alpha")],
+          },
+          {
+            type: "paragraph",
+            paraId: "1000000B",
+            content: [textRun("Bravo")],
+          },
+          {
+            type: "paragraph",
+            paraId: "1000000C",
+            content: [textRun("Charlie")],
+          },
+        ],
+      },
+    },
+  });
+  // Delete the last paragraph C in tracked-changes: its words are deleted,
+  // B's break is pending deletion (closing deletion), and C's own break stays.
+  const seed = await FolioDocxReviewer.fromBuffer(baseBytes.slice(0), {
+    author: "Reviewer",
+  });
+  seed.applyDocumentOperations(
+    {
+      version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+      mode: "tracked-changes",
+      operations: [{ id: "del-c", type: "deleteBlock", blockId: "1000000C" }],
+    },
+    { snapshot: seed.snapshot(), undefinedReferences: "refuse" },
+  );
+  const deletedCBytes = await seed.toBuffer();
+
+  for (const mode of ["direct", "tracked-changes"] as const) {
+    for (const second of [
+      {
+        id: "ins",
+        type: "insertBeforeBlock" as const,
+        blockId: "1000000C",
+        text: "Inserted",
+      },
+      {
+        id: "tbl",
+        type: "insertTable" as const,
+        blockId: "1000000C",
+        position: "before" as const,
+        rows: [["Cell"]],
+      },
+    ]) {
+      const comment = {
+        id: "comment-c",
+        type: "commentOnBlock" as const,
+        blockId: "1000000C",
+        comment: { text: "Note C" },
+      };
+
+      const batchRev = await FolioDocxReviewer.fromBuffer(
+        deletedCBytes.slice(0),
+        { author: "Reviewer" },
+      );
+      const batchRes = batchRev.applyDocumentOperations(
+        {
+          version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+          mode,
+          operations: [comment, second],
+        },
+        { snapshot: batchRev.snapshot(), undefinedReferences: "refuse" },
+      );
+
+      const seqRev = await FolioDocxReviewer.fromBuffer(
+        deletedCBytes.slice(0),
+        { author: "Reviewer" },
+      );
+      const r1 = seqRev.applyDocumentOperations(
+        {
+          version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+          mode,
+          operations: [comment],
+        },
+        { snapshot: seqRev.snapshot(), undefinedReferences: "refuse" },
+      );
+      const r2 = seqRev.applyDocumentOperations(
+        {
+          version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+          mode,
+          operations: [second],
+        },
+        { snapshot: seqRev.snapshot(), undefinedReferences: "refuse" },
+      );
+
+      expect(batchRes.applied.map(({ id }) => id)).toEqual([
+        ...r1.applied.map(({ id }) => id),
+        ...r2.applied.map(({ id }) => id),
+      ]);
+      expect(
+        batchRes.skipped.map(({ id, reason }) => ({ id, reason })),
+      ).toEqual(
+        [...r1.skipped, ...r2.skipped].map(({ id, reason }) => ({
+          id,
+          reason,
+        })),
+      );
+      batchRev.acceptAll();
+      seqRev.acceptAll();
+      expect(batchRev.getContent().map(({ text }) => text)).toEqual(
+        seqRev.getContent().map(({ text }) => text),
+      );
+    }
+  }
+});
