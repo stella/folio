@@ -87,7 +87,7 @@ clock and engine version (`docxBlockPagesVersion`).
 The core API `openEditorDocx(bytes, { password })` from
 `@stll/folio-core/docx/openEditorDocx` opens Agile-encrypted DOCX files in a
 read-only session. Editing and DOCX export are unavailable. The React and Vue
-editors still refuse these files.
+editors open these files for reading; their READMEs describe the password prompt.
 
 Hosts can check `isProtectedDocument(document)` from `@stll/docx-core/model`.
 The session exposes readable text, so a host can rebuild a file from it.
