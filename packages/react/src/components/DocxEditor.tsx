@@ -353,7 +353,7 @@ class PasswordDialogBoundary extends Component<
   PasswordDialogBoundaryProps,
   { failed: boolean; key: unknown }
 > {
-  state = { failed: false, key: this.props.resetKey };
+  override state = { failed: false, key: this.props.resetKey };
   static getDerivedStateFromError() {
     return { failed: true };
   }
