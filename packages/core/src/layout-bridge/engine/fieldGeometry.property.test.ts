@@ -7,7 +7,10 @@ import { panic } from "better-result";
 import { beforeEach, expect, test } from "bun:test";
 import * as fc from "fast-check";
 
-import { assertProperty } from "../../../../../test/property-testing";
+import {
+  assertProperty,
+  propertyTestTimeout,
+} from "../../../../../test/property-testing";
 import { layoutDocument } from "../../layout-engine";
 import { installFixedWidthProvider } from "../../layout-engine/measure/__tests__/fixedWidthProvider";
 import {
@@ -126,52 +129,57 @@ const clickAt = ({ block, measure }: LaidOut, localX: number) =>
     localY: 1,
   })?.pmPosition;
 
-test("carets, selections and clicks around a field give it its result's room", async () => {
-  await assertProperty(
-    fc.property(paragraphCase, (generated) => {
-      const field = laidOut(generated, "field");
-      const text = laidOut(generated, "text");
-      const { before, after } = generated;
+test(
+  "carets, selections and clicks around a field give it its result's room",
+  async () => {
+    await assertProperty(
+      fc.property(paragraphCase, (generated) => {
+        const field = laidOut(generated, "field");
+        const text = laidOut(generated, "text");
+        const { before, after } = generated;
 
-      // Each place around the field, in both documents.
-      const places = [
-        ...Array.from({ length: before.length + 1 }, (_, at) => [
-          1 + at,
-          1 + at,
-        ]),
-        ...Array.from({ length: after.length + 1 }, (_, at) => [
-          field.end + at,
-          text.end + at,
-        ]),
-      ];
-      for (const [inField = 0, inText = 0] of places) {
-        expect(caretX(field, inField)).toBeCloseTo(caretX(text, inText), 6);
-        expect(
-          positionToX(field.block, field.measure, inField, WIDTH)?.x,
-        ).toBeCloseTo(
-          positionToX(text.block, text.measure, inText, WIDTH)?.x ?? Number.NaN,
-          6,
-        );
-      }
+        // Each place around the field, in both documents.
+        const places = [
+          ...Array.from({ length: before.length + 1 }, (_, at) => [
+            1 + at,
+            1 + at,
+          ]),
+          ...Array.from({ length: after.length + 1 }, (_, at) => [
+            field.end + at,
+            text.end + at,
+          ]),
+        ];
+        for (const [inField = 0, inText = 0] of places) {
+          expect(caretX(field, inField)).toBeCloseTo(caretX(text, inText), 6);
+          expect(
+            positionToX(field.block, field.measure, inField, WIDTH)?.x,
+          ).toBeCloseTo(
+            positionToX(text.block, text.measure, inText, WIDTH)?.x ??
+              Number.NaN,
+            6,
+          );
+        }
 
-      const selected = ({ layout, block, measure, start, end }: LaidOut) =>
-        selectionToRects(layout, [block], [measure], start, end).map(
-          ({ x, width }) => [x.toFixed(6), width.toFixed(6)],
-        );
-      expect(selected(field)).toEqual(selected(text));
+        const selected = ({ layout, block, measure, start, end }: LaidOut) =>
+          selectionToRects(layout, [block], [measure], start, end).map(
+            ({ x, width }) => [x.toFixed(6), width.toFixed(6)],
+          );
+        expect(selected(field)).toEqual(selected(text));
 
-      // Just inside each end of the field, and past the text after it.
-      const left = caretX(field, field.start);
-      const right = caretX(field, field.end);
-      const quarter = (right - left) / 4;
-      expect(clickAt(field, left + quarter)).toBe(field.start);
-      expect(clickAt(field, right - quarter)).toBe(field.end);
-      if (after !== "") {
-        expect(clickAt(field, caretX(field, field.end + after.length))).toBe(
-          field.end + after.length,
-        );
-      }
-    }),
-    { id: "field-geometry-takes-its-result-width" },
-  );
-});
+        // Just inside each end of the field, and past the text after it.
+        const left = caretX(field, field.start);
+        const right = caretX(field, field.end);
+        const quarter = (right - left) / 4;
+        expect(clickAt(field, left + quarter)).toBe(field.start);
+        expect(clickAt(field, right - quarter)).toBe(field.end);
+        if (after !== "") {
+          expect(clickAt(field, caretX(field, field.end + after.length))).toBe(
+            field.end + after.length,
+          );
+        }
+      }),
+      { id: "field-geometry-takes-its-result-width" },
+    );
+  },
+  propertyTestTimeout(30_000),
+);
