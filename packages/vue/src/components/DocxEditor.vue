@@ -2511,7 +2511,7 @@ defineExpose(exposed);
    the page so it tracks horizontal scrolling. Mirrors React's ruler shell. */
 .docx-editor-vue__ruler-h {
   position: sticky;
-  top: 0;
+  top: var(--folio-toolbar-inset, 0px);
   z-index: 20;
   display: flex;
   justify-content: center;

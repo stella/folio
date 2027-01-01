@@ -21,6 +21,7 @@ import React, {
 
 import { useLocale, useTranslations } from "use-intl";
 
+import { TOOLBAR_INSET } from "@stll/folio-core/controller/observeToolbarOverlay";
 import { commentThreads } from "@stll/folio-core/docx/commentThreads";
 import {
   getEditorScrollInset,
@@ -1311,7 +1312,7 @@ export const CommentsSidebar: React.FC<CommentsSidebarProps> = ({
           isDrawer
             ? {
                 position: "sticky",
-                top: 0,
+                top: TOOLBAR_INSET,
                 maxHeight: drawerBox.height || undefined,
                 overflowY: "auto",
                 paddingBlock: PANEL_METRICS.commentsGap,

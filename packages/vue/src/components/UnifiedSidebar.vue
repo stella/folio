@@ -114,6 +114,7 @@ import {
   watch,
 } from "vue";
 
+import { TOOLBAR_INSET } from "@stll/folio-core/controller/observeToolbarOverlay";
 import { getEditorScrollInset } from "@stll/folio-core/paged-layout/editorScrollRoot";
 import { PANEL_METRICS } from "@stll/folio-core/panel-layout";
 import {
@@ -407,7 +408,7 @@ function updatePanelGeometry() {
 
 const drawerInnerStyle = computed<CSSProperties>(() => ({
   position: "sticky",
-  top: 0,
+  top: TOOLBAR_INSET,
   // Vue adds no unit to a bare number, and the browser drops the limit.
   maxHeight: drawerBox.value.height
     ? `${String(drawerBox.value.height)}px`

@@ -6,6 +6,9 @@
 import { test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 
+import { ZipArchive } from "@stll/docx-core/zip";
+
+import { generateDocxFixture } from "../support/validatedDocxFixture";
 import {
   ensureLiveView,
   expect,
@@ -384,3 +387,82 @@ for (const direction of ["ltr", "rtl"] as const) {
     },
   );
 }
+
+forEachAdapter(
+  "the sticky horizontal ruler stays below a floating toolbar",
+  async (adapter, { page }) => {
+    await openOverlay(page, adapter);
+    await scrollTo(page, 640);
+    const ruler = page.locator(".docx-horizontal-ruler").first();
+    await expect(ruler).toBeVisible();
+    const { rulerTop, barBottom } = await page.evaluate((frame) => {
+      const rulerBox = document
+        .querySelector(".docx-horizontal-ruler")
+        ?.getBoundingClientRect();
+      const barBox = document.querySelector(frame)?.getBoundingClientRect();
+      if (!rulerBox || !barBox) return { rulerTop: -1, barBottom: 0 };
+      return { rulerTop: rulerBox.top, barBottom: barBox.bottom };
+    }, FRAME);
+    expect(rulerTop).toBeGreaterThanOrEqual(barBottom - 1);
+  },
+);
+
+const buildBlankPageTwoDocx = (): Promise<Uint8Array> => {
+  const zip = new ZipArchive();
+  const options = { modified: new Date("2026-01-01T00:00:00.000Z") };
+  zip.set(
+    "[Content_Types].xml",
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>`,
+    options,
+  );
+  zip.set(
+    "_rels/.rels",
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>`,
+    options,
+  );
+  zip.set(
+    "word/document.xml",
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:pPr><w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr></w:pPr><w:r><w:t>Page one</w:t></w:r></w:p><w:p><w:r><w:t>Page three</w:t></w:r></w:p><w:sectPr><w:type w:val="oddPage"/><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr></w:body></w:document>`,
+    options,
+  );
+  return generateDocxFixture(zip, "toolbar-overlay:blank-page-two");
+};
+
+forEachAdapter(
+  "jumping to a blank page lands its top below the floating toolbar",
+  async (adapter, { page }) => {
+    const bytes = await buildBlankPageTwoDocx();
+    await page.setViewportSize({ width: 1280, height: 700 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.route("**/fixtures/blank-page-two.docx", (route) =>
+      route.fulfill({
+        contentType:
+          "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        body: Buffer.from(bytes),
+      }),
+    );
+    await openEditor(page, adapter, "blank-page-two.docx&toolbar=overlay");
+    await ensureLiveView(page);
+    await expect(page.locator(FRAME)).toBeVisible();
+    await expect
+      .poll(() =>
+        page.evaluate(() => window.__folioParity?.getTotalPages() ?? 0),
+      )
+      .toBe(3);
+    await page.evaluate(() => {
+      window.__folioPlayground?.getEditorRef()?.scrollToPage(2);
+    });
+    await expect(async () => {
+      const seen = await page.evaluate((frame) => {
+        const pageEl = document.querySelector('[data-page-number="2"]');
+        const bar = document.querySelector(frame);
+        if (!pageEl || !bar) return null;
+        return (
+          pageEl.getBoundingClientRect().top - bar.getBoundingClientRect().bottom
+        );
+      }, FRAME);
+      expect(seen).not.toBeNull();
+      expect(seen).toBeGreaterThanOrEqual(-1);
+    }).toPass({ timeout: 5_000 });
+  },
+);

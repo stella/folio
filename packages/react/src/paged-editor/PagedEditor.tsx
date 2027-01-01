@@ -4081,7 +4081,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         const shell = pageContainer?.querySelector<HTMLElement>(
           `[data-page-number="${String(target.pageIndex + 1)}"]`,
         );
-        scrollEditorElementIntoView(shell ?? null);
+        scrollEditorElementIntoView(shell ?? null, { block: "start" });
       },
       [finishOpening, readCurrentPages, scrollToPositionImpl],
     );
