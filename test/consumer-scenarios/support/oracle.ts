@@ -1476,7 +1476,10 @@ const markedJoinSourcesOf = async (
   const emptyIds = new Set<string>();
   const deletedContentIds = new Set<string>();
   const addedAfterIds = new Set<string>();
-  const parsed = await parseDocx(toArrayBuffer(bytes), { preloadFonts: false });
+  const withIds = await ensureParaIds(bytes);
+  const parsed = await parseDocx(toArrayBuffer(withIds.docx), {
+    preloadFonts: false,
+  });
   const visitBlocks = (blocks: readonly unknown[]): void => {
     let previousMark: unknown;
     for (const block of blocks) {

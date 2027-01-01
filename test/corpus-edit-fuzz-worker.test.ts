@@ -3,6 +3,7 @@ import { test } from "node:test";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 import {
+  createDocx,
   createFolioAITextRangeHandle,
   FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
 } from "@stll/folio-core/server";
@@ -106,6 +107,116 @@ test("saved-only comment loss fails the edit outcome check", async () => {
       operation: { ...operation, id: "op-1" },
       applied: true,
       context: "corrupted second save",
+    }),
+    /comment/u,
+  );
+});
+
+test("commentOnRange on an unnamed paragraph after a pending-deleted break follows the join", async () => {
+  const zip = await ZipArchive.read(
+    await createDocx({
+      package: {
+        document: {
+          content: [
+            {
+              type: "paragraph",
+              pPrMark: {
+                kind: "del",
+                id: 1,
+                author: "Author",
+                date: "2026-01-01T00:00:00Z",
+              },
+              content: [
+                {
+                  type: "run",
+                  content: [{ type: "text", text: "You can type." }],
+                },
+              ],
+            },
+            {
+              type: "paragraph",
+              content: [
+                {
+                  type: "run",
+                  content: [{ type: "text", text: "To make your document." }],
+                },
+              ],
+            },
+          ],
+        },
+      },
+    }),
+  );
+  const docXml = await zip.entry("word/document.xml")?.text();
+  assert.ok(docXml !== undefined);
+  zip.set(
+    "word/document.xml",
+    docXml.replace(/\s(?:w14:paraId|w14:textId)="[^"]*"/gu, ""),
+  );
+  const unnamed = new Uint8Array(await zip.generate({ compression: "store" }));
+  const reviewer = await openReviewer(unnamed);
+  const second = reviewer
+    .getContent()
+    .find(({ text }) => text === "To make your document.");
+  assert.ok(second);
+  const operation = {
+    type: "commentOnRange",
+    range: createFolioAITextRangeHandle({
+      blockId: second.id,
+      text: second.text,
+      startOffset: 13,
+      endOffset: 21,
+    }),
+    comment: { text: "Check wording." },
+  };
+  const pre = await capture(reviewer, "tracked-changes");
+  const receipt = reviewer.applyDocumentOperations(
+    coreBatch([operation], "tracked-changes") as never,
+    { undefinedReferences: "refuse" },
+  );
+  assert.equal(receipt.applied.length, 1);
+
+  // Green: actual comment anchors "document" at live [13..21].
+  const saved = new Uint8Array(await reviewer.toBuffer());
+  assert.deepEqual(
+    await assertSavedOutcome({
+      reopened: await openReviewer(saved),
+      pre,
+      operation,
+      applied: true,
+      context: "joined comment range",
+    }),
+    [],
+  );
+
+  // Red: a comment anchored to the wrong slice ("To make ") must fail.
+  const wrongReviewer = await openReviewer(unnamed);
+  wrongReviewer.applyDocumentOperations(
+    coreBatch(
+      [
+        {
+          type: "commentOnRange",
+          range: createFolioAITextRangeHandle({
+            blockId: second.id,
+            text: second.text,
+            startOffset: 0,
+            endOffset: 8,
+          }),
+          comment: { text: "Check wording." },
+        },
+      ],
+      "tracked-changes",
+    ) as never,
+    { undefinedReferences: "refuse" },
+  );
+  const wrongSaved = new Uint8Array(await wrongReviewer.toBuffer());
+  await assert.rejects(
+    assertSavedOutcome({
+      reopened: await openReviewer(wrongSaved),
+      pre,
+      operation,
+      applied: true,
+      context: "wrong slice in joined paragraph",
     }),
     /comment/u,
   );
