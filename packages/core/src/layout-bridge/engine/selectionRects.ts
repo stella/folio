@@ -20,6 +20,7 @@ import {
 } from "../../layout-engine/measure/measureHelpers";
 import { measurePositionedRun } from "../../layout-engine/measure/measureProvider";
 import type { FontStyle } from "../../layout-engine/measure/measureTypes";
+import { measuredLineFieldWidth } from "../../layout-engine/measure/paragraphMeasureShared";
 import {
   intersectBands,
   type VisibleBand,
@@ -291,15 +292,18 @@ function charOffsetToX(
       continue;
     }
 
-    if (run.kind === "math") {
-      const mathWidth = measureMathRun(run).width;
+    if (run.kind === "math" || run.kind === "field") {
+      const inlineWidth =
+        run.kind === "math"
+          ? measureMathRun(run).width
+          : measuredLineFieldWidth(run, line.fieldText?.get(runIndex));
       if (charsProcessed + 1 >= charOffset) {
         if (charOffset <= charsProcessed) {
           return x;
         }
-        return x + mathWidth;
+        return x + inlineWidth;
       }
-      x += mathWidth;
+      x += inlineWidth;
       charsProcessed += 1;
       continue;
     }
