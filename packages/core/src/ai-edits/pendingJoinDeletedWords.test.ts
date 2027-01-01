@@ -1328,3 +1328,82 @@ test("[E, w(delWords, kept), L] batch merge(w, '+') + tableAfter(E) honestly ref
     expect(rev.getContent().map(({ text }) => text)).toEqual(["+Live"]);
   }
 });
+
+test("[L00, L0(empty), E, D, L] two-merge chain sees L00 across L0 for text and table after E", async () => {
+  const bytes = await createDocx({
+    package: {
+      document: {
+        content: [
+          { type: "paragraph", paraId: "10000001", content: [textRun("L00")] },
+          { type: "paragraph", paraId: "10000002", content: [] },
+          {
+            type: "paragraph",
+            paraId: "1000000E",
+            pPrMark: delMark(1),
+            content: [],
+          },
+          {
+            type: "paragraph",
+            paraId: "1000000D",
+            pPrMark: delMark(2),
+            content: [
+              {
+                type: "deletion",
+                info: { id: 3, author: "Reviewer" },
+                content: [textRun("Deleted")],
+              },
+            ],
+          },
+          {
+            type: "paragraph",
+            paraId: "1000000C",
+            content: [textRun("Live")],
+          },
+        ],
+      },
+    },
+  });
+  for (const mode of ["tracked-changes", "direct"] as const) {
+    for (const [third, expected] of [
+      [
+        {
+          id: "i1",
+          type: "insertAfterBlock" as const,
+          blockId: "1000000E",
+          text: "new",
+        },
+        ["L00Live", "new"],
+      ],
+      [
+        {
+          id: "t1",
+          type: "insertTable" as const,
+          blockId: "1000000E",
+          position: "after" as const,
+          rows: [["Cell"]],
+        },
+        ["L00Live", "Cell", ""],
+      ],
+    ] as const) {
+      const rev = await FolioDocxReviewer.fromBuffer(bytes.slice(0), {
+        author: "Reviewer",
+      });
+      const res = rev.applyDocumentOperations(
+        {
+          version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+          mode,
+          operations: [
+            { id: "m1", type: "mergeBlockWithNext", blockId: "10000001" },
+            { id: "m2", type: "mergeBlockWithNext", blockId: "10000002" },
+            third,
+          ],
+        },
+        { snapshot: rev.snapshot(), undefinedReferences: "refuse" },
+      );
+      expect(res.applied.map(({ id }) => id)).toEqual(["m1", "m2", third.id]);
+      expect(res.skipped).toEqual([]);
+      rev.acceptAll();
+      expect(rev.getContent().map(({ text }) => text)).toEqual([...expected]);
+    }
+  }
+});

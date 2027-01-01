@@ -288,7 +288,7 @@ export const joinedFromBefore = (
   const removedByBatch =
     breaksRemoved?.has(before.position) === true &&
     atPosition?.type.name === "paragraph" &&
-    joinsOnFromBefore(atPosition);
+    (joinsOnFromBefore(atPosition) || breaksRemoved.has(position));
   if (
     before.node.type.name !== "paragraph" ||
     (!joinsOnFromBefore(before.node) && !removedByBatch)
