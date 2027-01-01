@@ -1341,3 +1341,165 @@ test("deleteTableRow re-merges empty vMerge continuations once the occupied cont
     [],
   );
 });
+
+test("insertAfterBlock beside a pending join places after destination, splits non-empty source into inserted paragraph, and places after empty-destination join", async () => {
+  // 1. insertAfterBlock on pending-join destination lands after the joined paragraph.
+  const twoParas = await xml.wordPackage({
+    body: `<w:p><w:r><w:t>alpha</w:t></w:r></w:p><w:p><w:r><w:t>beta</w:t></w:r></w:p>`,
+  });
+  const revDest = await openReviewer(twoParas);
+  const [p0, p1] = rowsOf(revDest);
+  assert.ok(p0 && p1);
+  assert.equal(
+    revDest.applyDocumentOperations(
+      coreBatch(
+        [
+          {
+            id: "m1",
+            type: "mergeBlockWithNext",
+            blockId: p0.id,
+            separator: " ",
+          },
+        ],
+        "tracked-changes",
+      ) as never,
+      { undefinedReferences: "refuse" },
+    ).applied.length,
+    1,
+  );
+  const preDest = await capture(revDest, "tracked-changes");
+  const insDest = {
+    id: "i1",
+    type: "insertAfterBlock",
+    blockId: p1.id,
+    text: "gamma",
+  };
+  assert.equal(
+    revDest.applyDocumentOperations(
+      coreBatch([insDest], "tracked-changes") as never,
+      { undefinedReferences: "refuse" },
+    ).applied.length,
+    1,
+  );
+  assert.deepEqual(
+    await assertSavedOutcome({
+      reopened: await openReviewer(new Uint8Array(await revDest.toBuffer())),
+      pre: preDest,
+      operation: insDest,
+      applied: true,
+      context: "insertAfterBlock on pending-join destination",
+    }),
+    [],
+  );
+
+  // 2. insertAfterBlock on pending-join source with non-empty destination runs
+  // the source prefix into the inserted paragraph before the destination.
+  const revSrc = await openReviewer(twoParas);
+  const [s0, s1] = rowsOf(revSrc);
+  assert.ok(s0 && s1);
+  assert.equal(
+    revSrc.applyDocumentOperations(
+      coreBatch(
+        [
+          {
+            id: "m2",
+            type: "mergeBlockWithNext",
+            blockId: s0.id,
+            separator: " ",
+          },
+        ],
+        "tracked-changes",
+      ) as never,
+      { undefinedReferences: "refuse" },
+    ).applied.length,
+    1,
+  );
+  const preSrc = await capture(revSrc, "tracked-changes");
+  const insSrc = {
+    id: "i2",
+    type: "insertAfterBlock",
+    blockId: s0.id,
+    text: "gamma",
+  };
+  assert.equal(
+    revSrc.applyDocumentOperations(
+      coreBatch([insSrc], "tracked-changes") as never,
+      { undefinedReferences: "refuse" },
+    ).applied.length,
+    1,
+  );
+  assert.deepEqual(
+    await assertSavedOutcome({
+      reopened: await openReviewer(new Uint8Array(await revSrc.toBuffer())),
+      pre: preSrc,
+      operation: insSrc,
+      applied: true,
+      context: "insertAfterBlock on pending-join source",
+    }),
+    [],
+  );
+  // Red: keeping the join unsplit when inserting after the source fails.
+  const unsplit = await xml.wordPackage({
+    body: `<w:p><w:r><w:t>alpha beta</w:t></w:r></w:p><w:p><w:r><w:t>gamma</w:t></w:r></w:p>`,
+  });
+  const { rejected: _rejected, ...preSrcDirect } = preSrc;
+  await assert.rejects(
+    assertSavedOutcome({
+      reopened: await openReviewer(unsplit),
+      pre: { ...preSrcDirect, mode: "direct" },
+      operation: insSrc,
+      applied: true,
+      context: "unsplit join on source insert",
+    }),
+    /block texts differ/u,
+  );
+
+  // 3. insertAfterBlock on pending-join source with empty destination lands after survivor.
+  const emptyDest = await xml.wordPackage({
+    body: `<w:p><w:r><w:t>alpha</w:t></w:r></w:p><w:p/>`,
+  });
+  const revEmpty = await openReviewer(emptyDest);
+  const [e0] = rowsOf(revEmpty);
+  assert.ok(e0);
+  assert.equal(
+    revEmpty.applyDocumentOperations(
+      coreBatch(
+        [
+          {
+            id: "m3",
+            type: "mergeBlockWithNext",
+            blockId: e0.id,
+            separator: "",
+          },
+        ],
+        "tracked-changes",
+      ) as never,
+      { undefinedReferences: "refuse" },
+    ).applied.length,
+    1,
+  );
+  const preEmpty = await capture(revEmpty, "tracked-changes");
+  const insEmpty = {
+    id: "i3",
+    type: "insertAfterBlock",
+    blockId: e0.id,
+    text: "gamma",
+  };
+  assert.equal(
+    revEmpty.applyDocumentOperations(
+      coreBatch([insEmpty], "tracked-changes") as never,
+      { undefinedReferences: "refuse" },
+    ).applied.length,
+    1,
+  );
+  assert.deepEqual(
+    await assertSavedOutcome({
+      reopened: await openReviewer(new Uint8Array(await revEmpty.toBuffer())),
+      pre: preEmpty,
+      operation: insEmpty,
+      applied: true,
+      context: "insertAfterBlock on pending-join source with empty destination",
+    }),
+    [],
+  );
+});
