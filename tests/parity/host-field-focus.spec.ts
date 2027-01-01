@@ -8,6 +8,8 @@ import {
 } from "./parity-fixture";
 
 const HOST_FIELD = "host-search";
+/** Typed well past the moment the editor's own find takes the focus. */
+const TYPED = "abcdefghijklmnopqrst";
 
 /** A host page whose own field opens by a key before the editor sees it. */
 const addHostField = async (page: Page) =>
@@ -42,20 +44,33 @@ const placeCaret = async (page: Page) => {
   await page.evaluate(() => window.__folioParity?.selectFirstWord());
 };
 
+/** Opens and closes the editor's own find, so that it is loaded from then on. */
+const loadOwnFind = async (page: Page) => {
+  const dialog = page.getByTestId("find-replace-dialog");
+  await page.keyboard.press("ControlOrMeta+f");
+  await expect(dialog.locator("input").first()).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+};
+
 // The editor has a search of its own on F, and justifies on J.
 for (const shortcut of ["Meta+f", "Control+f", "Meta+j", "Control+j"]) {
   forEachAdapter(
     `focus: a host field opened with ${shortcut} keeps what is typed next`,
     async (adapter, { page }) => {
       await openEditor(page, adapter);
+      await placeCaret(page);
+      await loadOwnFind(page);
       await addHostField(page);
       await placeCaret(page);
       const before = await documentText(page);
 
       await page.keyboard.press(shortcut);
-      await page.keyboard.type("abc", { delay: 30 });
+      await page.keyboard.type(TYPED, { delay: 30 });
 
-      await expect(page.locator(`#${HOST_FIELD}`)).toHaveValue("abc");
+      await expect(page.locator(`#${HOST_FIELD}`)).toHaveValue(TYPED);
+      await expect(page.locator(`#${HOST_FIELD}`)).toBeFocused();
+      await expect(page.getByTestId("find-replace-dialog")).toHaveCount(0);
       expect(await documentText(page)).toBe(before);
     },
   );
