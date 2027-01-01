@@ -441,6 +441,11 @@ export type FieldRun = RunFormatting & {
   instruction?: string;
   /** Fallback text if field can't be resolved */
   fallback?: string;
+  /**
+   * The saved result with its hidden runs (`w:vanish`), set when only some of
+   * it is hidden: `fallback` then holds the rest.
+   */
+  partlyHiddenResult?: string;
   /** Resultless legacy checkbox painted as a square inline object. */
   resultShape?: "checkbox";
   /** Whether OOXML marked this field as locked (`w:fldLock`). */

@@ -64,10 +64,13 @@ export const isAnchoredImageRun = (run: Run): boolean =>
   run.kind === "image" &&
   (run.position !== undefined || isFloatingImageRun(run));
 
-function hasOnlyHiddenTextRuns(runs: Run[]): boolean {
+function hasOnlyHiddenRuns(runs: Run[]): boolean {
   return (
     runs.length > 0 &&
-    runs.every((run) => run.kind === "text" && run.hidden === true)
+    runs.every(
+      (run) =>
+        (run.kind === "text" || run.kind === "field") && run.hidden === true,
+    )
   );
 }
 
@@ -268,7 +271,7 @@ export function convertParagraphWithListMarker(
   const isFullyHiddenParagraph =
     !detachedWatermarkHost &&
     pmAttrs._sectionProperties === undefined &&
-    (runs.length === 0 || hasOnlyHiddenTextRuns(runs)) &&
+    (runs.length === 0 || hasOnlyHiddenRuns(runs)) &&
     (resolveParagraphMarkFormatting(pmAttrs, options.styleResolver)?.hidden ??
       pmAttrs.defaultTextFormatting?.hidden) === true;
   if (isFullyHiddenParagraph && attrs.listMarker !== undefined) {

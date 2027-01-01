@@ -208,6 +208,7 @@ export type FieldRun = RunFormatting & {
     fieldType: "PAGE" | "NUMPAGES" | "DATE" | "TIME" | "OTHER";
     instruction?: string;
     fallback?: string;
+    partlyHiddenResult?: string;
     resultShape?: "checkbox";
     fldLock?: boolean;
     formula?: readonly FieldFormulaPart[];

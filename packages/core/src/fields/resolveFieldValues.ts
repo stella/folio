@@ -224,6 +224,10 @@ export const noteFieldsSettled = (
     fieldValuesEqual(values, resolveNoteFieldValues(blocks, note, inputs)),
   );
 
+/** A value that only repeats the saved result hides what the result hides. */
+const withoutHiddenText = (run: FieldRun, text: string): string =>
+  text === run.partlyHiddenResult ? (run.fallback ?? "") : text;
+
 const fixedFieldText = (
   run: FieldRun,
   instanceId: number,
@@ -253,7 +257,7 @@ const fixedFieldText = (
     ...(run.fldLock ? { locked: true } : {}),
     ...(run.formula === undefined ? {} : { formula: run.formula }),
   });
-  return { type: "fixed", text };
+  return { type: "fixed", text: withoutHiddenText(run, text) };
 };
 
 /** Where each note's fields are painted: the first page that shows it. */
@@ -395,7 +399,7 @@ export function buildStoryFieldValues({
       run.pmStart,
       readsPage(run, parsed)
         ? { type: "perPage", measureText: text }
-        : { type: "fixed", text },
+        : { type: "fixed", text: withoutHiddenText(run, text) },
     );
   }
   return values;
