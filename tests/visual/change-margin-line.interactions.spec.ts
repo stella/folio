@@ -374,6 +374,68 @@ test("a changed note over two pages has its line on both", async ({ page }) => {
   }
 });
 
+test("a floating table, a hidden row and spaced cells have the line at the changed row", async ({
+  page,
+}) => {
+  const rows = (name: string) => [
+    [paragraph(text(`${name} first`)), paragraph(text("plain"))],
+    [paragraph(text("plain")), paragraph(changed(name))],
+    [paragraph(text("plain")), paragraph(text("plain"))],
+  ];
+  const withProperties = (xml: string, properties: string) =>
+    xml.replace("<w:tblPr>", () => `<w:tblPr>${properties}`);
+  await open(page, HOSTS[0], {
+    body: [
+      paragraph(text("START")),
+      withProperties(
+        table(rows("floating")),
+        '<w:tblpPr w:leftFromText="141" w:rightFromText="141" w:vertAnchor="text" w:horzAnchor="margin" w:tblpX="2400" w:tblpY="300"/>',
+      ),
+      ...Array.from({ length: 8 }, () => paragraph(text("plain"))),
+      table(
+        [[paragraph(changed("unseen")), paragraph(text("x"))], ...rows("row")],
+        "<w:trPr><w:hidden/></w:trPr>",
+      ),
+      paragraph(text("plain")),
+      withProperties(
+        table(rows("spaced")),
+        '<w:tblCellSpacing w:w="120" w:type="dxa"/>',
+      ),
+      paragraph(text("plain")),
+    ].join(""),
+  });
+  await chooseView(page, HOSTS[0], "Simple Markup");
+  const sheet = page.locator(".layout-page").first();
+  await expect(sheet).not.toContainText("old");
+  for (const [label, shown] of [
+    ["screen", sheet],
+    ["paper", (await print(page)).first()],
+  ] as const) {
+    await expect(shown).not.toContainText("unseen");
+    // The tables are what the case is about: floating beside text, and spaced.
+    const [floating, , spaced] = await shown
+      .locator(".layout-table")
+      .evaluateAll((tables) =>
+        tables.map((element) => {
+          const rowTops = [
+            ...element.querySelectorAll(".layout-table-cell"),
+          ].map((cell) => cell.getBoundingClientRect().top);
+          const box = element.getBoundingClientRect();
+          const sheetLeft =
+            element.closest(".layout-page")?.getBoundingClientRect().left ?? 0;
+          return {
+            left: box.left - sheetLeft,
+            gapAbove: Math.min(...rowTops) - box.top,
+          };
+        }),
+      );
+    expect(floating?.left).toBeGreaterThan(200);
+    expect(spaced?.gapAbove).toBeGreaterThan(4);
+    expect((await readPageMargin(page, shown)).lines).toHaveLength(3);
+    await expectLines(page, shown, { atLeast: 3, label });
+  }
+});
+
 test("a table's lower edge is held the same with and without a change", async ({
   page,
 }) => {
