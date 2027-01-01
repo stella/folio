@@ -16,6 +16,7 @@ import {
   openEditor,
 } from "./parity-fixture";
 import type { AdapterFixture } from "./parity-fixture";
+import type { PlaygroundHostProps } from "./playgroundHostProps";
 
 // Headless Chromium hides scrollbars unless told otherwise.
 test.use({ launchOptions: { ignoreDefaultArgs: ["--hide-scrollbars"] } });
@@ -50,9 +51,11 @@ const visibleBand = async (page: Page) =>
     return { top: top + (Number.isNaN(inset) ? 0 : inset), bottom };
   });
 
-const setPlacement = async (page: Page, placement: "row" | "overlay") =>
+type Placement = Parameters<PlaygroundHostProps["setToolbarPlacement"]>[0];
+
+const setPlacement = async (page: Page, placement: Placement) =>
   await page.evaluate((next) => {
-    window.__folioPlayground?.setToolbarPlacement?.(next);
+    globalThis.__folioHostProps?.setToolbarPlacement(next);
   }, placement);
 
 /** Where the pages in view stand, from the top of the visible part. */
@@ -155,7 +158,10 @@ forEachAdapter(
       .first();
     await query.fill("paragraph 4");
     const expectCentredInVisibleBand = async () => {
-      await expectUncovered(page, '[data-find-match-index][data-current="true"]');
+      await expectUncovered(
+        page,
+        '[data-find-match-index][data-current="true"]',
+      );
       const band = await visibleBand(page);
       const matchCenter = await page
         .locator('[data-find-match-index][data-current="true"]')
@@ -228,7 +234,7 @@ forEachAdapter(
     const before = await pageTops(page);
     for (const nextReadOnly of [true, false] as const) {
       await page.evaluate((value) => {
-        window.__folioPlayground?.setReadOnly?.(value);
+        globalThis.__folioHostProps?.setReadOnly(value);
       }, nextReadOnly);
       await waitForStillPages(page);
       if (adapter.name === "react" && nextReadOnly) {
@@ -240,7 +246,8 @@ forEachAdapter(
         expect((await visibleBand(page)).top).toBe(rootTop);
       } else {
         await expect(page.locator(FRAME)).toBeVisible();
-        if (adapter.name === "vue") expect(await pageTops(page)).toEqual(before);
+        if (adapter.name === "vue")
+          expect(await pageTops(page)).toEqual(before);
         expect((await visibleBand(page)).top).toBe(
           await page
             .locator(FRAME)
@@ -484,7 +491,8 @@ forEachAdapter(
         const bar = document.querySelector(frame);
         if (!pageEl || !bar) return null;
         return (
-          pageEl.getBoundingClientRect().top - bar.getBoundingClientRect().bottom
+          pageEl.getBoundingClientRect().top -
+          bar.getBoundingClientRect().bottom
         );
       }, FRAME);
       expect(seen).not.toBeNull();
@@ -602,8 +610,7 @@ forEachAdapter(
       }, FRAME);
     expect(await readTokens()).toEqual({ blur: "16px", tint: "70%" });
     await page.addStyleTag({
-      content:
-        ":root { --soft-surface-blur: 24px; --soft-surface-tint: 85%; }",
+      content: ":root { --soft-surface-blur: 24px; --soft-surface-tint: 85%; }",
     });
     expect(await readTokens()).toEqual({ blur: "24px", tint: "85%" });
     await page.emulateMedia({ contrast: "more", forcedColors: "none" });
@@ -621,7 +628,9 @@ forEachAdapter(
     await expect(veil).toHaveAttribute("aria-hidden", "true");
     const state = await page.evaluate((frame) => {
       const bar = document.querySelector(frame);
-      const veilEl = document.querySelector(`${frame} .folio-toolbar-overlay-veil`);
+      const veilEl = document.querySelector(
+        `${frame} .folio-toolbar-overlay-veil`,
+      );
       const root = document.querySelector("[data-folio-scroll]");
       if (!bar || !veilEl || !root) return null;
       const barRect = bar.getBoundingClientRect();

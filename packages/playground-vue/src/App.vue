@@ -69,6 +69,7 @@ import {
   createCanonicalRoomDemo,
   readCanonicalRoomSeed,
 } from "../../../tests/parity/canonicalRoomDemo";
+import type { PlaygroundHostProps } from "../../../tests/parity/playgroundHostProps";
 import { buildFindNotificationBridge } from "./findNotificationBridge";
 import type { FindNotificationBridge } from "./findNotificationBridge";
 import type { FolioParityBridge } from "./parityBridge";
@@ -83,10 +84,6 @@ declare global {
   var __folioPlayground:
     | {
         getEditorRef: () => DocxEditorRef | null;
-        /** Host props a spec changes while the document stays open. */
-        setToolbarPlacement: (placement: "row" | "overlay") => void;
-        setMode: (mode: EditorMode) => void;
-        setReadOnly: (readOnly: boolean) => void;
       }
     | undefined;
   // eslint-disable-next-line no-var
@@ -130,18 +127,15 @@ const collaboration = shallowRef<DocxEditorCollaboration | undefined>(
 
 onMounted(() => {
   void loadFromQuery();
-  globalThis.__folioPlayground = {
-    getEditorRef: () => editorRef.value,
+  globalThis.__folioPlayground = { getEditorRef: () => editorRef.value };
+  globalThis.__folioHostProps = {
     setToolbarPlacement: (placement) => {
       toolbarPlacement.value = placement;
-    },
-    setMode: (mode) => {
-      editorMode.value = mode;
     },
     setReadOnly: (next) => {
       readOnly.value = next;
     },
-  };
+  } satisfies PlaygroundHostProps;
   globalThis.__folioCanonical = buildCanonicalBridge(() => editorRef.value);
   globalThis.__folioCanonicalReady = true;
   globalThis.__folioScrollParity = scrollParityHost;
@@ -160,6 +154,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   globalThis.__folioPlayground = undefined;
+  globalThis.__folioHostProps = undefined;
   globalThis.__folioCanonicalReady = false;
   globalThis.__folioCanonical = undefined;
   globalThis.__folioParity = undefined;

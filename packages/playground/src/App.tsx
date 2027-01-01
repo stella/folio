@@ -45,6 +45,7 @@ export type { FolioParityBridge } from "../../../scripts/parity/bridge-contract"
 
 import { buildCanonicalBridge } from "../../../tests/parity/canonicalBridge";
 import { recordCanonicalFuzzError } from "../../../tests/parity/canonicalFuzzErrors";
+import type { PlaygroundHostProps } from "../../../tests/parity/playgroundHostProps";
 import { browserTestBridge } from "../../../tests/visual/browserTestBridge";
 import { CollaborationApp } from "./CollaborationApp";
 import {
@@ -86,10 +87,6 @@ declare global {
   var __folioPlayground:
     | {
         getEditorRef: () => DocxEditorRef | null;
-        /** Host props a spec changes while the document stays open. */
-        setToolbarPlacement?: (placement: "row" | "overlay") => void;
-        setMode?: (mode: EditorMode) => void;
-        setReadOnly?: (readOnly: boolean) => void;
       }
     | undefined;
   // Parity harness hook: locally installed reference-renderer fonts are
@@ -949,10 +946,11 @@ const DocumentPlayground = () => {
     globalThis.__folioBrowserTestBridge = browserTestBridge;
     globalThis.__folioPlayground = {
       getEditorRef: () => editorRef.current,
-      setToolbarPlacement,
-      setMode: setEditorMode,
-      setReadOnly,
     };
+    globalThis.__folioHostProps = {
+      setToolbarPlacement,
+      setReadOnly,
+    } satisfies PlaygroundHostProps;
     globalThis.__folioCanonical = buildCanonicalBridge(() => editorRef.current);
     globalThis.__folioCanonicalReady = true;
     globalThis.__folioScrollParity = scrollParityHost;
@@ -964,6 +962,7 @@ const DocumentPlayground = () => {
     return () => {
       globalThis.__folioBrowserTestBridge = undefined;
       globalThis.__folioPlayground = undefined;
+      globalThis.__folioHostProps = undefined;
       globalThis.__folioCanonicalReady = false;
       globalThis.__folioCanonical = undefined;
       globalThis.__folioParity = undefined;

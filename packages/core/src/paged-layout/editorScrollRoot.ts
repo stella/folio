@@ -31,8 +31,13 @@ export const setEditorScrollInset = (
 /** Arm a one-shot overlay caret reveal for the scroll root owning `target`. */
 export const armOverlayCaretReveal = (target: HTMLElement | null): void => {
   for (let node = target; node; node = node.parentElement) {
-    const root = overlayHostToScroll.get(node) ?? (measuredScrollInsets.has(node) ? node : null);
-    if (root) { armedOverlayCaretReveal.add(root); return; }
+    const root =
+      overlayHostToScroll.get(node) ??
+      (measuredScrollInsets.has(node) ? node : null);
+    if (root) {
+      armedOverlayCaretReveal.add(root);
+      return;
+    }
   }
 };
 

@@ -476,7 +476,10 @@ export function handleVisualLineKeyDown(
     const { height: visibleHeight } = getEditorViewport(root);
     if (visibleHeight <= 0) return false;
     const currentRect = currentLine.getBoundingClientRect();
-    const stepPx = Math.max(1, visibleHeight - Math.max(currentRect.height, 16));
+    const stepPx = Math.max(
+      1,
+      visibleHeight - Math.max(currentRect.height, 16),
+    );
     pageDelta = event.key === "PageDown" ? stepPx : -stepPx;
     const targetY = currentRect.top + pageDelta;
     let lo = 0;
@@ -490,7 +493,8 @@ export function handleVisualLineKeyDown(
       lo > 0 ? allLines[lo - 1]!.getBoundingClientRect().top : null;
     const currTop = allLines[lo]!.getBoundingClientRect().top;
     targetIndex =
-      prevTop !== null && Math.abs(prevTop - targetY) < Math.abs(currTop - targetY)
+      prevTop !== null &&
+      Math.abs(prevTop - targetY) < Math.abs(currTop - targetY)
         ? lo - 1
         : lo;
   }

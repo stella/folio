@@ -1,13 +1,14 @@
-import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 
-GlobalRegistrator.register();
-
-import { afterAll, describe, expect, test } from "bun:test";
-
+import { acquireHarnessDom } from "../../../../test/harnessDom";
 import { getEditorScrollInset } from "../paged-layout/editorScrollRoot";
 import { observeToolbarOverlay } from "./observeToolbarOverlay";
 
-afterAll(() => GlobalRegistrator.unregister());
+let releaseDom: ReturnType<typeof acquireHarnessDom>;
+beforeAll(() => {
+  releaseDom = acquireHarnessDom();
+});
+afterAll(() => releaseDom());
 
 describe("observeToolbarOverlay", () => {
   test("excludes horizontal borders from the measured scrollbar width and caches inset", () => {

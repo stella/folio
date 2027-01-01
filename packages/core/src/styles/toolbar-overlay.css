@@ -17,11 +17,19 @@
   --folio-toolbar-edge: var(--soft-surface-edge, 100%);
   --folio-toolbar-fade: var(--soft-surface-fade, 0px);
   --folio-toolbar-veil-tint: var(--soft-veil-tint, 75%);
-  --folio-toolbar-shadow: var(--soft-surface-shadow, 0 1px 2px rgb(0 0 0 / 0.05), 0 6px 20px rgb(0 0 0 / 0.08));
+  --folio-toolbar-shadow: var(
+    --soft-surface-shadow,
+    0 1px 2px rgb(0 0 0 / 0.05),
+    0 6px 20px rgb(0 0 0 / 0.08)
+  );
 }
 
 .dark .folio-toolbar-overlay {
-  --folio-toolbar-shadow: var(--soft-surface-shadow, 0 1px 2px rgb(0 0 0 / 0.2), 0 6px 20px rgb(0 0 0 / 0.3));
+  --folio-toolbar-shadow: var(
+    --soft-surface-shadow,
+    0 1px 2px rgb(0 0 0 / 0.2),
+    0 6px 20px rgb(0 0 0 / 0.3)
+  );
 }
 
 @supports (

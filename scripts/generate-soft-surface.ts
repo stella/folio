@@ -10,17 +10,21 @@
  *   bun scripts/generate-soft-surface.ts refresh <version>
  */
 
+import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { spawnSync } from "node:child_process";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const VENDOR_DIR = path.join(ROOT, "vendor/stll-ui");
 const MANIFEST_PATH = path.join(VENDOR_DIR, "manifest.json");
-const TARGET_CSS = path.join(ROOT, "packages/core/src/styles/toolbar-overlay.css");
+const TARGET_CSS = path.join(
+  ROOT,
+  "packages/core/src/styles/toolbar-overlay.css",
+);
 
-const BEGIN_MARKER = "/* BEGIN GENERATED SOFT SURFACE TOKENS — do not edit; run `bun run generate:soft-surface` */";
+const BEGIN_MARKER =
+  "/* BEGIN GENERATED SOFT SURFACE TOKENS — do not edit; run `bun run generate:soft-surface` */";
 const END_MARKER = "/* END GENERATED SOFT SURFACE TOKENS */";
 
 type VendorManifest = {
@@ -44,7 +48,8 @@ const extractBlock = (css: string, headerPattern: RegExp): string => {
     throw new Error(`Missing expected CSS block: ${String(headerPattern)}`);
   }
   const openBrace = css.indexOf("{", match.index + match[0].length - 1);
-  if (openBrace < 0) throw new Error(`Missing opening brace for ${String(headerPattern)}`);
+  if (openBrace < 0)
+    throw new Error(`Missing opening brace for ${String(headerPattern)}`);
   let depth = 0;
   for (let i = openBrace; i < css.length; i += 1) {
     const ch = css[i];
@@ -58,7 +63,10 @@ const extractBlock = (css: string, headerPattern: RegExp): string => {
 };
 
 const extractVar = (block: string, name: string): string => {
-  const re = new RegExp(`${name.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&")}\\s*:\\s*([^;]+);`, "u");
+  const re = new RegExp(
+    `${name.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&")}\\s*:\\s*([^;]+);`,
+    "u",
+  );
   const match = re.exec(block);
   if (!match?.[1]) {
     throw new Error(`Missing CSS custom property ${name}`);
@@ -75,10 +83,16 @@ const resolveShadowValue = (raw: string): string =>
 const parseTokens = (softCss: string, shadowsCss: string) => {
   const layerBlock = extractBlock(softCss, /@layer components\s*\{/u);
   const baseRoot = extractBlock(layerBlock, /:root\s*\{/u);
-  const supportsBlock = extractBlock(layerBlock, /@supports\s*\([^)]*backdrop-filter[\s\S]*?\{/u);
+  const supportsBlock = extractBlock(
+    layerBlock,
+    /@supports\s*\([^)]*backdrop-filter[\s\S]*?\{/u,
+  );
   const supportsRoot = extractBlock(supportsBlock, /:root\s*\{/u);
   const supportsDark = extractBlock(supportsBlock, /\.dark\s*\{/u);
-  const solidMedia = extractBlock(layerBlock, /@media print,\s*\(prefers-reduced-transparency:\s*reduce\)\s*\{/u);
+  const solidMedia = extractBlock(
+    layerBlock,
+    /@media print,\s*\(prefers-reduced-transparency:\s*reduce\)\s*\{/u,
+  );
   const solidRule = extractBlock(solidMedia, /:root,\s*\.dark\s*\{/u);
 
   const shadowsBase = extractBlock(shadowsCss, /@layer base\s*\{/u);
@@ -93,8 +107,12 @@ const parseTokens = (softCss: string, shadowsCss: string) => {
       edge: extractVar(baseRoot, "--soft-surface-edge"),
       fade: extractVar(baseRoot, "--soft-surface-fade"),
       veilTint: extractVar(baseRoot, "--soft-veil-tint"),
-      shadowLight: resolveShadowValue(extractVar(shadowsRoot, "--elevation-float")),
-      shadowDark: resolveShadowValue(extractVar(shadowsDark, "--elevation-float")),
+      shadowLight: resolveShadowValue(
+        extractVar(shadowsRoot, "--elevation-float"),
+      ),
+      shadowDark: resolveShadowValue(
+        extractVar(shadowsDark, "--elevation-float"),
+      ),
     },
     supports: {
       blur: extractVar(supportsRoot, "--soft-surface-blur"),
@@ -117,6 +135,12 @@ const parseTokens = (softCss: string, shadowsCss: string) => {
   };
 };
 
+/** One shadow a line, as the formatter keeps the stylesheet. */
+const renderShadow = (layers: string): string =>
+  ["--soft-surface-shadow", ...layers.split(", ")]
+    .map((part) => `\n    ${part}`)
+    .join(",");
+
 const renderGeneratedSection = (
   manifest: VendorManifest,
   tokens: ReturnType<typeof parseTokens>,
@@ -129,11 +153,13 @@ const renderGeneratedSection = (
   --folio-toolbar-edge: var(--soft-surface-edge, ${tokens.base.edge});
   --folio-toolbar-fade: var(--soft-surface-fade, ${tokens.base.fade});
   --folio-toolbar-veil-tint: var(--soft-veil-tint, ${tokens.base.veilTint});
-  --folio-toolbar-shadow: var(--soft-surface-shadow, ${tokens.base.shadowLight});
+  --folio-toolbar-shadow: var(${renderShadow(tokens.base.shadowLight)}
+  );
 }
 
 .dark .folio-toolbar-overlay {
-  --folio-toolbar-shadow: var(--soft-surface-shadow, ${tokens.base.shadowDark});
+  --folio-toolbar-shadow: var(${renderShadow(tokens.base.shadowDark)}
+  );
 }
 
 @supports (
@@ -183,9 +209,18 @@ const assertNoHandWrittenLiterals = (css: string): void => {
   const end = css.indexOf(END_MARKER);
   const outside = `${css.slice(0, start)}\n${css.slice(end + END_MARKER.length)}`;
   const forbidden: Array<[RegExp, string]> = [
-    [/--folio-toolbar-(?:blur|saturation|tint|edge|fade|veil-tint)\s*:/u, "hand-written toolbar blur/tint token outside generated block"],
-    [/--folio-toolbar-shadow\s*:(?!\s*none\s*;)/u, "hand-written toolbar shadow literal outside generated block"],
-    [/backdrop-filter\s*:\s*[^;]*(?:\d+px|\d+%)/u, "hand-written backdrop-filter literal outside generated block"],
+    [
+      /--folio-toolbar-(?:blur|saturation|tint|edge|fade|veil-tint)\s*:/u,
+      "hand-written toolbar blur/tint token outside generated block",
+    ],
+    [
+      /--folio-toolbar-shadow\s*:(?!\s*none\s*;)/u,
+      "hand-written toolbar shadow literal outside generated block",
+    ],
+    [
+      /backdrop-filter\s*:\s*[^;]*(?:\d+px|\d+%)/u,
+      "hand-written backdrop-filter literal outside generated block",
+    ],
   ];
   for (const [pattern, reason] of forbidden) {
     if (pattern.test(outside)) {
@@ -199,7 +234,9 @@ const verifyManifestAndRead = (): {
   softCss: string;
   shadowsCss: string;
 } => {
-  const manifest = JSON.parse(readFileSync(MANIFEST_PATH, "utf8")) as VendorManifest;
+  const manifest = JSON.parse(
+    readFileSync(MANIFEST_PATH, "utf8"),
+  ) as VendorManifest;
   const contents: Record<string, string> = {};
   for (const [filename, meta] of Object.entries(manifest.files)) {
     const filePath = path.join(VENDOR_DIR, filename);
@@ -215,7 +252,9 @@ const verifyManifestAndRead = (): {
   const softCss = contents["soft-surface.css"];
   const shadowsCss = contents["shadows.css"];
   if (!softCss || !shadowsCss) {
-    throw new Error("vendor/stll-ui/manifest.json must list soft-surface.css and shadows.css");
+    throw new Error(
+      "vendor/stll-ui/manifest.json must list soft-surface.css and shadows.css",
+    );
   }
   return { manifest, softCss, shadowsCss };
 };
@@ -226,7 +265,9 @@ const refreshFromRegistry = async (version: string): Promise<void> => {
   }
   const metaRes = await fetch(`https://registry.npmjs.org/@stll/ui/${version}`);
   if (!metaRes.ok) {
-    throw new Error(`Failed to fetch @stll/ui@${version} metadata: HTTP ${String(metaRes.status)}`);
+    throw new Error(
+      `Failed to fetch @stll/ui@${version} metadata: HTTP ${String(metaRes.status)}`,
+    );
   }
   const meta = (await metaRes.json()) as {
     license?: string;
@@ -235,11 +276,15 @@ const refreshFromRegistry = async (version: string): Promise<void> => {
   const tarballUrl = meta.dist?.tarball;
   const expectedIntegrity = meta.dist?.integrity;
   if (!tarballUrl || !expectedIntegrity) {
-    throw new Error(`Missing dist.tarball or dist.integrity for @stll/ui@${version}`);
+    throw new Error(
+      `Missing dist.tarball or dist.integrity for @stll/ui@${version}`,
+    );
   }
   const tgzRes = await fetch(tarballUrl);
   if (!tgzRes.ok) {
-    throw new Error(`Failed to download ${tarballUrl}: HTTP ${String(tgzRes.status)}`);
+    throw new Error(
+      `Failed to download ${tarballUrl}: HTTP ${String(tgzRes.status)}`,
+    );
   }
   const tgzBytes = Buffer.from(await tgzRes.arrayBuffer());
   const actualIntegrity = sha512Sri(tgzBytes);
@@ -251,7 +296,9 @@ const refreshFromRegistry = async (version: string): Promise<void> => {
   const extract = (entry: string): Buffer => {
     const out = spawnSync("tar", ["-xOz", entry], { input: tgzBytes });
     if (out.status !== 0) {
-      throw new Error(`Failed to extract ${entry} from tarball: ${out.stderr.toString("utf8")}`);
+      throw new Error(
+        `Failed to extract ${entry} from tarball: ${out.stderr.toString("utf8")}`,
+      );
     }
     return out.stdout;
   };
@@ -284,7 +331,9 @@ const mode = process.argv[2] ?? "check";
 if (mode === "refresh") {
   const version = process.argv[3];
   if (!version) {
-    console.error("Usage: bun scripts/generate-soft-surface.ts refresh <version>");
+    console.error(
+      "Usage: bun scripts/generate-soft-surface.ts refresh <version>",
+    );
     process.exit(1);
   }
   await refreshFromRegistry(version);
@@ -295,7 +344,9 @@ if (mode === "refresh") {
   );
   assertNoHandWrittenLiterals(next);
   writeFileSync(TARGET_CSS, next);
-  console.log(`Refreshed vendor/stll-ui from @stll/ui@${manifest.version} and updated toolbar-overlay.css`);
+  console.log(
+    `Refreshed vendor/stll-ui from @stll/ui@${manifest.version} and updated toolbar-overlay.css`,
+  );
 } else if (mode === "write") {
   const { manifest, softCss, shadowsCss } = verifyManifestAndRead();
   const next = spliceGenerated(
@@ -304,7 +355,9 @@ if (mode === "refresh") {
   );
   assertNoHandWrittenLiterals(next);
   writeFileSync(TARGET_CSS, next);
-  console.log(`Generated soft-surface tokens from @stll/ui@${manifest.version}`);
+  console.log(
+    `Generated soft-surface tokens from @stll/ui@${manifest.version}`,
+  );
 } else if (mode === "check") {
   const { manifest, softCss, shadowsCss } = verifyManifestAndRead();
   const current = readFileSync(TARGET_CSS, "utf8");
@@ -319,8 +372,12 @@ if (mode === "refresh") {
     );
     process.exit(1);
   }
-  console.log(`Soft-surface tokens are up to date (@stll/ui@${manifest.version})`);
+  console.log(
+    `Soft-surface tokens are up to date (@stll/ui@${manifest.version})`,
+  );
 } else {
-  console.error(`Unknown mode "${mode}". Use check, write, or refresh <version>.`);
+  console.error(
+    `Unknown mode "${mode}". Use check, write, or refresh <version>.`,
+  );
   process.exit(1);
 }
