@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { ZipArchive } from "@stll/docx-core/zip";
 import {
   createFolioAITextRangeHandle,
   FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
@@ -16,6 +17,7 @@ import { renderFixtureSpec } from "./consumer-scenarios/support/fixture-render";
 import { coreBatch } from "./consumer-scenarios/support/operations.ts";
 import {
   capture,
+  resolvedState,
   rowsOf,
   withLiveMintedIds,
   withoutMintedIds,
@@ -85,6 +87,25 @@ test("saved-only comment loss fails the edit outcome check", async () => {
       operation,
       applied: true,
       context: "corrupted save",
+    }),
+    /comment/u,
+  );
+
+  // A document right after the first save whose reopen + second save drops the
+  // comment must still fail assertSavedOutcome.
+  const reopenedIntact = await openReviewer(saved);
+  const badSecondSave = Object.assign(
+    Object.create(Object.getPrototypeOf(reopenedIntact)),
+    reopenedIntact,
+    { toBuffer: async () => original },
+  ) as typeof reopenedIntact;
+  await assert.rejects(
+    assertSavedOutcome({
+      reopened: badSecondSave,
+      pre,
+      operation: { ...operation, id: "op-1" },
+      applied: true,
+      context: "corrupted second save",
     }),
     /comment/u,
   );
@@ -787,4 +808,22 @@ test("only a repeat of the target binding receives the same replacement", () => 
     [...updates],
     [["00000003", { before: "old", after: "new" }]],
   );
+});
+
+test("cached resolvedState accepts a strongly compressed binary part", async () => {
+  const zip = await ZipArchive.read(await plainDocument());
+  zip.set("word/media/image1.bin", new Uint8Array(5 * 1024 * 1024));
+  zip.set("word/media/padding.bin", new Uint8Array(32 * 1024), {
+    compression: "store",
+  });
+  const bytes = await zip.generate();
+  const cache = new Map();
+  const state = await resolvedState({
+    bytes,
+    resolution: "accept",
+    scope: { type: "document", story: { type: "main" } },
+    cache,
+  });
+  assert.ok(state.rows.length > 0);
+  assert.equal(cache.size, 1);
 });
