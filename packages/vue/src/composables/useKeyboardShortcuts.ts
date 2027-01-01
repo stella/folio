@@ -12,6 +12,7 @@
 
 import { onBeforeUnmount, onMounted, type Ref } from "vue";
 
+import { isPressTakenByHost } from "@stll/folio-core/controller/focusOutside";
 import { isKeydownInShortcutScope } from "@stll/folio-core/managers/editorShortcuts";
 import type { KeyboardShortcutScope } from "@stll/folio-core/managers/editorShortcuts";
 
@@ -45,16 +46,15 @@ export type UseKeyboardShortcutsOptions = {
 
 export function useKeyboardShortcuts(opts: UseKeyboardShortcutsOptions) {
   function handleKeyDown(e: KeyboardEvent) {
-    const inScope = isKeydownInShortcutScope(e, {
-      scope: opts.scope(),
-      roots: opts.roots.map((root) => root.value),
-    });
+    const roots = opts.roots.map((root) => root.value);
+    const inScope = isKeydownInShortcutScope(e, { scope: opts.scope(), roots });
     if (!inScope) return;
 
     // Zoom shortcuts (Ctrl+=/Ctrl+-/Ctrl+0)
     opts.handleZoomKeyDown(e);
 
     if (!(e.ctrlKey || e.metaKey)) return;
+    if (isPressTakenByHost(e, roots)) return;
     if (e.key === "o") {
       // Leave Cmd+O for the browser when Open is disabled or unhandled.
       if (!opts.showFileOpen?.() || !opts.onOpenDocument) return;

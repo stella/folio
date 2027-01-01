@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef } from "react";
 import type { RefObject } from "react";
 
+import { isPressTakenByHost } from "@stll/folio-core/controller/focusOutside";
 import {
   classifyEditorKeydown,
   deleteSelectedTable,
@@ -105,9 +106,12 @@ export function useKeyboardShortcuts({
     };
 
     const handleKeyDown = (e: KeyboardEvent) => {
+      const rootElements = callbacksRef.current.roots.map(
+        (root) => root.current,
+      );
       const inScope = isKeydownInShortcutScope(e, {
         scope,
-        roots: callbacksRef.current.roots.map((root) => root.current),
+        roots: rootElements,
       });
       if (!inScope) {
         return;
@@ -125,6 +129,8 @@ export function useKeyboardShortcuts({
           handleDeleteSelectedTable(e);
           return;
         case "openFind":
+          // That host opened a search of its own.
+          if (isPressTakenByHost(e, rootElements)) return;
           e.preventDefault();
           callbacksRef.current.findReplace.openFind(readFindSelectionSeed());
           return;

@@ -59,6 +59,7 @@ import { CanonicalSessionRefusalError } from "@stll/folio-core/controller/canoni
 import { paintCommittedLine } from "@stll/folio-core/controller/committedLinePaint";
 import { createDisplayListPainterLoader } from "@stll/folio-core/controller/deferredDisplayListPainter";
 import { createDocumentChangeNotifiers } from "@stll/folio-core/controller/documentChangeNotification";
+import { isFocusOutside } from "@stll/folio-core/controller/focusOutside";
 import {
   createFolioEditor,
   readInternalFolioEditor,
@@ -5510,6 +5511,12 @@ export const PagedEditor: React.ForwardRefExoticComponent<
           e.target instanceof HTMLElement &&
           e.target.closest("[data-hf-r-id], [data-note-kind][data-note-id]")
         ) {
+          return;
+        }
+
+        // The host may have answered this press by focusing a field of its
+        // own; what is typed next belongs there.
+        if (containerRef.current && isFocusOutside(containerRef.current)) {
           return;
         }
 
