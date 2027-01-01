@@ -178,17 +178,17 @@ export function paragraphToRuns(
 
   /** What shows of a field's saved result, when it holds runs of its own. */
   const fieldResultVisibility = (field: PMNode): FieldResultVisibility => {
-    let visible = "";
-    let holdsHidden = false;
+    const shown: string[] = [];
+    const hidden: string[] = [];
     field.descendants((child) => {
       const token = getInlineDisplayToken(child);
       if (token === null) return true;
-      if (token === "") return false;
-      if (isHiddenText(child.marks)) holdsHidden = true;
-      else visible += token;
+      if (token !== "")
+        (isHiddenText(child.marks) ? hidden : shown).push(token);
       return false;
     });
-    if (!holdsHidden) return { type: "shown" };
+    if (hidden.length === 0) return { type: "shown" };
+    const visible = shown.join("");
     return visible === "" ? { type: "hidden" } : { type: "partly", visible };
   };
 
@@ -586,7 +586,7 @@ export function paragraphToRuns(
           ? fieldResultVisibility(child)
           : { type: fieldFormatting.hidden ? "hidden" : "shown" };
       const result =
-        _options.numberedRefResults?.get(child) ?? attrs.displayText ?? "";
+        _options.numberedRefResults?.get(child) ?? attrs.displayText;
       const partlyHidden =
         visibility.type === "partly" && result === attrs.displayText;
       const run: FieldRun = {

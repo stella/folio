@@ -900,7 +900,6 @@
     "typescript(strict-boolean-expressions) df6e625fe7643ccb": 1
   },
   "packages/core/src/layout-bridge/convert/paragraphRuns.ts": {
-    "typescript(no-unnecessary-condition) 39ee2e95aaad6f1d": 1,
     "typescript(no-unnecessary-condition) 6ce5f4415e3111ff": 1,
     "typescript(strict-boolean-expressions) 24d788fc2f85bd28": 1
   },
