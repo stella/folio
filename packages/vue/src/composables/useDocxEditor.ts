@@ -539,6 +539,8 @@ export type UseDocxEditorReturn = {
    * is loaded or set, never by an edit.
    */
   sourceBuffer: Readonly<Ref<ArrayBuffer | null>>;
+  /** Changes with every document loaded or set, equal ones too; never by an edit. */
+  loadSequence: Readonly<Ref<number>>;
   /**
    * Width in pixels of the first section's text column, for the hidden editor
    * to lay out its content at; 0 before the first layout pass.
@@ -652,9 +654,9 @@ export function useDocxEditor(
     return (model && readModel(model).package.styles) ?? null;
   };
   const sourceBuffer = shallowRef<ArrayBuffer | null>(null);
-  // Per-load identity for the hidden-editor manager: advanced on every document
-  // swap, unchanged across internal edits (not reactive; read at sync time).
-  let loadSequence = 0;
+  // Per-load identity, also for the hidden-editor manager: advanced on every
+  // document swap, unchanged across internal edits.
+  const loadSequence = ref(0);
   let destroyed = false;
   /** What the open document was loaded from; null before the first. */
   let openedSource: DocxInput | Document | null = null;
@@ -1125,7 +1127,7 @@ export function useDocxEditor(
     onSessionRefusal: (message, ground, error) => {
       onError?.(error ?? new CanonicalSessionRefusalError({ ground, message }));
     },
-    getDocumentIdentity: () => String(loadSequence),
+    getDocumentIdentity: () => String(loadSequence.value),
     getDocumentContext: () => docModel.value,
     getLaidOutFlow: () =>
       laidOutFlow?.layout === layout.value ? laidOutFlow : null,
@@ -1233,7 +1235,7 @@ export function useDocxEditor(
 
   function beginOpening({ state, layOut }: BeginOpeningOptions) {
     openingLayout.open({
-      documentIdentity: String(loadSequence),
+      documentIdentity: String(loadSequence.value),
       fonts: waitForInitialLayoutFonts(docModel.value, state.doc),
       preview: (finish) => {
         const show = openingPreview?.();
@@ -1360,13 +1362,13 @@ export function useDocxEditor(
   }
 
   function remountForNewDocument(): void {
-    openingLayout.close(String(loadSequence));
+    openingLayout.close(String(loadSequence.value));
     // A new document is a truly external swap: tear the view down and rebuild it
     // so the seed state + initial layout run fresh, and advance the load
     // identity the hidden-editor manager compares on its next sync. The freshly
     // loaded document has no unsaved edits yet (mirrors React clearing its dirty
     // signals on document reset).
-    loadSequence += 1;
+    loadSequence.value += 1;
     // Keep the previous layout during parsing. Once a replacement commits,
     // the old pages no longer describe the document waiting for fonts.
     layout.value = null;
@@ -1721,7 +1723,7 @@ export function useDocxEditor(
     if (pagesContainer.value) {
       releaseDisplayPageResources(pagesContainer.value);
     }
-    openingLayout.close(String(loadSequence));
+    openingLayout.close(String(loadSequence.value));
     scheduler.dispose();
     manager.destroyView();
     changeNotifiers.cancelAll();
@@ -1762,6 +1764,7 @@ export function useDocxEditor(
     readDocumentModel,
     preparePrint,
     sourceBuffer,
+    loadSequence,
     hiddenEditorWidth,
     layout,
     blocks,

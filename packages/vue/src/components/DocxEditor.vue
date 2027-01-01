@@ -349,6 +349,7 @@
                 <PassageHighlightOverlay
                   :range="passageHighlightRange"
                   :get-pages-container="() => pagesRef"
+                  :get-doc="() => editorView?.state.doc ?? null"
                   :zoom="zoom"
                   :layout="layout"
                   :blocks="blocks"
@@ -1013,6 +1014,7 @@ const {
   layout,
   modelDocument,
   sourceBuffer,
+  loadSequence,
   hiddenEditorWidth,
   blocks,
   measures,
@@ -1140,6 +1142,14 @@ watch(editorState, (next, prev) => {
     passageHighlightRange.value = null;
   }
 });
+// Another document, even an equal one, starts without the last one's highlight.
+watch(
+  loadSequence,
+  () => {
+    passageHighlightRange.value = null;
+  },
+  { flush: "sync" },
+);
 
 const activeStory = computed(() =>
   resolveActiveEditorStory({
