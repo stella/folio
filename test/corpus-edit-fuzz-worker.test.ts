@@ -841,3 +841,34 @@ test("cached resolvedState accepts a strongly compressed binary part", async () 
   assert.ok(state.rows.length > 0);
   assert.equal(cache.size, 1);
 });
+
+test("replaceInBlock beside a footnote reference fails assertSavedOutcome when the footnote is lost", async () => {
+  const original = await xml.wordPackage({
+    body: `<w:p><w:r><w:t>alpha </w:t></w:r><w:r><w:footnoteReference w:id="1"/></w:r></w:p>`,
+    footnotes: `<w:footnote w:id="1"><w:p><w:r><w:t>note</w:t></w:r></w:p></w:footnote>`,
+  });
+  const reviewer = await openReviewer(original);
+  const block = rowsOf(reviewer)[0];
+  assert.ok(block);
+  const operation = {
+    id: "op-1",
+    type: "replaceInBlock",
+    blockId: block.id,
+    find: "alpha",
+    replace: "beta",
+  };
+  const pre = await capture(reviewer, "direct");
+  const droppedNote = await xml.wordPackage({
+    body: `<w:p><w:r><w:t>beta </w:t></w:r></w:p>`,
+  });
+  await assert.rejects(
+    assertSavedOutcome({
+      reopened: await openReviewer(droppedNote),
+      pre,
+      operation,
+      applied: true,
+      context: "replaceInBlock dropped adjacent footnote",
+    }),
+    /\[\^1\]/u,
+  );
+});
