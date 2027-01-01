@@ -238,3 +238,298 @@ export async function openFixtureWithFixedClock(work: () => Promise<unknown>) {
     clock.mockRestore();
   }
 }
+
+const containsSecret = (value: unknown, secret: string): boolean => {
+  const seen = new WeakSet<object>();
+  const walk = (node: unknown): boolean => {
+    if (typeof node === "string") return node.includes(secret);
+    if (node === null || typeof node !== "object") return false;
+    if (seen.has(node)) return false;
+    seen.add(node);
+    if (node instanceof Error) {
+      if (
+        node.message.includes(secret) ||
+        (node.stack?.includes(secret) ?? false) ||
+        node.name.includes(secret)
+      )
+        return true;
+      if (walk(node.cause)) return true;
+    }
+    if (Array.isArray(node)) return node.some(walk);
+    for (const key of Object.keys(node)) {
+      if (key.includes(secret)) return true;
+      if (walk(Reflect.get(node, key))) return true;
+    }
+    return false;
+  };
+  return walk(value);
+};
+
+type LeakageAdapter = {
+  render: (
+    buffer: ArrayBuffer,
+    options?: {
+      password?: string;
+      requestPassword?: (request: {
+        reason: "required" | "incorrect" | "timeout";
+        signal: AbortSignal;
+      }) => string | null | Promise<string | null>;
+    },
+  ) => Promise<void>;
+  flush: (work: () => Promise<void>) => Promise<void>;
+  errors: Error[];
+};
+
+export const checkPasswordNoLeakage = async ({
+  render,
+  flush,
+  errors,
+}: LeakageAdapter) => {
+  const secret = "FOLIO-DISTINCTIVE-PASS-9f8e7d6c5b4a";
+  const rightDoc = await createDocx(
+    createEmptyDocument({ initialText: "Unlocked" }),
+  );
+  const wrongDoc = await createDocx(
+    createEmptyDocument({ initialText: "Wrong target" }),
+  );
+  const unsupportedDoc = new ArrayBuffer(9);
+  const corruptDoc = new ArrayBuffer(4);
+
+  const logs: unknown[] = [];
+  const storageWrites: unknown[] = [];
+  const roomMessages: unknown[] = [];
+  const consoleSpies = (
+    ["log", "info", "warn", "error", "debug"] as const
+  ).map((level) =>
+    spyOn(console, level).mockImplementation((...args: unknown[]) => {
+      logs.push(args);
+    }),
+  );
+  const storageSpies = [
+    spyOn(Storage.prototype, "setItem").mockImplementation(
+      (key: string, value: string) => {
+        storageWrites.push([key, value]);
+      },
+    ),
+  ];
+  const bcSpy =
+    typeof BroadcastChannel !== "undefined"
+      ? spyOn(BroadcastChannel.prototype, "postMessage").mockImplementation(
+          (message: unknown) => {
+            roomMessages.push(message);
+          },
+        )
+      : undefined;
+
+  const open = spyOn(loading, "openEditorDocx").mockImplementation(
+    async (input, options) => {
+      if (input === rightDoc) {
+        if (options?.password !== secret)
+          return Result.err(
+            new DocxEncryptionError({
+              code: options?.password
+                ? codes.PASSWORD_INVALID
+                : codes.PASSWORD_REQUIRED,
+              message: "Password required",
+            }),
+          );
+        const result = await openOwnedCanonicalDocx(input);
+        if (result.isOk()) protectDocument(result.value.document);
+        return result;
+      }
+      if (input === wrongDoc) {
+        return Result.err(
+          new DocxEncryptionError({
+            code: options?.password
+              ? codes.PASSWORD_INVALID
+              : codes.PASSWORD_REQUIRED,
+            message: "Incorrect password",
+          }),
+        );
+      }
+      if (input === unsupportedDoc) {
+        return Result.err(
+          new DocxEncryptionError({
+            code: codes.ENCRYPTION_UNSUPPORTED,
+            message: "Unsupported encryption",
+          }),
+        );
+      }
+      return openOwnedCanonicalDocx(input);
+    },
+  );
+
+  const drain = async (
+    buffer: ArrayBuffer,
+    options?: Parameters<LeakageAdapter["render"]>[1],
+  ) => {
+    const before = open.mock.calls.length;
+    await render(buffer, options);
+    await flush(async () => {
+      for (const result of open.mock.results.slice(before)) await result.value;
+    });
+  };
+
+  try {
+    // 1. Right password
+    await drain(rightDoc, { password: secret });
+    // 2. Wrong password
+    await drain(wrongDoc, { password: secret });
+    // 3. Cancelled (callback returns null) and callback rejects with secret
+    await drain(wrongDoc, { requestPassword: () => null });
+    await drain(wrongDoc, {
+      requestPassword: () => Promise.reject(new Error(secret)),
+    });
+    // 4. Unsupported encryption
+    await drain(unsupportedDoc, { password: secret });
+    // 5. Corrupt file
+    await drain(corruptDoc, { password: secret });
+
+    expect(containsSecret(logs, secret)).toBe(false);
+    expect(containsSecret(errors, secret)).toBe(false);
+    expect(containsSecret(storageWrites, secret)).toBe(false);
+    expect(containsSecret(roomMessages, secret)).toBe(false);
+    for (const store of [globalThis.localStorage, globalThis.sessionStorage]) {
+      if (!store) continue;
+      for (let i = 0; i < store.length; i++) {
+        const key = store.key(i);
+        expect(key?.includes(secret) ?? false).toBe(false);
+        expect((key ? store.getItem(key) : null)?.includes(secret) ?? false).toBe(
+          false,
+        );
+      }
+    }
+  } finally {
+    open.mockRestore();
+    bcSpy?.mockRestore();
+    for (const spy of storageSpies) spy.mockRestore();
+    for (const spy of consoleSpies) spy.mockRestore();
+  }
+};
+
+type PreservationAdapter = {
+  render: (
+    buffer: ArrayBuffer,
+    options?: {
+      password?: string;
+      requestPassword?: (request: {
+        reason: "required" | "incorrect" | "timeout";
+        signal: AbortSignal;
+      }) => string | null | Promise<string | null>;
+    },
+  ) => Promise<void>;
+  flush: (work: () => Promise<void>) => Promise<void>;
+  view: () => NonNullable<ReturnType<FolioEditor["getView"]>>;
+  undo: () => Promise<void>;
+};
+
+export const checkPasswordPreservesEditingState = async ({
+  render,
+  flush,
+  view,
+  undo,
+}: PreservationAdapter) => {
+  const plain = await createDocx(createEmptyDocument({ initialText: "Start" }));
+  const locked = await createDocx(
+    createEmptyDocument({ initialText: "Protected" }),
+  );
+  const open = spyOn(loading, "openEditorDocx").mockImplementation(
+    (input, options) => {
+      if (input === locked) {
+        return Promise.resolve(
+          Result.err(
+            new DocxEncryptionError({
+              code: options?.password
+                ? codes.PASSWORD_INVALID
+                : codes.PASSWORD_REQUIRED,
+              message: "Password required",
+            }),
+          ),
+        );
+      }
+      return openOwnedCanonicalDocx(input);
+    },
+  );
+
+  const drain = async (
+    buffer: ArrayBuffer,
+    options?: Parameters<PreservationAdapter["render"]>[1],
+  ) => {
+    const before = open.mock.calls.length;
+    await render(buffer, options);
+    await flush(async () => {
+      for (const result of open.mock.results.slice(before)) await result.value;
+    });
+  };
+
+  const assertIntact = () => {
+    const current = view();
+    expect(current.state.doc.textContent).toBe("Start edited");
+    expect(current.state.selection.from).toBe(3);
+    expect(current.state.selection.to).toBe(7);
+    expect(current.editable).toBe(true);
+  };
+
+  try {
+    await drain(plain);
+    await flush(() => {
+      const current = view();
+      current.dispatch(
+        current.state.tr.setSelection(
+          TextSelection.create(current.state.doc, 6),
+        ),
+      );
+      current.dom.dispatchEvent(
+        new InputEvent("beforeinput", {
+          bubbles: true,
+          cancelable: true,
+          inputType: "insertText",
+          data: " edited",
+        }),
+      );
+      return Promise.resolve();
+    });
+    await flush(() => {
+      const current = view();
+      current.dispatch(
+        current.state.tr.setSelection(
+          TextSelection.create(current.state.doc, 3, 7),
+        ),
+      );
+      return Promise.resolve();
+    });
+    assertIntact();
+
+    // 1. Wrong password
+    await drain(locked, { password: "wrong", requestPassword: () => null });
+    assertIntact();
+
+    // 2. Cancel
+    await drain(locked, { requestPassword: () => null });
+    assertIntact();
+
+    // 3. File change back to plain while prompt is open
+    const prompted = Promise.withResolvers<void>();
+    const pendingAnswer = Promise.withResolvers<string | null>();
+    let promptSignal: AbortSignal | undefined;
+    await render(locked, {
+      requestPassword: ({ signal }) => {
+        promptSignal = signal;
+        prompted.resolve();
+        return pendingAnswer.promise;
+      },
+    });
+    await prompted.promise;
+    expect(promptSignal?.aborted).toBe(false);
+    await drain(plain);
+    expect(promptSignal?.aborted).toBe(true);
+    pendingAnswer.resolve(null);
+    assertIntact();
+
+    // Undo still reverts the unsaved typing from before all three interruptions.
+    await undo();
+    expect(view().state.doc.textContent).toBe("Start");
+  } finally {
+    open.mockRestore();
+  }
+};

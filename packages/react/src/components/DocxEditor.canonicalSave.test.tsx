@@ -43,6 +43,8 @@ import {
   canonicalSaveSequence,
 } from "../../../../test/canonicalSaveSequence";
 import {
+  checkPasswordNoLeakage,
+  checkPasswordPreservesEditingState,
   checkPasswordRetries,
   delayedPasswordFixture,
   openFixtureWithFixedClock,
@@ -2173,3 +2175,86 @@ test.each([
   },
   15000,
 );
+
+test("password never appears in logs, errors, storage, or room messages", async () => {
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  const observer = createSaveObserver();
+  try {
+    await checkPasswordNoLeakage({
+      errors: observer.errors,
+      flush: (work) => act(work),
+      render: async (buffer, options) => {
+        await act(async () => {
+          root.render(
+            <IntlProvider
+              locale="en"
+              timeZone="UTC"
+              messages={getFolioMessages("en")}
+            >
+              <DocxEditor
+                accessibleName="Document editor"
+                documentBuffer={buffer}
+                password={options?.password}
+                requestPassword={options?.requestPassword}
+                onError={observer.onError}
+                showToolbar={false}
+              />
+            </IntlProvider>,
+          );
+        });
+      },
+    });
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+}, 15000);
+
+test("wrong password, cancel, and file change preserve unsaved typing, selection, and undo", async () => {
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  const editor = createRef<DocxEditorRef>();
+  try {
+    await checkPasswordPreservesEditingState({
+      flush: async (work) => {
+        await act(work);
+        await act(async () =>
+          editor.current?.ensureEditorView({ focus: false }),
+        );
+      },
+      render: async (buffer, options) => {
+        await act(async () => {
+          root.render(
+            <IntlProvider
+              locale="en"
+              timeZone="UTC"
+              messages={getFolioMessages("en")}
+            >
+              <DocxEditor
+                ref={editor}
+                accessibleName="Document editor"
+                documentBuffer={buffer}
+                password={options?.password}
+                requestPassword={options?.requestPassword}
+                showToolbar={false}
+              />
+            </IntlProvider>,
+          );
+        });
+      },
+      view: () =>
+        editor.current?.getEditor()?.getView() ?? panic("Expected editor view"),
+      undo: async () => {
+        await act(async () => {
+          editor.current?.getEditor()?.undo();
+        });
+      },
+    });
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+}, 15000);

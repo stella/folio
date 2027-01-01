@@ -63,6 +63,8 @@ import {
   canonicalSaveSequence,
 } from "../../../../test/canonicalSaveSequence";
 import {
+  checkPasswordNoLeakage,
+  checkPasswordPreservesEditingState,
   checkPasswordRetries,
   delayedPasswordFixture,
   openFixtureWithFixedClock,
@@ -1643,6 +1645,133 @@ test("password review: clearing preserves a host prompt and a new password abort
     scope.stop();
     answer.resolve("wrong");
     fixture.dispose();
+    hidden.remove();
+    pages.remove();
+  }
+}, 15000);
+
+test("password never appears in logs, errors, storage, or room messages", async () => {
+  const container = document.createElement("div");
+  const hidden = document.createElement("div");
+  const pages = document.createElement("div");
+  document.body.append(container, hidden, pages);
+  const buffer = shallowRef<ArrayBuffer | null>(null);
+  const password = ref<string>();
+  const requestPassword =
+    shallowRef<
+      (request: {
+        reason: "required" | "incorrect" | "timeout";
+        signal: AbortSignal;
+      }) => string | null | Promise<string | null>
+    >();
+  const errors: Error[] = [];
+  const app = createApp(
+    defineComponent({
+      setup() {
+        const editor = useDocxEditor({
+          hiddenContainer: shallowRef(hidden),
+          pagesContainer: shallowRef(pages),
+          password,
+          requestPassword: (request) =>
+            requestPassword.value ? requestPassword.value(request) : null,
+          onError: (error) => errors.push(error),
+        });
+        useDocumentLifecycle({
+          documentBuffer: () => buffer.value,
+          document: () => null,
+          loadDocumentBuffer: editor.loadBuffer,
+          loadDocument: editor.loadDocument,
+          sidebarAutoOpenedRef: ref(false),
+        });
+        return () => h("div");
+      },
+    }),
+  );
+  app.mount(container);
+  try {
+    await nextTick();
+    await checkPasswordNoLeakage({
+      errors,
+      flush: async (work) => {
+        await work();
+        await nextTick();
+      },
+      render: async (input, options) => {
+        requestPassword.value = options?.requestPassword;
+        password.value = options?.password;
+        buffer.value = input;
+        await nextTick();
+      },
+    });
+  } finally {
+    app.unmount();
+    container.remove();
+    hidden.remove();
+    pages.remove();
+  }
+}, 15000);
+
+test("wrong password, cancel, and file change preserve unsaved typing, selection, and undo", async () => {
+  const container = document.createElement("div");
+  const hidden = document.createElement("div");
+  const pages = document.createElement("div");
+  document.body.append(container, hidden, pages);
+  const buffer = shallowRef<ArrayBuffer | null>(null);
+  const password = ref<string>();
+  const requestPassword =
+    shallowRef<
+      (request: {
+        reason: "required" | "incorrect" | "timeout";
+        signal: AbortSignal;
+      }) => string | null | Promise<string | null>
+    >();
+  const holder: { editor?: ReturnType<typeof useDocxEditor> } = {};
+  const app = createApp(
+    defineComponent({
+      setup() {
+        const editor = useDocxEditor({
+          hiddenContainer: shallowRef(hidden),
+          pagesContainer: shallowRef(pages),
+          password,
+          requestPassword: (request) =>
+            requestPassword.value ? requestPassword.value(request) : null,
+        });
+        holder.editor = editor;
+        useDocumentLifecycle({
+          documentBuffer: () => buffer.value,
+          document: () => null,
+          loadDocumentBuffer: editor.loadBuffer,
+          loadDocument: editor.loadDocument,
+          sidebarAutoOpenedRef: ref(false),
+        });
+        return () => h("div");
+      },
+    }),
+  );
+  app.mount(container);
+  try {
+    await nextTick();
+    await checkPasswordPreservesEditingState({
+      flush: async (work) => {
+        await work();
+        await nextTick();
+      },
+      render: async (input, options) => {
+        requestPassword.value = options?.requestPassword;
+        password.value = options?.password;
+        buffer.value = input;
+        await nextTick();
+      },
+      view: () =>
+        holder.editor?.editorView.value ?? panic("Expected editor view"),
+      undo: async () => {
+        holder.editor?.undo();
+        await nextTick();
+      },
+    });
+  } finally {
+    app.unmount();
+    container.remove();
     hidden.remove();
     pages.remove();
   }
