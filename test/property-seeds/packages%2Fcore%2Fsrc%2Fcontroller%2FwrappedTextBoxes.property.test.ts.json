@@ -1,0 +1,20 @@
+{
+  "every box text of the source is in the saved file exactly once": [
+    {
+      "seed": 306023137,
+      "path": "22:8",
+      "digest": "a57b0701",
+      "counterexample": "[[\"moveTo\",\"unknown\",\"hyperlink\"],\"<w:pict><v:rect style=\\\"width:100pt;height:50pt\\\"><v:textbox><w:txbxContent><w:p><w:r><w:t>Alpha</w:t></w:r></w:p></w:txbxContent></v:textbox></v:rect></w:pict>\"]",
+      "note": "#5192 (9ef561a20331ca27): A link in an element of an unknown namespace in a tracked move: the writer refuses the nesting around plain text as it does around a box.",
+      "date": "2027-01-01"
+    },
+    {
+      "seed": -690848413,
+      "path": "4:8",
+      "digest": "e44e86a0",
+      "counterexample": "[[\"ins\",\"fldSimple\",\"alternate\"],\"<w:pict><v:rect style=\\\"width:100pt;height:50pt\\\"><v:textbox><w:txbxContent><w:p><w:r><w:t>Alpha</w:t></w:r></w:p></w:txbxContent></v:textbox></v:rect></w:pict>\"]",
+      "note": "#5194 (ebd38ac3a81cb9e5): A simple field around a compatibility block in a tracked insertion: the writer refuses the nesting around plain text as it does around a box.",
+      "date": "2027-01-01"
+    }
+  ]
+}

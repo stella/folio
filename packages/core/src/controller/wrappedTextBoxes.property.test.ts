@@ -8,7 +8,7 @@
  * of the input rather than a case somebody has to remember.
  */
 
-import { panic } from "better-result";
+import { isTaggedError, panic, Result } from "better-result";
 import { expect, test } from "bun:test";
 import * as fc from "fast-check";
 import { EditorState, TextSelection } from "prosemirror-state";
@@ -16,7 +16,7 @@ import { EditorState, TextSelection } from "prosemirror-state";
 import { ZipArchive } from "@stll/docx-core/zip";
 
 import {
-  propertyConfig,
+  assertProperty,
   propertyTestTimeout,
 } from "../../../../test/property-testing";
 import { FolioDocxReviewer } from "../ai-edits/headless";
@@ -132,6 +132,22 @@ const typedSaves = async (bytes: ArrayBuffer) => {
     );
   return saves;
 };
+const REFUSALS = new Set([
+  "UnrepresentableTrackedCaptureError",
+  "UnrepresentableTrackedFieldChildError",
+]);
+/** The file written from the opened model, or the refusal of its nesting. */
+const savedAsOpened = async (bytes: ArrayBuffer) => {
+  const document = await parseDocx(bytes);
+  const saved = await Result.tryPromise({
+    try: async () => await createDocx(document),
+    catch: (cause) => cause,
+  });
+  if (saved.isOk()) return { type: "saved", buffer: saved.value } as const;
+  const { error } = saved;
+  if (!isTaggedError(error) || !REFUSALS.has(error._tag)) throw error;
+  return { type: "refused", tag: error._tag } as const;
+};
 /** The body after typing, saving over the opened file, undoing and saving. */
 const undoneAfterSave = async (bytes: ArrayBuffer, selectiveSave: boolean) => {
   const { session } = (await openCanonicalDocxSession(bytes)).unwrap();
@@ -186,7 +202,7 @@ const nested = (names: readonly string[], inner: string) => {
 test(
   "every box text of the source is in the saved file exactly once",
   async () => {
-    await fc.assert(
+    await assertProperty(
       fc.asyncProperty(
         fc.array(wrapperArbitrary, { maxLength: 3 }),
         kindArbitrary,
@@ -202,7 +218,16 @@ test(
             );
             expect(await typedSaves(plain)).toEqual([]);
           }
-          const saves = [...typed, await createDocx(await parseDocx(bytes))];
+          const opened = await savedAsOpened(bytes);
+          // So does one the writer refuses, and with the same refusal.
+          if (opened.type === "refused") {
+            const plain = await packageOf(
+              nested(names, run("<w:t>Text</w:t>")),
+            );
+            expect(await savedAsOpened(plain)).toEqual(opened);
+          }
+          const saves =
+            opened.type === "saved" ? [...typed, opened.buffer] : typed;
           for (const saved of saves) {
             expect(boxTexts(await bodyOf(saved))).toEqual(expected);
             // Opening the saved file again, editing and saving keeps it so.
@@ -211,7 +236,10 @@ test(
           }
         },
       ),
-      propertyConfig({ numRuns: 60 }),
+      {
+        id: "every box text of the source is in the saved file exactly once",
+        numRuns: 60,
+      },
     );
   },
   propertyTestTimeout(30_000),
