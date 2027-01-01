@@ -50,6 +50,8 @@ export type TableModel = {
   sources: Map<string, Source>;
   /** Pre-state rows locate an inserted table among prose and existing tables. */
   rows: readonly Row[];
+  /** Live pre-state rows identify continuation cells covered by a pending vertical merge. */
+  liveRows?: readonly Row[];
   /**
    * Text box paragraphs the batch removes with the paragraph their box is
    * drawn in: a table inserted next to one is in that box and goes with it.
@@ -580,7 +582,7 @@ export const applyTableOperation = (
       const anchorRow = model.rows.find(
         (candidate) => candidate.id === operation["blockId"],
       )?.table;
-      const nestedTables = new Set<TableState>();
+      const nestedTables = new Set<Table>();
       if (anchorRow !== undefined) {
         for (const candidate of model.rows) {
           if (
@@ -691,8 +693,51 @@ export const applyTableOperation = (
     case "splitTableCell":
       split(model, operation);
       return true;
-    default:
+    default: {
+      // Inserting content into a covered continuation cell of a pending vertical
+      // merge keeps the merged cells separate on accept (#5162).
+      if (
+        (operation.type === "insertAfterBlock" ||
+          operation.type === "insertBeforeBlock" ||
+          operation.type === "replaceBlock" ||
+          operation.type === "replaceInBlock") &&
+        typeof operation["blockId"] === "string" &&
+        !model.rows.some((row) => row.id === operation["blockId"])
+      ) {
+        const addedText =
+          operation.type === "replaceInBlock"
+            ? String(operation["replace"] ?? "")
+            : String(operation["text"] ?? "");
+        const liveCell = model.liveRows?.find(
+          (row) => row.id === operation["blockId"],
+        )?.table;
+        if (addedText !== "" && liveCell !== undefined) {
+          const table = model.tables[liveCell.tableIndex];
+          const owner = table?.cells.find(
+            (candidate) =>
+              candidate.rowSpan > 1 &&
+              candidate.row < liveCell.rowIndex &&
+              liveCell.rowIndex < candidate.row + candidate.rowSpan &&
+              candidate.column <= liveCell.gridColumnIndex &&
+              liveCell.gridColumnIndex <
+                candidate.column + candidate.columnSpan,
+          );
+          if (table !== undefined && owner !== undefined) {
+            const span = owner.rowSpan;
+            owner.rowSpan = 1;
+            for (let offset = 1; offset < span; offset += 1) {
+              table.cells.push({
+                row: owner.row + offset,
+                column: owner.column,
+                rowSpan: 1,
+                columnSpan: owner.columnSpan,
+              });
+            }
+          }
+        }
+      }
       return false;
+    }
   }
 };
 

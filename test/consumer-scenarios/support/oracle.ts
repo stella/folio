@@ -1678,7 +1678,7 @@ export const modelOf = (
     pendingJoins: new Map(),
     preservedJoinPrefixes: new Map(),
     mode: "direct",
-    tables: modelFromRows(rows),
+    tables: { ...modelFromRows(rows), liveRows: live },
     tableGaps: [],
     styleExamples: new Map(
       rows.flatMap((row) =>

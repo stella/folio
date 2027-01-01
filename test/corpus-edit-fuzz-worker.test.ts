@@ -32,6 +32,11 @@ import {
   writeStories,
 } from "./consumer-scenarios/support/structure-package";
 import {
+  applyTableOperation,
+  compareTableGeometry,
+  modelFromRows,
+} from "./consumer-scenarios/support/table-oracle";
+import {
   assertSavedOutcome,
   checkedSdkErrors,
   compareSdk,
@@ -125,9 +130,11 @@ test("commentOnRange on an unnamed paragraph after a pending-deleted break follo
               type: "paragraph",
               pPrMark: {
                 kind: "del",
-                id: 1,
-                author: "Author",
-                date: "2026-01-01T00:00:00Z",
+                info: {
+                  id: 1,
+                  author: "Author",
+                  date: "2026-01-01T00:00:00Z",
+                },
               },
               content: [
                 {
@@ -163,6 +170,7 @@ test("commentOnRange on an unnamed paragraph after a pending-deleted break follo
     .find(({ text }) => text === "To make your document.");
   assert.ok(second);
   const operation = {
+    id: "comment-joined",
     type: "commentOnRange",
     range: createFolioAITextRangeHandle({
       blockId: second.id,
@@ -364,6 +372,73 @@ test("deleteTableRow removes nested tables hosted in the deleted row (leading, d
     }),
     /prev-trailing-nested/u,
   );
+});
+
+test("inserting into a covered vertical-merge continuation keeps separate cells on accept and rejects a collapsed span", () => {
+  const cell = (id: string, rowIndex: number, rowSpan: number, text = "") => ({
+    id,
+    kind: "paragraph" as const,
+    text,
+    table: {
+      outerTableIndex: 0,
+      tableIndex: 0,
+      rowIndex,
+      cellIndex: 0,
+      gridColumnIndex: 0,
+      columnSpan: 1,
+      rowSpan,
+      paragraphIndex: 0,
+    },
+  });
+  const col1 = (id: string, rowIndex: number) => ({
+    id,
+    kind: "paragraph" as const,
+    text: `r${rowIndex}`,
+    table: {
+      outerTableIndex: 0,
+      tableIndex: 0,
+      rowIndex,
+      cellIndex: 1,
+      gridColumnIndex: 1,
+      columnSpan: 1,
+      rowSpan: 1,
+      paragraphIndex: 0,
+    },
+  });
+  const acceptedBefore = [
+    cell("C0", 0, 3, "top"),
+    col1("B0", 0),
+    col1("B1", 1),
+    col1("B2", 2),
+  ];
+  const liveBefore = [
+    cell("C0", 0, 1, "top"),
+    col1("B0", 0),
+    cell("C1", 1, 1, ""),
+    col1("B1", 1),
+    cell("C2", 2, 1, ""),
+    col1("B2", 2),
+  ];
+  const tables = { ...modelFromRows(acceptedBefore), liveRows: liveBefore };
+  applyTableOperation(tables, {
+    type: "insertAfterBlock",
+    blockId: "C1",
+    text: "occupied",
+  });
+
+  // Green: three separate rowSpan=1 cells keep the occupied continuation visible.
+  const separateAfter = [
+    cell("C0", 0, 1, "top"),
+    col1("B0", 0),
+    cell("C1", 1, 1, "occupied"),
+    col1("B1", 1),
+    cell("C2", 2, 1, ""),
+    col1("B2", 2),
+  ];
+  assert.deepEqual(compareTableGeometry(tables, separateAfter), []);
+
+  // Red: keeping the collapsed rowSpan=3 span fails.
+  assert.equal(compareTableGeometry(tables, acceptedBefore).length, 1);
 });
 
 test("a refused edit is checked after save and reopen", async () => {
