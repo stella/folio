@@ -9,7 +9,6 @@ import { EditorState, Selection, TextSelection } from "prosemirror-state";
 
 import {
   CONTENT_CONTROL_LOCK,
-  lockedControlMessage,
   type LockedControlViolation,
   numberingLevelEntries,
 } from "@stll/docx-core/model";
@@ -52,6 +51,7 @@ import {
 import {
   CANONICAL_ADMISSION,
   compositeDrawingLock,
+  lockMessage,
 } from "../canonical/canonicalLockGuard";
 import {
   canonicalFinalSectionIndex,
@@ -1349,7 +1349,7 @@ const classifyReviewLocks = <Source, Change extends ReviewLockFact>({
     if (change.violation !== undefined)
       return {
         violation: change.violation,
-        message: lockedControlMessage(change.violation),
+        message: lockMessage(change.violation),
       };
     const proposal =
       change.suggestionId === null
@@ -1358,14 +1358,14 @@ const classifyReviewLocks = <Source, Change extends ReviewLockFact>({
     if (proposal !== undefined)
       return {
         violation: proposal,
-        message: `Another change in this proposal is held: ${lockedControlMessage(proposal)}`,
+        message: `Another change in this proposal is held: ${lockMessage(proposal)}`,
       };
     for (const id of change.carries) {
       const carried = heldIds[storyIndex]?.get(id);
       if (carried !== undefined)
         return {
           violation: carried,
-          message: `Resolving this change would take a held change with it: ${lockedControlMessage(carried)}`,
+          message: `Resolving this change would take a held change with it: ${lockMessage(carried)}`,
         };
     }
     for (const id of change.moves) {
@@ -1374,7 +1374,7 @@ const classifyReviewLocks = <Source, Change extends ReviewLockFact>({
       if (moved !== undefined)
         return {
           violation: moved,
-          message: `Resolving this change would run a held proposal's paragraph into the next: ${lockedControlMessage(moved)}`,
+          message: `Resolving this change would run a held proposal's paragraph into the next: ${lockMessage(moved)}`,
         };
     }
     return undefined;
@@ -4785,7 +4785,7 @@ export class FolioDocxReviewer {
       throw new CanonicalSessionError({
         reason: "refused",
         ground: { rule: CANONICAL_RULE.contentControlLock },
-        message: lockedControlMessage(firstHeld.violation),
+        message: lockMessage(firstHeld.violation),
       });
     const outcome = this.resolveOnSession(
       story.type === "main"

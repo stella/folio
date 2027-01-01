@@ -1,6 +1,7 @@
 import {
   type ContentControlLock,
   contentControlLockAllows,
+  lockedControlMessage,
   type LockedControlViolation,
   locksContent,
   locksControl,
@@ -205,6 +206,11 @@ export const compositeDrawingLock: LockedControlViolation = {
   lock: "contentLocked",
   change: "editContent",
 };
+/** A sentence naming what a lock refused: a content control or a drawing. */
+export const lockMessage = (violation: LockedControlViolation): string =>
+  violation === compositeDrawingLock
+    ? "the change reaches inside a drawing kept as the file holds it, which cannot be edited here."
+    : lockedControlMessage(violation);
 const changesDrawing = (before: Drawings, after: Document): boolean => {
   if (!drawings.has(after)) controlsOf(after);
   for (const [key, originals] of before) {

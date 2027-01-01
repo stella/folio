@@ -534,6 +534,7 @@ for (const marked of [false, true])
             {
               id: "edit",
               reason: "contentControlLock",
+              message: expect.stringContaining("a drawing kept as the file"),
             },
           ]);
         }
