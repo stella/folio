@@ -5281,7 +5281,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
 
     const promptFallback = history.state ? null : (
       <div role="alert">
-        {t("passwordDialog.DECRYPTION_FAILED")}{" "}
+        {t("passwordDialog.DOCX_DECRYPTION_FAILED")}{" "}
         <button type="button" onClick={retryPasswordLoad}>
           {t("tryAgain")}
         </button>

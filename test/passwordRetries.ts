@@ -646,8 +646,12 @@ export const checkRepeatedWrongPasswordCap = async ({
       },
     });
     await flush(async () => {
-      for (let i = beforeSame; i < open.mock.results.length; i++)
-        await open.mock.results[i]?.value;
+      for (let round = 0; round < 12; round++) {
+        for (let i = beforeSame; i < open.mock.results.length; i++)
+          await open.mock.results[i]?.value;
+        await Promise.resolve();
+        if (errors.length > 0) break;
+      }
     });
     expect(sameCalls).toBe(5);
     expect(errors.at(-1)).toMatchObject({ code: codes.PASSWORD_INVALID });
@@ -669,8 +673,12 @@ export const checkRepeatedWrongPasswordCap = async ({
       requestPassword: () => sequence[idx++] ?? null,
     });
     await flush(async () => {
-      for (let i = beforeMixed; i < open.mock.results.length; i++)
-        await open.mock.results[i]?.value;
+      for (let round = 0; round < 16; round++) {
+        for (let i = beforeMixed; i < open.mock.results.length; i++)
+          await open.mock.results[i]?.value;
+        await Promise.resolve();
+        if (idx >= sequence.length) break;
+      }
     });
     expect(idx).toBe(7);
     expect(errors).toEqual([]);

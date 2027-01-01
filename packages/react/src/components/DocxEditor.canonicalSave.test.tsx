@@ -2339,7 +2339,8 @@ test("corrupt plain file shows error view even when a protected document is open
       await fixture.open.mock.results.at(-1)?.value;
     });
     expect(observer.errors).toHaveLength(1);
-    expect(container.querySelector("[role=alert]")?.textContent).toBeTruthy();
+    expect(container.textContent).toContain(observer.errors[0]?.message ?? "");
+    expect(container.textContent).not.toContain("Previous protected file");
   } finally {
     fixture.dispose();
     await act(async () => root.unmount());
