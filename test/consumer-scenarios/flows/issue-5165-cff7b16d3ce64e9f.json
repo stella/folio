@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "title": "#5165: retracting a tracked table row retires its anchored comments [cff7b16d3ce64e9f]",
+  "kind": "random",
+  "generation": "targeted",
+  "fixture": "stories",
+  "mode": "tracked-changes",
+  "seed": 1736728976,
+  "steps": [
+    {
+      "action": "suggest_changes",
+      "seed": 1857035070,
+      "operations": [
+        {
+          "type": "insertTable",
+          "blockId": "1BF99289",
+          "rows": [
+            ["Term", "Value"],
+            ["Period", "12 months"]
+          ]
+        }
+      ]
+    },
+    {
+      "action": "add_comment",
+      "seed": 3936789371
+    },
+    {
+      "action": "suggest_changes",
+      "seed": 1448564212,
+      "operations": [
+        {
+          "type": "deleteTableRow",
+          "blockId": "@9"
+        }
+      ]
+    }
+  ],
+  "origin": "shrunk from #5165 (cff7b16d3ce64e9f)"
+}

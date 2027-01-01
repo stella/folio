@@ -58,6 +58,7 @@ import {
   commentRetirementCheck,
   commentsKeepingReferences,
   freshCommentId,
+  newlyExhaustedCommentIds,
   ParagraphView,
   retireThreads,
   TAKE_BACK,
@@ -4602,6 +4603,23 @@ const rangeEndsOf = (
   }
 };
 
+/** Explicit comment retirements for any thread an outright table edit exhausts. */
+const retiredCommentOpsAfter = (
+  before: Document,
+  after: Document,
+): Result<readonly DocumentOp[], DocumentOpRefusal> => {
+  const ids = newlyExhaustedCommentIds(before, after, TAKE_BACK);
+  if (ids.length === 0) return Result.ok([]);
+  const retired = retireThreads({
+    document: after,
+    ids,
+    applyOps: applyDocumentOps,
+  });
+  return retired.isErr()
+    ? Result.err(retired.error)
+    : Result.ok(retired.value.ops);
+};
+
 /** Compile one batch; the caller applies it atomically and journals its exact inverse. */
 // An intent naming paragraphs of a text box through the story drawing it is
 // compiled in the box's own story; what it hands back names the package
@@ -5714,6 +5732,14 @@ const compileGeneralIntent = (
           story: op.story,
         }),
       ];
+      if (op.type === DOCUMENT_OP_TYPES.DELETE_ROW) {
+        const retired = retiredCommentOpsAfter(
+          document,
+          applied.value.document,
+        );
+        if (retired.isErr()) return Result.err(retired.error);
+        ops.push(...retired.value);
+      }
       selection = { story: op.story, blockId, offset: 0 };
       break;
     }
