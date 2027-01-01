@@ -1,0 +1,71 @@
+{
+  "version": 1,
+  "title": "#4619: suggested deleteBlock and insertAfterBlock on the same paragraph [de21fd919838d804]",
+  "kind": "collisions",
+  "generation": "targeted",
+  "fixture": "directNumbered",
+  "mode": "suggested",
+  "seed": 359048886,
+  "steps": [
+    {
+      "action": "core batch",
+      "seed": 1,
+      "atomic": false,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "31617F9A"
+        },
+        {
+          "type": "deleteBlock",
+          "blockId": "3CEFFC83"
+        }
+      ]
+    },
+    {
+      "action": "suggest_changes",
+      "seed": 2,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "5E88C024"
+        }
+      ]
+    },
+    {
+      "action": "core batch",
+      "seed": 3,
+      "atomic": false,
+      "operations": [
+        {
+          "type": "insertBeforeBlock",
+          "blockId": "31617F9A",
+          "text": "Invoice period schedule."
+        }
+      ]
+    },
+    {
+      "action": "accept one",
+      "seed": 4
+    },
+    {
+      "action": "save and reopen",
+      "seed": 5
+    },
+    {
+      "action": "suggest_changes",
+      "seed": 6,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "3CEFFC83"
+        },
+        {
+          "type": "insertAfterBlock",
+          "blockId": "3CEFFC83",
+          "text": "Goods agreement warranty delivery warranty."
+        }
+      ]
+    }
+  ]
+}

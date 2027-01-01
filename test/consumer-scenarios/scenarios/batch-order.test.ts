@@ -2088,6 +2088,177 @@ test("listedOrderGap skips pre-batch pending-deleted paragraphs in distance, not
   assert.throws(() => assert.deepEqual(view(wrongPlace), view(planned)));
 });
 
+test("listedOrderGap narrows delete-previous tableAfter to tracked-changes and delete-same insertAfter to reviewed", async () => {
+  const rows: Row[] = [
+    { id: "A", text: "First.", kind: "paragraph" },
+    { id: "B", text: "", kind: "listItem" },
+    { id: "C", text: "Last.", kind: "paragraph" },
+  ];
+  const deletePrevTable = [
+    { id: "delC", type: "deleteBlock", blockId: "C" },
+    { id: "tblB", type: "insertTable", blockId: "B", rows: [["Term"]] },
+  ];
+  // Positive: delete previous -> tableAfter matches in tracked-changes (body).
+  assert.equal(
+    listedOrderGap({
+      operations: deletePrevTable,
+      rows,
+      mode: "tracked-changes",
+      inBody: true,
+      retracted: new Set(),
+      difference: "document",
+    }),
+    "insertion beside a deleted paragraph",
+  );
+  // Negative (non-empty B): same pair in tracked-changes body stays null (red) when B holds words.
+  assert.equal(
+    listedOrderGap({
+      operations: deletePrevTable,
+      rows: [
+        { id: "A", text: "First." },
+        { id: "B", text: "Middle." },
+        { id: "C", text: "Last." },
+      ],
+      mode: "tracked-changes",
+      inBody: true,
+      retracted: new Set(),
+      difference: "document",
+    }),
+    null,
+  );
+  // Negative (other modes & container): stays null (red) in suggested, direct, and table cell.
+  for (const [mode, inBody] of [
+    ["suggested", true],
+    ["direct", true],
+    ["tracked-changes", false],
+  ] as const) {
+    assert.equal(
+      listedOrderGap({
+        operations: deletePrevTable,
+        rows,
+        mode,
+        inBody,
+        retracted: new Set(),
+        difference: "document",
+      }),
+      null,
+      `delete previous -> tableAfter must stay red in ${mode} (inBody=${String(inBody)})`,
+    );
+  }
+
+  const deleteSameInsertAfter = [
+    { id: "delB", type: "deleteBlock", blockId: "B" },
+    { id: "insB", type: "insertAfterBlock", blockId: "B", text: "Added." },
+  ];
+  // Positive: delete same -> insertAfter matches in reviewed (suggested and tracked-changes).
+  for (const mode of ["suggested", "tracked-changes"] as const) {
+    assert.equal(
+      listedOrderGap({
+        operations: deleteSameInsertAfter,
+        rows,
+        mode,
+        inBody: true,
+        retracted: new Set(),
+        difference: "document",
+      }),
+      "insertion beside a deleted paragraph",
+    );
+  }
+  // Negative (other distance): delete previous -> insertAfter stays null (red) in suggested.
+  assert.equal(
+    listedOrderGap({
+      operations: [
+        { id: "delC", type: "deleteBlock", blockId: "C" },
+        { id: "insB", type: "insertAfterBlock", blockId: "B", text: "Added." },
+      ],
+      rows,
+      mode: "suggested",
+      inBody: true,
+      retracted: new Set(),
+      difference: "document",
+    }),
+    null,
+  );
+
+  // Negative (wrong planned result): batch must still match its planned-order replay.
+  const base = await openReviewer(await FIXTURES.lists());
+  const emptySetup = base.applyDocumentOperations(
+    {
+      version: 1,
+      mode: "tracked-changes",
+      operations: [
+        {
+          id: "clear",
+          type: "replaceRange",
+          range: {
+            type: "textRange",
+            story: "main",
+            blockId: "1BF99289",
+            startOffset: 0,
+            endOffset: 26,
+            selectedTextHash: "hgzr37t",
+          },
+          replace: "",
+        },
+      ],
+    },
+    { snapshot: base.snapshot(), undefinedReferences: "refuse" },
+  );
+  assert.deepEqual(emptySetup.skipped, []);
+  assert.deepEqual(base.acceptAll().skipped, []);
+  const bytes = new Uint8Array(await base.toBuffer());
+
+  const batchDoc = await openReviewer(bytes);
+  const plannedDoc = await openReviewer(bytes);
+  const wrongDoc = await openReviewer(bytes);
+  const tableOp = {
+    id: "tbl",
+    type: "insertTable" as const,
+    blockId: "1BF99289",
+    rows: [["Term", "Value"]],
+  };
+  const delOp = {
+    id: "del",
+    type: "deleteBlock" as const,
+    blockId: "79D25458",
+  };
+  assert.deepEqual(
+    batchDoc.applyDocumentOperations(
+      { version: 1, mode: "tracked-changes", operations: [delOp, tableOp] },
+      { snapshot: batchDoc.snapshot(), undefinedReferences: "refuse" },
+    ).skipped,
+    [],
+  );
+  for (const op of [tableOp, delOp]) {
+    assert.deepEqual(
+      plannedDoc.applyDocumentOperations(
+        { version: 1, mode: "tracked-changes", operations: [op] },
+        { snapshot: plannedDoc.snapshot(), undefinedReferences: "refuse" },
+      ).skipped,
+      [],
+    );
+  }
+  // Deliberately wrong planned result (listed order: delete before table) differs from batch.
+  for (const op of [delOp, tableOp]) {
+    assert.deepEqual(
+      wrongDoc.applyDocumentOperations(
+        { version: 1, mode: "tracked-changes", operations: [op] },
+        { snapshot: wrongDoc.snapshot(), undefinedReferences: "refuse" },
+      ).skipped,
+      [],
+    );
+  }
+  const texts = (rev: Awaited<ReturnType<typeof openReviewer>>) => {
+    rev.acceptAll();
+    return rowsOf(rev).map((r) => `${r.kind}:${r.text}`);
+  };
+  const batchTexts = texts(batchDoc);
+  const plannedTexts = texts(plannedDoc);
+  const wrongTexts = texts(wrongDoc);
+  assert.deepEqual(batchTexts, plannedTexts);
+  assert.throws(() => assert.deepEqual(wrongTexts, plannedTexts));
+});
+
 test("tracked merge across a foreign inserted mark follows planned right-to-left order", async () => {
   const base = await openReviewer(await directNumberedDocument());
   const initialRows = rowsOf(base);
