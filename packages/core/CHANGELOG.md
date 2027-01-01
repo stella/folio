@@ -1,5 +1,25 @@
 # @stll/folio-core
 
+## 0.111.1
+
+### Patch Changes
+
+- [#5184](https://github.com/stella/folio/pull/5184) [`aee477b`](https://github.com/stella/folio/commit/aee477bc9b8f036db8922b4769c42e9ad3e88dcd) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Paint a text box placed behind the text under the text.
+
+- [#5184](https://github.com/stella/folio/pull/5184) [`aee477b`](https://github.com/stella/folio/commit/aee477bc9b8f036db8922b4769c42e9ad3e88dcd) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Adapt gradient fills of text boxes to dark mode, as solid fills are.
+
+- [#5191](https://github.com/stella/folio/pull/5191) [`690731a`](https://github.com/stella/folio/commit/690731a875317adcdec61d8ad53ce2961d1d470e) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Say when a refused edit reaches inside a drawing that cannot be edited.
+
+- [#5179](https://github.com/stella/folio/pull/5179) [`1fd126f`](https://github.com/stella/folio/commit/1fd126f6e46761ba5bde03c7f8b3ce49417398c3) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Order a same-batch merge before `insertBeforeBlock` on a pending join so the inserted paragraph inherits the surviving paragraph's properties.
+
+- [#5190](https://github.com/stella/folio/pull/5190) [`fc16289`](https://github.com/stella/folio/commit/fc162891393a8004f8ace0ec31f92c1298621f94) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Show and save the fill and line of text boxes in the older drawing format, and save their order among other drawings.
+
+- [#5162](https://github.com/stella/folio/pull/5162) [`1064673`](https://github.com/stella/folio/commit/10646738f4d3bcd1ae110d6c482c1ed93ee3521b) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Accepting a suggested vertical merge over cells with text now keeps those cells apart in the saved file too.
+
+- [#5181](https://github.com/stella/folio/pull/5181) [`22a310c`](https://github.com/stella/folio/commit/22a310c318ea2da7bab78b82812523eed0a3446c) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep text boxes inside links, fields and other wrappers when saving. Grouped drawings inside links count toward the limit for grouped drawings.
+- Updated dependencies [[`593b150`](https://github.com/stella/folio/commit/593b150cb8bca17de99938b9ca196397995f3815), [`1064673`](https://github.com/stella/folio/commit/10646738f4d3bcd1ae110d6c482c1ed93ee3521b)]:
+  - @stll/docx-core@0.68.0
+
 ## 0.111.0
 
 ### Minor Changes

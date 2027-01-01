@@ -1,5 +1,13 @@
 # @stll/folio-agents
 
+## 0.23.11
+
+### Patch Changes
+
+- [#5191](https://github.com/stella/folio/pull/5191) [`690731a`](https://github.com/stella/folio/commit/690731a875317adcdec61d8ad53ce2961d1d470e) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Say when a refused edit reaches inside a drawing that cannot be edited.
+- Updated dependencies [[`aee477b`](https://github.com/stella/folio/commit/aee477bc9b8f036db8922b4769c42e9ad3e88dcd), [`aee477b`](https://github.com/stella/folio/commit/aee477bc9b8f036db8922b4769c42e9ad3e88dcd), [`690731a`](https://github.com/stella/folio/commit/690731a875317adcdec61d8ad53ce2961d1d470e), [`1fd126f`](https://github.com/stella/folio/commit/1fd126f6e46761ba5bde03c7f8b3ce49417398c3), [`fc16289`](https://github.com/stella/folio/commit/fc162891393a8004f8ace0ec31f92c1298621f94), [`1064673`](https://github.com/stella/folio/commit/10646738f4d3bcd1ae110d6c482c1ed93ee3521b), [`22a310c`](https://github.com/stella/folio/commit/22a310c318ea2da7bab78b82812523eed0a3446c)]:
+  - @stll/folio-core@0.111.1
+
 ## 0.23.10
 
 ### Patch Changes

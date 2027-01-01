@@ -1,5 +1,15 @@
 # @stll/docx-core
 
+## 0.68.0
+
+### Minor Changes
+
+- [#5162](https://github.com/stella/folio/pull/5162) [`1064673`](https://github.com/stella/folio/commit/10646738f4d3bcd1ae110d6c482c1ed93ee3521b) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Accepting a suggested vertical merge over cells with text now keeps those cells apart in the saved file too.
+
+### Patch Changes
+
+- [#5178](https://github.com/stella/folio/pull/5178) [`593b150`](https://github.com/stella/folio/commit/593b150cb8bca17de99938b9ca196397995f3815) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep queued typing positions aligned when rebasing over split deletions and multi-operation batches.
+
 ## 0.67.0
 
 ### Minor Changes
