@@ -4100,8 +4100,13 @@ const resolveList = ({
     const takesCut = (candidate: InlineNode | undefined): boolean =>
       candidate !== undefined &&
       isAddedRevision(candidate) &&
-      resolution.ids.has(candidate.info.id) &&
-      removesContent(candidate, resolution.decision) &&
+      ((resolution.ids.has(candidate.info.id) &&
+        removesContent(candidate, resolution.decision)) ||
+        (resolution.decision === REVISION_DECISIONS.REJECT &&
+          candidate.content.length > 0 &&
+          candidate.content.every((child) =>
+            emptiedBy(child, fateIn(resolution)),
+          ))) &&
       (candidate.info.date ?? "") < (node.info.date ?? "");
     if (before === undefined || after === undefined)
       return !removed && (takesCut(before) || takesCut(after)) ? 0 : depth;
@@ -4335,7 +4340,21 @@ const resolveList = ({
     // leaves them side by side.
     const atEdge = path.length === 0;
     const sideAt = (at: number, across: number): number | undefined => {
-      if (at >= 0 && at < pending.length) return at;
+      // Text inserted later at the cut can stand between a boundary
+      // and the piece it split. Follow its join back to that piece.
+      const step = at < index ? -1 : 1;
+      const side = step === 1 ? "after" : "before";
+      const next = pending[at];
+      if (
+        next !== undefined &&
+        (node.resolutionJoins?.remove ?? 0) > 0 &&
+        isAddedRevision(next) &&
+        (next.info.date ?? "") > (node.info.date ?? "") &&
+        (next.resolutionJoins?.[side] ?? 0) > 0 &&
+        pending[at + step] !== undefined
+      )
+        return at + step;
+      if (next !== undefined) return at;
       return atEdge ? across : undefined;
     };
     const beforeAt = sideAt(index - 1, index + 1);
@@ -4558,6 +4577,22 @@ const resolveList = ({
   const appendUnowned = (items: readonly InlineNode[]): void => {
     out.push(...items.map((node) => ({ node, owner: undefined })));
   };
+  // A later insertion at the cut can outlive the piece it joined.
+  // Its remaining join leads to the record that takes the marker.
+  const joinsPastMarker = (
+    change: InlineNode | undefined,
+    side: SourceOwnerSide,
+    from: string | undefined,
+  ): change is TrackedWrapper =>
+    change !== undefined &&
+    isAddedRevision(change) &&
+    from !== undefined &&
+    (change.info.date ?? "") > from &&
+    change.resolutionJoins !== undefined &&
+    change.resolutionJoins.remove === 0 &&
+    change.resolutionJoins[side === "before" ? "after" : "before"] === 0 &&
+    recordJoin(change.resolutionJoins, side) > 0;
+
   /**
    * The kept markers `out` holds from `start` to `end` naming `piece` as the
    * side whose record is a piece of their cut: a pending change there took
@@ -6292,12 +6327,60 @@ const resolveList = ({
       put: (position: number, node: InlineNode) => void,
       heir?: number,
     ): void => {
+      const across = piece === "before" ? "after" : "before";
+      let runEnd: number | undefined;
+      let runFrom: string | undefined;
       for (let position = from; ; position += step) {
         const node = at(position);
         if (node === undefined || !standsInKeptCut(node)) return;
         const named = keptCutPiece(node);
         if (!keptCutHeldBy(node, { side: piece, id: holder.info.id })) return;
         if (named !== piece && (named !== "both" || !takesSeam)) return;
+        // A marker already kept when its piece goes waits on the
+        // insertion across it, just as when the piece went first.
+        const cutFrom = keptCutFrom(node);
+        // `put` only rewrites nodes already passed, never those ahead, so the
+        // remembered run end stays valid until passed or `cutFrom` changes.
+        if (
+          runEnd === undefined ||
+          (step === 1 ? position >= runEnd : position <= runEnd) ||
+          cutFrom !== runFrom
+        ) {
+          let nextAt = position + step;
+          while (true) {
+            const candidate = at(nextAt);
+            if (
+              candidate === undefined ||
+              !standsInKeptCut(candidate) ||
+              !keptCutHeldBy(candidate, { side: piece, id: holder.info.id }) ||
+              keptCutFrom(candidate) !== cutFrom
+            )
+              break;
+            nextAt += step;
+          }
+          runEnd = nextAt;
+          runFrom = cutFrom;
+        }
+        const next = at(runEnd);
+        if (
+          !takesSeam &&
+          named === piece &&
+          joinsPastMarker(next, across, cutFrom) &&
+          !resolution.ids.has(next.info.id) &&
+          next.resolutionJoins?.handedFrom?.[piece] === "older"
+        ) {
+          put(
+            position,
+            withKeptCutHoldersRecorded(
+              withKeptCutPieceConsumed(node, resolution.relocated.nodes),
+              across === "before"
+                ? { before: next.info.id }
+                : { after: next.info.id },
+              resolution.relocated.nodes,
+            ),
+          );
+          continue;
+        }
         if (heir !== undefined) {
           put(
             position,
@@ -6368,7 +6451,8 @@ const resolveList = ({
         counted[side] > 0 &&
         counted[side === "before" ? "after" : "before"] === 0 &&
         joins !== undefined &&
-        joins.handedFrom?.[side] === "later" &&
+        (joins.handedFrom?.[side] === "later" ||
+          joinsPastMarker(holder, side, earliest)) &&
         recordJoin(joins, side) > 0,
     );
     return piece === undefined
@@ -9202,6 +9286,20 @@ const resolveList = ({
         const heldOccurrence = out[holderAt];
         const holder = heldOccurrence?.node;
         const pieceDepth = piece === "after" ? afterDepth : beforeDepth;
+        // A later insertion between the boundary and the surviving piece
+        // carries the join on its far side. If it goes, the piece takes the
+        // boundary across it.
+        if (
+          piece !== undefined &&
+          joinsPastMarker(holder, piece, keptFrom) &&
+          !resolution.ids.has(holder.info.id) &&
+          nameKeptPiece(
+            seam - kept.count,
+            seam,
+            keptCutHolders({ [piece]: holder.info.id }),
+          )
+        )
+          continue;
         // With its opposite edge gone, a pending piece of the source cut
         // holds the marker until it is accepted. Its wrapper is not a
         // container the accepted marker can go into.
@@ -9237,9 +9335,15 @@ const resolveList = ({
         // there (see `cutInsideAcross` in {@link retireFacingJoins}) takes
         // them by that join once accepted.
         const facingSide = piece === "after" ? "before" : "after";
+        const oppositeDepth = piece === "after" ? beforeDepth : afterDepth;
+        // The opposite piece can go in the same rejection. Its route
+        // stops at the outer cut, short of the joined piece.
         if (
           piece !== undefined &&
-          (piece === "after" ? beforeDepth : afterDepth) === undefined &&
+          (oppositeDepth === undefined ||
+            (kept[facingSide]?.state.type === "removed" &&
+              pieceDepth !== undefined &&
+              pieceDepth > oppositeDepth)) &&
           holder !== undefined &&
           isTrackedWrapper(holder) &&
           isAddedRevision(holder) &&
@@ -9950,7 +10054,6 @@ const resolveList = ({
       const rightChange =
         rightHolder === undefined ? undefined : out[rightHolder]?.node;
       const cutsRemovalWrapper =
-        kept?.inEdgeRecords !== undefined &&
         leftEnd === keptEnd &&
         rightStart === seam &&
         leftChange !== undefined &&
@@ -9961,13 +10064,23 @@ const resolveList = ({
         // A deletion that also wraps the kept markers was made across this
         // insertion. It holds the two cut pieces without supplying a level.
         !out
-          .slice(first, seam)
+          .slice(keptEnd + 1, seam)
           .some(
             ({ node }) =>
               isRemovedRevisionNode(node) && sameStamp(leftChange, node),
           );
       // The held join starts inside the wrapper that the insertion cut.
-      if (cutsRemovalWrapper) deferredDepth -= 1;
+      if (cutsRemovalWrapper) {
+        deferredDepth -= 1;
+        // A cut through only the revision wrapper stops between its runs.
+        // Passing it to either piece would also join their inner containers.
+        if (
+          deferredDepth === 0 &&
+          leftChange.resolutionJoins?.after === 0 &&
+          rightChange.resolutionJoins?.before === 0
+        )
+          continue;
+      }
       if (
         (leftEnd !== keptEnd ||
           rightStart !== seam ||
