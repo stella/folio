@@ -1,5 +1,6 @@
 import { type RefObject, useEffect } from "react";
 
+import { isPressTakenByHost } from "@stll/folio-core/controller/focusOutside";
 import type { ToolbarReadOnly } from "@stll/folio-core/managers/EditorModeManager";
 import { isFocusInInputLike } from "@stll/folio-core/managers/editorShortcuts";
 import { refuseReadOnlyKey } from "@stll/folio-core/paged-layout/readOnlyEditAttempt";
@@ -74,6 +75,8 @@ export const useFormattingShortcuts = ({
   useEffect(() => {
     if (!isEnabled) return undefined;
     const handleKeyDown = (event: KeyboardEvent) => {
+      if (isPressTakenByHost(event, [editorRef?.current, barRef.current]))
+        return;
       const { target } = event;
       if (!(target instanceof HTMLElement)) return;
       const isInBar = barRef.current?.contains(target) === true;

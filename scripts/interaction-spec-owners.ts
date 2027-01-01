@@ -127,6 +127,7 @@ export const INTERACTION_SPEC_OWNERS = {
       "tests/visual/line-keys.interactions.spec.ts",
       "tests/visual/viewing-selection.interactions.spec.ts",
       "tests/parity/find-replace.spec.ts",
+      "tests/parity/host-field-focus.spec.ts",
       "tests/parity/typing-over-comment.spec.ts",
     ],
   },

@@ -33,10 +33,14 @@ jobs:
         with:
           browsers: chromium webkit
 
+      - name: Run editor behavior specs under WebKit
+        run: bunx playwright test --project=webkit-parity --workers=1 --reporter=list
+
       # The Chromium reference is recorded in this job, on this machine, so the
       # comparison does not mix in machine or font differences. Any failure here
       # or in the WebKit layout step is a harness error and fails the job.
       - name: Record Chromium reference
+        if: ${{ !cancelled() }}
         env:
           FOLIO_ENGINE_PARITY_REFERENCE: engine-parity-ref
         run: bunx playwright test --project=engine-layout-record --workers=1 --output=engine-parity-ref/playwright
