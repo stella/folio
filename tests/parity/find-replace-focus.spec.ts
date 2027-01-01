@@ -67,7 +67,8 @@ forEachAdapter(
     await clickBodyText(page);
     // Select a word ("Welcome") and open Find with that selection.
     await page.keyboard.press("Home");
-    for (let i = 0; i < 7; i += 1) await page.keyboard.press("Shift+ArrowRight");
+    for (let i = 0; i < 7; i += 1)
+      await page.keyboard.press("Shift+ArrowRight");
     await page.keyboard.press("ControlOrMeta+f");
     const input = page
       .getByTestId("find-replace-dialog")

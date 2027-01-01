@@ -415,7 +415,12 @@ function onClickOutside(e: MouseEvent) {
   isOpen.value = false;
 }
 function onKeyDown(e: KeyboardEvent) {
-  if (e.key !== "Escape" || e.isComposing || e.defaultPrevented || !isOpen.value)
+  if (
+    e.key !== "Escape" ||
+    e.isComposing ||
+    e.defaultPrevented ||
+    !isOpen.value
+  )
     return;
   e.preventDefault();
   e.stopPropagation();

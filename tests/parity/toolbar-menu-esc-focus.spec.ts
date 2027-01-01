@@ -56,7 +56,9 @@ const listVisibleToolbarMenus = async (page: Page) =>
     const seen = new Set<HTMLElement>();
     const labels: string[] = [];
     for (const bar of bars) {
-      for (const btn of Array.from(bar.querySelectorAll<HTMLElement>(selector))) {
+      for (const btn of Array.from(
+        bar.querySelectorAll<HTMLElement>(selector),
+      )) {
         if (seen.has(btn) || btn.hasAttribute("disabled")) continue;
         seen.add(btn);
         const rect = btn.getBoundingClientRect();
@@ -150,7 +152,8 @@ forEachAdapter(
     // Selection range (not only caret) is preserved after mouse-open -> Esc.
     await clickBodyText(page);
     await page.keyboard.press("Home");
-    for (let i = 0; i < 7; i += 1) await page.keyboard.press("Shift+ArrowRight");
+    for (let i = 0; i < 7; i += 1)
+      await page.keyboard.press("Shift+ArrowRight");
     await expect
       .poll(() =>
         page.evaluate(() => window.__folioParity?.getSelectedText() ?? ""),
