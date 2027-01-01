@@ -2446,6 +2446,10 @@ export const startRelations = async ({
       let difference: ListedOrderDifference = "document";
       if (listed.type === "skipped") difference = "keepsUnmapped";
       else if (listed.refusals.length > 0) difference = "applies";
+      const preWordsDeleted = wordsDeletedIds(pre);
+      const pendingDeleted = new Set(
+        [...joinSources].filter((id) => preWordsDeleted.has(id)),
+      );
       const batchContext = {
         operations: applied,
         rows: preRows,
@@ -2453,6 +2457,7 @@ export const startRelations = async ({
         inBody: story.type === "main",
         retracted,
         markInserted: inserted,
+        pendingDeleted,
       };
       const gap = listedOrderGap({ ...batchContext, difference });
       if (planned.type === "compared" && planned.problems.length > 0)

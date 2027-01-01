@@ -1952,6 +1952,142 @@ test("direct and tracked batches both omit the separator when the final paragrap
   }
 });
 
+test("listedOrderGap skips pre-batch pending-deleted paragraphs in distance, not live or same-batch deletions", async () => {
+  const rows: Row[] = [
+    { id: "A", text: "First.", kind: "paragraph" },
+    { id: "D", text: "Pending.", kind: "paragraph" },
+    { id: "B", text: "Third.", kind: "paragraph" },
+    { id: "C", text: "Fourth.", kind: "paragraph" },
+  ];
+  const ops = [
+    { id: "m", type: "mergeBlockWithNext", blockId: "A", separator: " " },
+    { id: "ins", type: "insertAfterBlock", blockId: "B", text: "Added." },
+  ];
+  // Pre-batch pending deletion on D makes A -> B distance "next".
+  assert.equal(
+    listedOrderGap({
+      operations: ops,
+      rows,
+      mode: "tracked-changes",
+      inBody: true,
+      retracted: new Set(),
+      pendingDeleted: new Set(["D"]),
+      difference: "document",
+    }),
+    "edit after a join reads the paragraphs before it",
+  );
+  // Negative 1: live paragraph D in between stays "later" -> null (red).
+  assert.equal(
+    listedOrderGap({
+      operations: ops,
+      rows,
+      mode: "tracked-changes",
+      inBody: true,
+      retracted: new Set(),
+      pendingDeleted: new Set(),
+      difference: "document",
+    }),
+    null,
+  );
+  // Negative 2: D deleted in the SAME batch does not count as pending before the batch -> null (red).
+  assert.equal(
+    listedOrderGap({
+      operations: [
+        { id: "delD", type: "deleteBlock", blockId: "D" },
+        ops[0]!,
+        ops[1]!,
+      ],
+      rows,
+      mode: "tracked-changes",
+      inBody: true,
+      retracted: new Set(),
+      pendingDeleted: new Set(),
+      difference: "document",
+    }),
+    null,
+  );
+  // Negative 3: a wrong placement (putting "Added." after Fourth instead of
+  // joining with First) fails the real planned relation check.
+  const base = await openReviewer(
+    await packDocument(fromMarkdown("Second.\n\nThird.\n\nFourth.")),
+  );
+  const [second, third, fourth] = base.getContent();
+  assert.ok(second && third && fourth);
+  await applyChecked(
+    base,
+    [
+      { id: "d1", type: "deleteBlock", blockId: second.id },
+      { id: "d2", type: "deleteBlock", blockId: third.id },
+      {
+        id: "pre-ins",
+        type: "insertBeforeBlock",
+        blockId: second.id,
+        text: "First.",
+      },
+    ],
+    "tracked-changes",
+    "mark pending deletions and insert First before the batch",
+  );
+  const first = base.getContent().find((b) => b.text === "First.");
+  assert.ok(first);
+  const bytes = new Uint8Array(await base.toBuffer());
+  const stepOps = [
+    { id: "m", type: "mergeBlockWithNext", blockId: first.id, separator: " " },
+    {
+      id: "ins",
+      type: "insertAfterBlock",
+      blockId: third.id,
+      text: "Added.",
+    },
+  ];
+  const batched = await openReviewer(bytes, "Second Reviewer");
+  const preRows = rowsOf(batched);
+  await applyChecked(batched, stepOps, "tracked-changes", "planned batch");
+  const planned = await openReviewer(bytes, "Second Reviewer");
+  const groups = sequentialGroups({
+    mode: "tracked-changes",
+    preRows,
+    joinsInto: pendingJoinTargets({
+      rows: preRows,
+      markDeleted: markDeletedIds(planned),
+      wordsDeleted: wordsDeletedIds(planned),
+    }),
+    applied: stepOps,
+  });
+  for (const group of groups) {
+    await applyChecked(planned, group, "tracked-changes", "planned group");
+  }
+  assert.deepEqual(view(batched), view(planned));
+  batched.acceptAll();
+  planned.acceptAll();
+  assert.deepEqual(
+    rowsOf(planned).map((r) => r.text),
+    ["First. Added.", "Fourth."],
+  );
+  // Same words, wrong placement ("Added." after Fourth instead of merged with First).
+  const wrongPlace = await openReviewer(bytes, "Second Reviewer");
+  await applyChecked(
+    wrongPlace,
+    [
+      stepOps[0]!,
+      {
+        id: "ins",
+        type: "insertAfterBlock",
+        blockId: fourth.id,
+        text: "Added.",
+      },
+    ],
+    "tracked-changes",
+    "wrong placement after Fourth",
+  );
+  wrongPlace.acceptAll();
+  assert.deepEqual(
+    rowsOf(wrongPlace).map((r) => r.text),
+    ["First. Fourth.", "Added."],
+  );
+  assert.throws(() => assert.deepEqual(view(wrongPlace), view(planned)));
+});
+
 test("tracked merge across a foreign inserted mark follows planned right-to-left order", async () => {
   const base = await openReviewer(await directNumberedDocument());
   const initialRows = rowsOf(base);

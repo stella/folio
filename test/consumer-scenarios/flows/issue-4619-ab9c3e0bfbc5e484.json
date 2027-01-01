@@ -1,0 +1,68 @@
+{
+  "version": 1,
+  "title": "#4619: merge followed by insertAfter across a pre-batch pending-deleted paragraph [ab9c3e0bfbc5e484]",
+  "kind": "collisions",
+  "generation": "targeted",
+  "fixture": "plain",
+  "mode": "tracked-changes",
+  "seed": 1642690397,
+  "steps": [
+    {
+      "action": "core batch",
+      "seed": 1,
+      "atomic": true,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "3CEFFC83"
+        }
+      ]
+    },
+    {
+      "action": "suggest_changes",
+      "seed": 2,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "412DDC7F"
+        },
+        {
+          "type": "insertBeforeBlock",
+          "blockId": "412DDC7F",
+          "text": "First added clause."
+        },
+        {
+          "type": "insertBeforeBlock",
+          "blockId": "412DDC7F",
+          "text": "Second added clause."
+        }
+      ]
+    },
+    {
+      "action": "save and reopen",
+      "seed": 3
+    },
+    {
+      "action": "new reviewer",
+      "seed": 4
+    },
+    {
+      "action": "core batch",
+      "seed": 5,
+      "atomic": true,
+      "operations": [
+        {
+          "type": "mergeBlockWithNext",
+          "blockId": "@1",
+          "separator": " "
+        },
+        {
+          "type": "insertAfterBlock",
+          "blockId": "3CEFFC83",
+          "text": "Schedule agreement goods.",
+          "alignment": "right"
+        }
+      ]
+    }
+  ]
+}
