@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 
 import { useTranslations } from "use-intl";
 
@@ -6,13 +6,10 @@ import type { DocxEncryptionError } from "@stll/folio-core/docx/encryption/error
 import type { DocumentLoaderManager } from "@stll/folio-core/managers/DocumentLoaderManager";
 
 import {
-  DIALOG_BODY_CLASS,
-  DIALOG_FOOTER_CLASS,
   DIALOG_INPUT_CLASS,
   DIALOG_LABEL_CLASS,
   DIALOG_PRIMARY_BUTTON_CLASS,
   DIALOG_SECONDARY_BUTTON_CLASS,
-  DIALOG_TITLE_CLASS,
 } from "./dialogChrome";
 
 type Props = {
@@ -22,6 +19,7 @@ type Props = {
 };
 export default function PasswordDialog({ error, manager, prior }: Props) {
   const t = useTranslations("folio");
+  const errorId = useId();
   const [action, setAction] = useState<{
     status: "submitted" | "dismissed";
     error: DocxEncryptionError;
@@ -60,21 +58,23 @@ export default function PasswordDialog({ error, manager, prior }: Props) {
   return (
     <div className="folio-root">
       <dialog
-        className="bg-popover text-popover-foreground border-border m-auto w-[calc(100vw-2rem)] max-w-[420px] rounded-lg border p-0 shadow-xl backdrop:bg-black/50"
+        className="bg-popover text-popover-foreground border-border m-auto w-[calc(100vw-2rem)] max-w-[420px] rounded-lg border p-5 shadow-xl backdrop:bg-black/50"
         aria-label={t("passwordDialog.title")}
         ref={show}
         onCancel={close}
       >
-        <h2 className={DIALOG_TITLE_CLASS}>{t("passwordDialog.title")}</h2>
-        <form onSubmit={submit}>
-          <div className={DIALOG_BODY_CLASS}>
+        <div className="flex flex-col gap-3">
+          <h2 className="m-0 text-base font-semibold">
+            {t("passwordDialog.title")}
+          </h2>
+          <form className="flex flex-col gap-3" onSubmit={submit}>
             {source ? (
               <>
-                <p className={DIALOG_LABEL_CLASS}>
+                <p className={`${DIALOG_LABEL_CLASS} m-0`}>
                   {t("passwordDialog.DOCX_PASSWORD_REQUIRED")}
                 </p>
                 {!busy && (
-                  <label className="flex flex-col gap-1">
+                  <label className="flex flex-col gap-1.5">
                     <span className={DIALOG_LABEL_CLASS}>
                       {t("passwordDialog.password")}
                     </span>
@@ -82,42 +82,48 @@ export default function PasswordDialog({ error, manager, prior }: Props) {
                       type="password"
                       ref={(input) => input?.focus()}
                       autoComplete="off"
+                      aria-invalid={showError || undefined}
+                      aria-describedby={showError ? errorId : undefined}
                       className={DIALOG_INPUT_CLASS}
                     />
                   </label>
                 )}
                 {busy && (
-                  <p role="status" className={DIALOG_LABEL_CLASS}>
+                  <p role="status" className={`${DIALOG_LABEL_CLASS} m-0`}>
                     {t("loadingDocument")}
                   </p>
                 )}
                 {showError && (
-                  <p role="status" className="text-destructive text-xs">
+                  <p
+                    id={errorId}
+                    role="alert"
+                    className="text-destructive m-0 text-xs"
+                  >
                     {t(`passwordDialog.${error.code}`)}
                   </p>
                 )}
               </>
             ) : (
-              <p role="status" className="text-destructive text-xs">
+              <p role="status" className="text-destructive m-0 text-xs">
                 {t(`passwordDialog.${error.code}`)}
               </p>
             )}
-          </div>
-          <div className={DIALOG_FOOTER_CLASS}>
-            <button
-              type="button"
-              className={DIALOG_SECONDARY_BUTTON_CLASS}
-              onClick={close}
-            >
-              {t(source ? "common.cancel" : "common.closeDialog")}
-            </button>
-            {source && !busy && (
-              <button className={DIALOG_PRIMARY_BUTTON_CLASS}>
-                {t("toolbar.open")}
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                className={DIALOG_SECONDARY_BUTTON_CLASS}
+                onClick={close}
+              >
+                {t(source ? "common.cancel" : "common.closeDialog")}
               </button>
-            )}
-          </div>
-        </form>
+              {source && !busy && (
+                <button className={DIALOG_PRIMARY_BUTTON_CLASS}>
+                  {t("toolbar.open")}
+                </button>
+              )}
+            </div>
+          </form>
+        </div>
       </dialog>
     </div>
   );

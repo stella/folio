@@ -558,6 +558,10 @@ export type UseDocxEditorReturn = {
   loadBuffer: (buffer: DocxInput) => Promise<void>;
   /** Load an already-parsed `Document` directly. */
   loadDocument: (doc: Document) => void;
+  /** Cancel an active or waiting document load. */
+  cancelLoad: () => void;
+  /** True when the last load ended by cancellation without an open document. */
+  loadCancelled: Ref<boolean>;
   /** Serialize the current document to a DOCX blob. */
   save: (options?: FolioSaveOptions) => Promise<Blob | null>;
   /**
@@ -1476,7 +1480,13 @@ export function useDocxEditor(
 
   // A load started later supersedes one still preparing its document.
   let loadGeneration = 0;
+  const loadCancelled = ref(false);
   const prompt = new PasswordLoad();
+  function cancelLoad(): void {
+    prompt.cancel();
+    loadGeneration += 1;
+    loadCancelled.value = false;
+  }
   // A simultaneous source change starts its own load before this retry.
   watch(
     () => toValue(password),
@@ -1492,6 +1502,7 @@ export function useDocxEditor(
   async function loadBuffer(buffer: DocxInput): Promise<void> {
     if (destroyed) return;
     const generation = (loadGeneration += 1);
+    loadCancelled.value = false;
     parseError.value = null;
     isReady.value = false;
     try {
@@ -1502,6 +1513,7 @@ export function useDocxEditor(
       if (generation !== loadGeneration) return;
       if (!opened) {
         isReady.value = manager.readCurrentState() !== null;
+        loadCancelled.value = !isReady.value;
         return;
       }
       if (opened.isErr()) throw opened.error;
@@ -1531,6 +1543,7 @@ export function useDocxEditor(
     const hasIds = holdsUniqueParagraphIds(raw);
     prompt.cancel();
     const generation = (loadGeneration += 1);
+    loadCancelled.value = false;
     parseError.value = null;
     if (hasIds) {
       commitLoadedDocument(raw, { generation, source: doc });
@@ -1784,6 +1797,8 @@ export function useDocxEditor(
     syncCoordinator,
     loadBuffer,
     loadDocument,
+    cancelLoad,
+    loadCancelled,
     save,
     getDocument,
     readDocument,

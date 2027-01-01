@@ -46,7 +46,13 @@ the prompt and retries with the new value. Clearing the `password` prop to
 `undefined` leaves the prompt or current attempt intact. Late answers are ignored.
 
 ```ts
-function requestPassword({ reason, signal }: { reason: string; signal: AbortSignal }) {
+function requestPassword({
+  reason,
+  signal,
+}: {
+  reason: string;
+  signal: AbortSignal;
+}) {
   return new Promise<string | null>((resolve) => {
     const dialog = document.createElement("dialog");
     dialog.setAttribute("aria-label", "Password required");
@@ -66,7 +72,9 @@ function requestPassword({ reason, signal }: { reason: string; signal: AbortSign
     };
     const onAbort = () => finish(null);
     signal.addEventListener("abort", onAbort, { once: true });
-    dialog.querySelector("[data-cancel]")?.addEventListener("click", () => finish(null), { once: true });
+    dialog
+      .querySelector("[data-cancel]")
+      ?.addEventListener("click", () => finish(null), { once: true });
     dialog.addEventListener("cancel", () => finish(null), { once: true });
     dialog.addEventListener(
       "close",

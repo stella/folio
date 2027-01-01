@@ -298,12 +298,11 @@ export const checkPasswordNoLeakage = async ({
   const logs: unknown[] = [];
   const storageWrites: unknown[] = [];
   const roomMessages: unknown[] = [];
-  const consoleSpies = (
-    ["log", "info", "warn", "error", "debug"] as const
-  ).map((level) =>
-    spyOn(console, level).mockImplementation((...args: unknown[]) => {
-      logs.push(args);
-    }),
+  const consoleSpies = (["log", "info", "warn", "error", "debug"] as const).map(
+    (level) =>
+      spyOn(console, level).mockImplementation((...args: unknown[]) => {
+        logs.push(args);
+      }),
   );
   const storageSpies = [
     spyOn(Storage.prototype, "setItem").mockImplementation(
@@ -394,9 +393,9 @@ export const checkPasswordNoLeakage = async ({
       for (let i = 0; i < store.length; i++) {
         const key = store.key(i);
         expect(key?.includes(secret) ?? false).toBe(false);
-        expect((key ? store.getItem(key) : null)?.includes(secret) ?? false).toBe(
-          false,
-        );
+        expect(
+          (key ? store.getItem(key) : null)?.includes(secret) ?? false,
+        ).toBe(false);
       }
     }
   } finally {
@@ -703,15 +702,7 @@ export const checkRepeatedWrongPasswordCap = async ({
 
     // A different password resets the count and can still succeed on the 7th attempt.
     errors.length = 0;
-    const sequence = [
-      "a",
-      "a",
-      "a",
-      "a",
-      "b",
-      "b",
-      "right",
-    ];
+    const sequence = ["a", "a", "a", "a", "b", "b", "right"];
     let idx = 0;
     const beforeMixed = open.mock.calls.length;
     await render(locked2, {

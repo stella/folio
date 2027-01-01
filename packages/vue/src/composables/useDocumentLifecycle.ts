@@ -15,6 +15,7 @@ export type UseDocumentLifecycleOptions = {
   document: () => Document | null;
   loadDocumentBuffer: (buffer: DocxInput) => Promise<void>;
   loadDocument: (doc: Document) => void;
+  cancelLoad?: () => void;
   sidebarAutoOpenedRef: Ref<boolean>;
 };
 
@@ -31,10 +32,12 @@ export function useDocumentLifecycle(opts: UseDocumentLifecycleOptions) {
 
   watch(opts.documentBuffer, (buf) => {
     if (buf) void loadBufferReset(buf);
+    else if (!opts.document()) opts.cancelLoad?.();
   });
 
   watch(opts.document, (doc) => {
     if (doc) loadDocReset(doc);
+    else if (!opts.documentBuffer()) opts.cancelLoad?.();
   });
 
   onMounted(async () => {

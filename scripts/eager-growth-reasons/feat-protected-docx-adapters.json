@@ -1,5 +1,5 @@
 {
   "reason": "Both editors track cancellation from the start of each load, cap repeated wrong passwords, retry dynamic dialog loading in state, and include opening messages in the shared English fallback catalog.",
-  "react": { "gzip": 2301 },
-  "vue": { "minified": 4121, "gzip": 1798 }
+  "react": { "minified": 5136, "gzip": 2345 },
+  "vue": { "minified": 4463, "gzip": 1846 }
 }

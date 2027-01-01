@@ -153,7 +153,7 @@
       </slot>
     </div>
     <div
-      v-else-if="!isReady && !hasDocumentInput"
+      v-else-if="!isReady && (!hasDocumentInput || loadCancelled)"
       class="docx-editor-vue__placeholder"
     >
       <slot name="placeholder">
@@ -1015,6 +1015,8 @@ const {
   syncCoordinator,
   loadBuffer,
   loadDocument,
+  cancelLoad,
+  loadCancelled,
   save: saveDocument,
   getDocument,
   readDocument,
@@ -1169,6 +1171,7 @@ const showLoadingIndicator = computed(
   () =>
     !isReady.value &&
     hasDocumentInput.value &&
+    !loadCancelled.value &&
     !(
       props.preserveDocumentWhileLoading === true &&
       hasRenderedDocumentOnce.value
@@ -1924,6 +1927,7 @@ useDocumentLifecycle({
   document: () => props.document ?? null,
   loadDocumentBuffer: loadBuffer,
   loadDocument,
+  cancelLoad,
   sidebarAutoOpenedRef,
 });
 

@@ -207,6 +207,8 @@ export type UseDocxEditorReturn = {
     syncCoordinator: LayoutSelectionGate;
     loadBuffer: (buffer: DocxInput) => Promise<void>;
     loadDocument: (doc: Document_2) => void;
+    cancelLoad: () => void;
+    loadCancelled: Ref<boolean>;
     save: (options?: FolioSaveOptions) => Promise<Blob | null>;
     getDocument: () => Document_2 | null;
     readDocument: () => ReadonlyDocument | null;

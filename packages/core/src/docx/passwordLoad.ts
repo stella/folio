@@ -19,17 +19,19 @@ function passwordReason(error: unknown) {
 
 type Options = ParseOptions & { requestPassword?: RequestPassword | undefined };
 
-export const MAX_REPEATED_WRONG_PASSWORDS = 5;
+const MAX_REPEATED_WRONG_PASSWORDS = 5;
 
 export class PasswordLoad {
   private active?: AbortController;
   waiting?: DocxInput;
   update?: (value: string | undefined) => void;
   cancel() {
+    const stopped = Boolean(this.active ?? this.waiting);
     this.active?.abort();
     delete this.active;
     delete this.update;
     delete this.waiting;
+    return stopped;
   }
 
   async open(buffer: DocxInput, { requestPassword, ...options }: Options) {
@@ -75,7 +77,7 @@ export class PasswordLoad {
           .catch(() => null);
         if (!current()) return undefined;
         delete this.waiting;
-        if (answer === null) return undefined;
+        if (answer == null) return undefined;
         latest = options.password = answer;
       }
     } finally {

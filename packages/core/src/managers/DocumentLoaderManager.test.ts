@@ -294,4 +294,21 @@ describe("DocumentLoaderManager", () => {
     expect(recorded.identities).toHaveLength(1);
     expect(recorded.loadStates.at(-1)).toEqual({ status: "ready" });
   });
+
+  test("requestPassword returning undefined cancels instead of looping", async () => {
+    const { callbacks, recorded } = makeCallbacks();
+    let calls = 0;
+    callbacks.requestPassword = (() => {
+      calls += 1;
+      if (calls > 2) return null;
+      return undefined;
+    }) as unknown as DocumentLoaderCallbacks["requestPassword"];
+    const manager = new DocumentLoaderManager(callbacks);
+    await manager.loadBuffer(
+      new Uint8Array(readFileSync(ENCRYPTED_FIXTURE_PATH)),
+    );
+    expect(calls).toBe(1);
+    expect(recorded.errors).toEqual([]);
+    expect(recorded.loadStates.at(-1)).toEqual({ status: "ready" });
+  });
 });

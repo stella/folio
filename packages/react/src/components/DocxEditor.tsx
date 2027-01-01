@@ -5275,8 +5275,15 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
       const source = documentLoader.manager.passwords.waiting;
       if (source) void documentLoader.manager.loadBuffer(source);
     }, [documentLoader.manager]);
+    const closePasswordLoad = useCallback(() => {
+      documentLoader.manager.passwords.cancel();
+      setOpeningError(undefined);
+      setDialogStatus("idle");
+    }, [documentLoader.manager]);
 
     let prompt: React.ReactNode = null;
+    const isPasswordDialogLoading =
+      Boolean(openingError) && !loadedPasswordDialog && dialogStatus === "idle";
     if (openingError) {
       const Dialog = loadedPasswordDialog;
       if (Dialog) {
@@ -5290,9 +5297,12 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
       } else if (dialogStatus === "failed") {
         prompt = (
           <div role="alert" className="folio-root">
-            {t("passwordDialog.DOCX_DECRYPTION_FAILED")}{" "}
+            {t("loadDocumentFailedTitle")}{" "}
             <button type="button" onClick={retryPasswordLoad}>
               {t("tryAgain")}
+            </button>{" "}
+            <button type="button" onClick={closePasswordLoad}>
+              {t("common.closeDialog")}
             </button>
           </div>
         );
@@ -5301,7 +5311,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
     if (prompt && !history.state) return prompt;
     // Render loading state
     if (
-      state.documentLoad.status === "loading" &&
+      (state.documentLoad.status === "loading" || isPasswordDialogLoading) &&
       (!preserveDocumentWhileLoading || !history.state)
     ) {
       return (

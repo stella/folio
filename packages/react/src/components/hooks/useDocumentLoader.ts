@@ -212,17 +212,21 @@ export const useDocumentLoader = ({
       getDocumentLoadSource({ documentBuffer, initialDocument }),
     );
     return () => {
-      manager.passwords.cancel();
-      if (!manager.openedSource()) committedSourceRef.current = null;
+      if (manager.passwords.cancel() || !manager.openedSource())
+        committedSourceRef.current = null;
     };
   }, [documentBuffer, initialDocument, manager]);
 
+  const clearPromptOnPasswordRetry = useEffectEvent(clearPrompt);
   // A simultaneous source change starts its own load before this retry.
   useEffect(() => {
     if (password === undefined) return;
     const { update, waiting } = manager.passwords;
     if (update) update(password);
-    else if (waiting) void manager.loadBuffer(waiting, { password });
+    else if (waiting) {
+      clearPromptOnPasswordRetry();
+      void manager.loadBuffer(waiting, { password });
+    }
   }, [manager, password]);
 
   // A saved baseline belongs to this load; internal edits must not replace it.

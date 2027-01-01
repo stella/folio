@@ -2002,7 +2002,7 @@ test("same wrong password stops after 5 repeated attempts and a different passwo
   }
 }, 15000);
 
-test("failed decryption module load keeps open document and reports DECRYPTION_FAILED", async () => {
+test("decryption failure keeps open document and reports DECRYPTION_FAILED", async () => {
   const container = document.createElement("div");
   const hidden = document.createElement("div");
   const pages = document.createElement("div");
