@@ -6210,6 +6210,21 @@ const resolveList = ({
   const addedRemovalSeams = new Set<number>();
   /** The date of the earliest removed insertion that recorded each of them. */
   const removalDates = new Map<number, string>();
+  /** Removal wrappers nested inside a removed insertion at each seam. */
+  const seamInnerRemovals = new Map<number, TrackedWrapper[]>();
+  const collectInnerRemovals = (
+    items: readonly InlineNode[],
+    found: TrackedWrapper[],
+  ): void => {
+    for (const child of items) {
+      if (isRemovedRevisionNode(child)) {
+        found.push(child);
+        continue;
+      }
+      const nested = childNodes(child);
+      if (nested !== undefined) collectInnerRemovals(nested, found);
+    }
+  };
   /** When the earliest removed change whose cut a seam records was made. */
   const cutDates = new Map<number, string>();
   /** The joins of the last removed insertion that recorded each of them. */
@@ -7517,6 +7532,9 @@ const resolveList = ({
             const known = removalDates.get(out.length);
             if (known === undefined || made < known)
               removalDates.set(out.length, made);
+            const bucket = seamInnerRemovals.get(out.length) ?? [];
+            collectInnerRemovals(node.content, bucket);
+            if (bucket.length > 0) seamInnerRemovals.set(out.length, bucket);
             if (joins !== undefined)
               removalJoins.set(out.length, {
                 before: effectiveJoin(
@@ -10061,6 +10079,13 @@ const resolveList = ({
         isRemovedRevisionNode(leftChange) &&
         isRemovedRevisionNode(rightChange) &&
         sameStamp(leftChange, rightChange) &&
+        // A removal nested inside the removed insertion with the same stamp
+        // means the outer deletion ran across this insertion.
+        !(
+          seamInnerRemovals
+            .get(recorded)
+            ?.some((inner) => sameStamp(leftChange, inner)) ?? false
+        ) &&
         // A deletion that also wraps the kept markers was made across this
         // insertion. It holds the two cut pieces without supplying a level.
         !out
