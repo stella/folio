@@ -70,8 +70,10 @@ the usual error view appears if no document is open.
 
 `requestPassword({ reason, signal })` receives `"required"`, `"incorrect"` or
 `"timeout"`. Return the password or `null` to cancel, directly or in a promise.
-Folio asks as often as the callback answers. After `"incorrect"`, return `null`
-to stop instead of returning the same stored password again.
+After `"incorrect"`, return `null` to stop instead of returning the same stored
+password again; folio stops after 5 repeated wrong attempts with the same
+password and reports the incorrect-password error. A different password resets
+the count.
 Use the abort signal to dismiss your prompt when the source changes or the
 editor unmounts. Supplying a new password while the prompt is open aborts
 the prompt and retries with the new value. Clearing the `password` prop to

@@ -1,4 +1,5 @@
 import {
+  Component,
   forwardRef,
   lazy,
   Suspense,
@@ -14,6 +15,7 @@ import {
 import type {
   CSSProperties,
   ForwardRefExoticComponent,
+  ReactNode,
   RefAttributes,
   RefObject,
 } from "react";
@@ -338,6 +340,32 @@ type BuiltDocumentChange = {
 };
 
 const PasswordDialog = lazy(() => import("./dialogs/PasswordDialog"));
+
+type PasswordDialogBoundaryProps = {
+  resetKey: unknown;
+  fallback: ReactNode;
+  children: ReactNode;
+};
+class PasswordDialogBoundary extends Component<
+  PasswordDialogBoundaryProps,
+  { failed: boolean; key: unknown }
+> {
+  state = { failed: false, key: this.props.resetKey };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  static getDerivedStateFromProps(
+    props: PasswordDialogBoundaryProps,
+    state: { failed: boolean; key: unknown },
+  ) {
+    return props.resetKey === state.key
+      ? null
+      : { failed: false, key: props.resetKey };
+  }
+  override render() {
+    return this.state.failed ? this.props.fallback : this.props.children;
+  }
+}
 const HorizontalRuler = lazy(() =>
   import("./ui/HorizontalRuler").then(({ HorizontalRuler: Ruler }) => ({
     default: Ruler,
@@ -5246,14 +5274,33 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
     // it, so its placeholder gives way to both at once.
     if (showToolbar && !readOnlyProp) preloadDefaultPrimitives(components);
 
+    const retryPasswordLoad = useCallback(() => {
+      const source = documentLoader.manager.passwords.waiting;
+      if (source) void documentLoader.manager.loadBuffer(source);
+    }, [documentLoader.manager]);
+
+    const promptFallback = history.state ? null : (
+      <div role="alert">
+        {t("passwordDialog.DECRYPTION_FAILED")}{" "}
+        <button type="button" onClick={retryPasswordLoad}>
+          {t("tryAgain")}
+        </button>
+      </div>
+    );
+
     const prompt = openingError && (
-      <Suspense fallback={null}>
-        <PasswordDialog
-          error={openingError}
-          manager={documentLoader.manager}
-          prior={!!history.state}
-        />
-      </Suspense>
+      <PasswordDialogBoundary
+        resetKey={openingError}
+        fallback={promptFallback}
+      >
+        <Suspense fallback={null}>
+          <PasswordDialog
+            error={openingError}
+            manager={documentLoader.manager}
+            prior={!!history.state}
+          />
+        </Suspense>
+      </PasswordDialogBoundary>
     );
     if (prompt && !history.state) return prompt;
     // Render loading state

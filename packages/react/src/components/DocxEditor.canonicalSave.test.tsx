@@ -43,9 +43,11 @@ import {
   canonicalSaveSequence,
 } from "../../../../test/canonicalSaveSequence";
 import {
+  checkDecryptionChunkFailure,
   checkPasswordNoLeakage,
   checkPasswordPreservesEditingState,
   checkPasswordRetries,
+  checkRepeatedWrongPasswordCap,
   checkRepeatingWrongPasswordStopsOnSourceChange,
   delayedPasswordFixture,
   openFixtureWithFixedClock,
@@ -2414,6 +2416,86 @@ test("two editors on one page: cancelling a password prompt in one leaves the ot
   } finally {
     answerB.resolve(null);
     fixture.dispose();
+    await act(async () => root.unmount());
+    container.remove();
+  }
+}, 15000);
+
+test("same wrong password stops after 5 repeated attempts and a different password resets the count", async () => {
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  const observer = createSaveObserver();
+  try {
+    await checkRepeatedWrongPasswordCap({
+      errors: observer.errors,
+      flush: (work) => act(work),
+      render: async (buffer, options) => {
+        await act(async () => {
+          root.render(
+            <IntlProvider
+              locale="en"
+              timeZone="UTC"
+              messages={getFolioMessages("en")}
+            >
+              <DocxEditor
+                accessibleName="Document editor"
+                documentBuffer={buffer}
+                password={options?.password}
+                requestPassword={options?.requestPassword}
+                onError={observer.onError}
+                showToolbar={false}
+              />
+            </IntlProvider>,
+          );
+        });
+      },
+    });
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+}, 15000);
+
+test("failed decryption module load keeps open document and reports DECRYPTION_FAILED", async () => {
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  const editor = createRef<DocxEditorRef>();
+  const observer = createSaveObserver();
+  try {
+    await checkDecryptionChunkFailure({
+      errors: observer.errors,
+      flush: async (work) => {
+        await act(work);
+        await act(async () =>
+          editor.current?.ensureEditorView({ focus: false }),
+        );
+      },
+      render: async (buffer, options) => {
+        await act(async () => {
+          root.render(
+            <IntlProvider
+              locale="en"
+              timeZone="UTC"
+              messages={getFolioMessages("en")}
+            >
+              <DocxEditor
+                ref={editor}
+                accessibleName="Document editor"
+                documentBuffer={buffer}
+                requestPassword={options?.requestPassword}
+                onError={observer.onError}
+                showToolbar={false}
+              />
+            </IntlProvider>,
+          );
+        });
+      },
+      view: () =>
+        editor.current?.getEditor()?.getView() ?? panic("Expected editor view"),
+    });
+  } finally {
     await act(async () => root.unmount());
     container.remove();
   }

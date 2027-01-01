@@ -37,12 +37,47 @@ Without a callback, Vue reports the typed error through `onError`.
 
 `requestPassword({ reason, signal })` receives `"required"`, `"incorrect"` or
 `"timeout"`. Return the password or `null` to cancel, directly or in a promise.
-Folio asks as often as the callback answers. After `"incorrect"`, return `null`
-to stop instead of returning the same stored password again.
+After `"incorrect"`, return `null` to stop instead of returning the same stored
+password again; folio stops after 5 repeated wrong attempts with the same
+password and reports the incorrect-password error. A different password resets
+the count.
 Use the abort signal to dismiss your prompt when the source changes or the
 editor unmounts. Supplying a new password while the prompt is open aborts
 the prompt and retries with the new value. Clearing the `password` prop to
 `undefined` leaves the prompt or current attempt intact. Late answers are ignored.
+
+```ts
+function requestPassword({ reason, signal }: { reason: string; signal: AbortSignal }) {
+  return new Promise<string | null>((resolve) => {
+    const dialog = document.createElement("dialog");
+    dialog.setAttribute("aria-label", "Password required");
+    dialog.innerHTML =
+      `<form method="dialog">` +
+      `<p>${reason === "incorrect" ? "Incorrect password. Try again." : "Enter password to open."}</p>` +
+      `<label>Password <input type="password" autocomplete="off" /></label>` +
+      `<div><button value="cancel">Cancel</button><button value="open">Open</button></div>` +
+      `</form>`;
+    document.body.append(dialog);
+    const input = dialog.querySelector("input")!;
+    const finish = (value: string | null) => {
+      signal.removeEventListener("abort", onAbort);
+      dialog.close();
+      dialog.remove();
+      resolve(value);
+    };
+    const onAbort = () => finish(null);
+    signal.addEventListener("abort", onAbort, { once: true });
+    dialog.addEventListener("cancel", () => finish(null), { once: true });
+    dialog.addEventListener(
+      "close",
+      () => finish(dialog.returnValue === "open" ? input.value : null),
+      { once: true },
+    );
+    dialog.showModal();
+    input.focus();
+  });
+}
+```
 
 The editor allows **copy, search and print**. It disables editing, autosave
 and collaboration even in editing mode. Both `save()` and `getDocx()` return

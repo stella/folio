@@ -63,9 +63,11 @@ import {
   canonicalSaveSequence,
 } from "../../../../test/canonicalSaveSequence";
 import {
+  checkDecryptionChunkFailure,
   checkPasswordNoLeakage,
   checkPasswordPreservesEditingState,
   checkPasswordRetries,
+  checkRepeatedWrongPasswordCap,
   checkRepeatingWrongPasswordStopsOnSourceChange,
   delayedPasswordFixture,
   openFixtureWithFixedClock,
@@ -1936,5 +1938,128 @@ test("two editors on one page: cancelling a password prompt in one leaves the ot
     pagesA.remove();
     hiddenB.remove();
     pagesB.remove();
+  }
+}, 15000);
+
+test("same wrong password stops after 5 repeated attempts and a different password resets the count", async () => {
+  const container = document.createElement("div");
+  const hidden = document.createElement("div");
+  const pages = document.createElement("div");
+  document.body.append(container, hidden, pages);
+  const buffer = shallowRef<ArrayBuffer | null>(null);
+  const password = ref<string>();
+  const requestPassword =
+    shallowRef<
+      (request: {
+        reason: "required" | "incorrect" | "timeout";
+        signal: AbortSignal;
+      }) => string | null | Promise<string | null>
+    >();
+  const errors: Error[] = [];
+  const app = createApp(
+    defineComponent({
+      setup() {
+        const editor = useDocxEditor({
+          hiddenContainer: shallowRef(hidden),
+          pagesContainer: shallowRef(pages),
+          password,
+          requestPassword: (request) =>
+            requestPassword.value ? requestPassword.value(request) : null,
+          onError: (error) => errors.push(error),
+        });
+        useDocumentLifecycle({
+          documentBuffer: () => buffer.value,
+          document: () => null,
+          loadDocumentBuffer: editor.loadBuffer,
+          loadDocument: editor.loadDocument,
+          sidebarAutoOpenedRef: ref(false),
+        });
+        return () => h("div");
+      },
+    }),
+  );
+  app.mount(container);
+  try {
+    await nextTick();
+    await checkRepeatedWrongPasswordCap({
+      errors,
+      flush: async (work) => {
+        await work();
+        await nextTick();
+      },
+      render: async (input, options) => {
+        requestPassword.value = options?.requestPassword;
+        password.value = options?.password;
+        buffer.value = input;
+        await nextTick();
+      },
+    });
+  } finally {
+    app.unmount();
+    container.remove();
+    hidden.remove();
+    pages.remove();
+  }
+}, 15000);
+
+test("failed decryption module load keeps open document and reports DECRYPTION_FAILED", async () => {
+  const container = document.createElement("div");
+  const hidden = document.createElement("div");
+  const pages = document.createElement("div");
+  document.body.append(container, hidden, pages);
+  const buffer = shallowRef<ArrayBuffer | null>(null);
+  const requestPassword =
+    shallowRef<
+      (request: {
+        reason: "required" | "incorrect" | "timeout";
+        signal: AbortSignal;
+      }) => string | null | Promise<string | null>
+    >();
+  const errors: Error[] = [];
+  const holder: { editor?: ReturnType<typeof useDocxEditor> } = {};
+  const app = createApp(
+    defineComponent({
+      setup() {
+        const editor = useDocxEditor({
+          hiddenContainer: shallowRef(hidden),
+          pagesContainer: shallowRef(pages),
+          requestPassword: (request) =>
+            requestPassword.value ? requestPassword.value(request) : null,
+          onError: (error) => errors.push(error),
+        });
+        holder.editor = editor;
+        useDocumentLifecycle({
+          documentBuffer: () => buffer.value,
+          document: () => null,
+          loadDocumentBuffer: editor.loadBuffer,
+          loadDocument: editor.loadDocument,
+          sidebarAutoOpenedRef: ref(false),
+        });
+        return () => h("div");
+      },
+    }),
+  );
+  app.mount(container);
+  try {
+    await nextTick();
+    await checkDecryptionChunkFailure({
+      errors,
+      flush: async (work) => {
+        await work();
+        await nextTick();
+      },
+      render: async (input, options) => {
+        requestPassword.value = options?.requestPassword;
+        buffer.value = input;
+        await nextTick();
+      },
+      view: () =>
+        holder.editor?.editorView.value ?? panic("Expected editor view"),
+    });
+  } finally {
+    app.unmount();
+    container.remove();
+    hidden.remove();
+    pages.remove();
   }
 }, 15000);

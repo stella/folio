@@ -607,3 +607,117 @@ export const checkRepeatingWrongPasswordStopsOnSourceChange = async ({
     open.mockRestore();
   }
 };
+
+export const checkRepeatedWrongPasswordCap = async ({
+  render,
+  flush,
+  errors,
+}: LeakageAdapter) => {
+  const locked = await createDocx(
+    createEmptyDocument({ initialText: "Protected" }),
+  );
+  const locked2 = locked.slice(0);
+  const open = spyOn(loading, "openEditorDocx").mockImplementation(
+    (input, options) => {
+      if (input === locked || input === locked2) {
+        if (options?.password === "right") return openOwnedCanonicalDocx(input);
+        return Promise.resolve(
+          Result.err(
+            new DocxEncryptionError({
+              code: options?.password
+                ? codes.PASSWORD_INVALID
+                : codes.PASSWORD_REQUIRED,
+              message: "Incorrect password",
+            }),
+          ),
+        );
+      }
+      return openOwnedCanonicalDocx(input);
+    },
+  );
+  try {
+    // Same wrong password 5 times in a row stops automatically with PASSWORD_INVALID.
+    let sameCalls = 0;
+    const beforeSame = open.mock.calls.length;
+    await render(locked, {
+      requestPassword: () => {
+        sameCalls += 1;
+        return "same-wrong";
+      },
+    });
+    await flush(async () => {
+      for (let i = beforeSame; i < open.mock.results.length; i++)
+        await open.mock.results[i]?.value;
+    });
+    expect(sameCalls).toBe(5);
+    expect(errors.at(-1)).toMatchObject({ code: codes.PASSWORD_INVALID });
+
+    // A different password resets the count and can still succeed on the 7th attempt.
+    errors.length = 0;
+    const sequence = [
+      "a",
+      "a",
+      "a",
+      "a",
+      "b",
+      "b",
+      "right",
+    ];
+    let idx = 0;
+    const beforeMixed = open.mock.calls.length;
+    await render(locked2, {
+      requestPassword: () => sequence[idx++] ?? null,
+    });
+    await flush(async () => {
+      for (let i = beforeMixed; i < open.mock.results.length; i++)
+        await open.mock.results[i]?.value;
+    });
+    expect(idx).toBe(7);
+    expect(errors).toEqual([]);
+  } finally {
+    open.mockRestore();
+  }
+};
+
+export const checkDecryptionChunkFailure = async ({
+  render,
+  flush,
+  view,
+  errors,
+}: Omit<PreservationAdapter, "undo"> & { errors: Error[] }) => {
+  const plain = await createDocx(createEmptyDocument({ initialText: "Open" }));
+  const locked = await createDocx(
+    createEmptyDocument({ initialText: "Protected" }),
+  );
+  const open = spyOn(loading, "openEditorDocx").mockImplementation((input) => {
+    if (input === locked) {
+      return Promise.resolve(
+        Result.err(
+          new DocxEncryptionError({
+            code: codes.DECRYPTION_FAILED,
+            message: "Could not open this document.",
+          }),
+        ),
+      );
+    }
+    return openOwnedCanonicalDocx(input);
+  });
+  try {
+    const beforePlain = open.mock.calls.length;
+    await render(plain);
+    await flush(async () => {
+      for (const r of open.mock.results.slice(beforePlain)) await r.value;
+    });
+    expect(view().state.doc.textContent).toBe("Open");
+
+    const beforeLocked = open.mock.calls.length;
+    await render(locked, { requestPassword: () => "any" });
+    await flush(async () => {
+      for (const r of open.mock.results.slice(beforeLocked)) await r.value;
+    });
+    expect(errors.at(-1)).toMatchObject({ code: codes.DECRYPTION_FAILED });
+    expect(view().state.doc.textContent).toBe("Open");
+  } finally {
+    open.mockRestore();
+  }
+};

@@ -19,6 +19,8 @@ function passwordReason(error: unknown) {
 
 type Options = ParseOptions & { requestPassword?: RequestPassword | undefined };
 
+export const MAX_REPEATED_WRONG_PASSWORDS = 5;
+
 export class PasswordLoad {
   private active?: AbortController;
   waiting?: DocxInput;
@@ -36,6 +38,8 @@ export class PasswordLoad {
     const { signal } = this.active;
     const current = () => this.active?.signal === signal;
     let latest = options.password;
+    let lastWrong: string | undefined;
+    let repeatedWrong = 0;
     const update = (value: string | undefined) => {
       latest = value;
     };
@@ -47,6 +51,14 @@ export class PasswordLoad {
         if (opened.isOk()) return opened;
         const reason = passwordReason(opened.error);
         if (!reason) return opened;
+        if (reason === "incorrect") {
+          if (options.password === lastWrong) repeatedWrong += 1;
+          else {
+            lastWrong = options.password;
+            repeatedWrong = 1;
+          }
+          if (repeatedWrong >= MAX_REPEATED_WRONG_PASSWORDS) return opened;
+        }
         if (reason !== "timeout" && latest !== options.password) {
           options.password = latest;
           continue;
