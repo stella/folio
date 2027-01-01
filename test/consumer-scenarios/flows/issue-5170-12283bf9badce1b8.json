@@ -1,0 +1,81 @@
+{
+  "version": 1,
+  "title": "#5170: table cell with adjacent italic runs renders identically before and after save [12283bf9badce1b8]",
+  "kind": "random",
+  "generation": "targeted",
+  "fixture": "comments",
+  "mode": "tracked-changes",
+  "seed": 755259205,
+  "steps": [
+    {
+      "action": "suggest_changes",
+      "seed": 3786555161,
+      "operations": [
+        {
+          "type": "mergeBlockWithNext",
+          "blockId": "5E88C024"
+        },
+        {
+          "type": "deleteBlock",
+          "blockId": "412DDC7F"
+        },
+        {
+          "type": "insertTable",
+          "blockId": "483CD5EB",
+          "rows": [
+            ["Term", "Value"],
+            ["Period", "12 months"]
+          ]
+        }
+      ]
+    },
+    {
+      "action": "core batch",
+      "seed": 3594731570,
+      "atomic": false,
+      "operations": [
+        {
+          "type": "formatRange",
+          "range": {
+            "type": "textRange",
+            "story": "main",
+            "blockId": "@7",
+            "startOffset": 0,
+            "endOffset": 6,
+            "selectedTextHash": "hkhwncd"
+          },
+          "formatting": {
+            "italic": true
+          }
+        },
+        {
+          "type": "insertTableColumn",
+          "blockId": "@5"
+        }
+      ]
+    },
+    {
+      "action": "reject one",
+      "seed": 2267119033
+    },
+    {
+      "action": "suggest_changes",
+      "seed": 3402907979,
+      "operations": [
+        {
+          "type": "insertBeforeBlock",
+          "blockId": "@8",
+          "text": "Term"
+        }
+      ]
+    },
+    {
+      "action": "mistake",
+      "seed": 2643189915
+    },
+    {
+      "action": "accept all",
+      "seed": 1939836748
+    }
+  ]
+}

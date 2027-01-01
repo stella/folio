@@ -349,6 +349,113 @@ function escapeHtml(text: string): string {
     .replace(/"/gu, "&quot;");
 }
 
+const hasUnderline = (f: Run["formatting"]): boolean =>
+  Boolean(f?.underline?.style && f.underline.style !== "none");
+
+const htmlFormattingKey = (run: Run): string => {
+  const f = run.formatting;
+  return `${f?.bold ? "b" : ""}${f?.italic ? "i" : ""}${f?.strike ? "s" : ""}${hasUnderline(f) ? "u" : ""}`;
+};
+
+const hyperlinkTarget = (link: Hyperlink): string =>
+  link.href ?? (link.anchor ? `#${link.anchor}` : "");
+
+/**
+ * Join neighbouring runs with the same HTML formatting (dropping hidden runs)
+ * and neighbouring hyperlinks with the same non-empty address. Every other item
+ * (tracked changes, comment markers, fields, etc.) passes through unchanged and
+ * ends any open group. Collects each group before building the merged object so
+ * long runs stay linear in time, and never mutates the input document.
+ */
+function joinedInline<T extends ParagraphContent>(items: readonly T[]): T[] {
+  const out: T[] = [];
+  let index = 0;
+  while (index < items.length) {
+    const item = items[index];
+    if (!item) {
+      index += 1;
+      continue;
+    }
+    if (item.type === "run") {
+      if (item.formatting?.hidden) {
+        index += 1;
+        continue;
+      }
+      const key = htmlFormattingKey(item);
+      let end = index + 1;
+      let grouped = false;
+      while (end < items.length) {
+        const next = items[end];
+        if (next?.type !== "run") break;
+        if (next.formatting?.hidden) {
+          end += 1;
+          continue;
+        }
+        if (htmlFormattingKey(next) !== key) break;
+        grouped = true;
+        end += 1;
+      }
+      if (!grouped) {
+        out.push(item);
+      } else {
+        const content: Run["content"] = [];
+        for (let i = index; i < end; i += 1) {
+          const member = items[i];
+          if (member?.type === "run" && !member.formatting?.hidden) {
+            for (const part of member.content) {
+              content.push(part);
+            }
+          }
+        }
+        out.push({ ...item, content });
+      }
+      index = end;
+      continue;
+    }
+    if (item.type === "hyperlink") {
+      const target = hyperlinkTarget(item);
+      if (!target) {
+        out.push(item);
+        index += 1;
+        continue;
+      }
+      let end = index + 1;
+      let grouped = false;
+      while (end < items.length) {
+        const next = items[end];
+        if (next?.type === "run" && next.formatting?.hidden) {
+          end += 1;
+          continue;
+        }
+        if (next?.type !== "hyperlink" || hyperlinkTarget(next) !== target) {
+          break;
+        }
+        grouped = true;
+        end += 1;
+      }
+      if (!grouped) {
+        out.push(item);
+      } else {
+        const children: Hyperlink["children"] = [];
+        for (let i = index; i < end; i += 1) {
+          const member = items[i];
+          if (member?.type === "hyperlink") {
+            for (const child of member.children) {
+              children.push(child);
+            }
+          }
+        }
+        out.push({ ...item, children });
+      }
+      index = end;
+      continue;
+    }
+    out.push(item);
+    index += 1;
+  }
+  return out;
+}
+
 function renderHtmlInline(
   ctx: RenderContext,
   pkg: DocxPackage | undefined,
@@ -356,7 +463,7 @@ function renderHtmlInline(
   paraId: string | undefined,
 ): string {
   let out = "";
-  for (const item of content) {
+  for (const item of joinedInline(content)) {
     switch (item.type) {
       case "run":
         out += renderHtmlRun(ctx, pkg, item, paraId);
@@ -413,7 +520,7 @@ function renderHtmlChildren(
   children: readonly TrackedRunContent[],
   paraId: string | undefined,
 ): string {
-  return children
+  return joinedInline(children)
     .map((child): string => {
       switch (child.type) {
         case "run":
@@ -553,7 +660,7 @@ function renderHtmlRun(
   if (f.strike) {
     text = `<s>${text}</s>`;
   }
-  if (f.underline?.style && f.underline.style !== "none") {
+  if (hasUnderline(f)) {
     text = `<u>${text}</u>`;
   }
   return text;
@@ -568,13 +675,13 @@ function renderHtmlHyperlink(
   // Hyperlink.children may include BookmarkStart/End markers; only runs
   // contribute visible content, and a transparent wrapper is read through to
   // the runs it holds.
-  const inner = getHyperlinkRuns(link)
+  const inner = joinedInline(getHyperlinkRuns(link))
     .map((run) => renderHtmlRun(ctx, pkg, run, paraId))
     .join("");
   if (!inner) {
     return "";
   }
-  const href = link.href ?? (link.anchor ? `#${link.anchor}` : "");
+  const href = hyperlinkTarget(link);
   if (!href) {
     return inner;
   }
