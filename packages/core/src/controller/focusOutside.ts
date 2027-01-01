@@ -15,11 +15,16 @@ export const isFocusOutside = (container: HTMLElement): boolean => {
     const root = inner.getRootNode();
     if (isDocument(root)) {
       const active = root.activeElement;
-      return active !== null && active !== root.body && !inner.contains(active);
+      if (active === null || active === root.body) return false;
+      return inner === container ? !inner.contains(active) : active !== inner;
     }
     if (!isShadowRoot(root)) return false;
     // A shadow root names only what is focused inside it.
-    if (root.activeElement !== null) return !inner.contains(root.activeElement);
+    if (root.activeElement !== null) {
+      return inner === container
+        ? !inner.contains(root.activeElement)
+        : root.activeElement !== inner;
+    }
     inner = root.host;
   }
 };
