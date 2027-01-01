@@ -18,10 +18,12 @@
  * accept every change, or both.
  *
  * A block put after a block lands right after it; one put before a block
- * lands before the blocks right before it that accepting removes whole. The
- * blocks a batch puts at one place keep the batch's order (`requestedOrder`),
- * and each keeps the properties it asked for: one that asked for none reads
- * as the anchor, never as another block of the batch.
+ * lands before the tables right before it that accepting removes whole (a
+ * paragraph pending deletion still parts the two sides, so rejecting leaves
+ * each block where it was put). The blocks a batch puts at one place keep
+ * the batch's order (`requestedOrder`), and each keeps the properties it
+ * asked for: one that asked for none reads as the anchor, never as another
+ * block of the batch.
  *
  * A block's id is its paragraph's: accepting a join leaves the next
  * paragraph's id (the reference rule), so the blocks the sides name are read
@@ -1088,3 +1090,86 @@ test(
   },
   propertyTestTimeout(120_000),
 );
+
+test("a paragraph pending deletion parts the gap so rejecting leaves each block where it was put", async () => {
+  const bytes = (
+    await ensureParaIds(
+      await createDocx(
+        fromMarkdown(
+          ["Anchor paragraph.", "Middle paragraph.", "Next paragraph."].join(
+            "\n\n",
+          ),
+        ),
+      ),
+    )
+  ).docx;
+  const reviewer = await FolioDocxReviewer.fromBuffer(
+    await toArrayBuffer(bytes),
+    {
+      author: "Reviewer",
+      session: "canonical",
+    },
+  );
+  const blocks = reviewer.getContent();
+  const anchorId = blocks[0]?.id;
+  const middleId = blocks[1]?.id;
+  const nextId = blocks[2]?.id;
+  if (anchorId === undefined || middleId === undefined || nextId === undefined)
+    throw new Error("Missing expected paragraphs.");
+  reviewer.applyOperations(
+    [{ id: "del", type: "deleteBlock", blockId: middleId }],
+    {
+      snapshot: reviewer.snapshot(),
+      mode: "tracked-changes",
+      undefinedReferences: "refuse",
+    },
+  );
+  // Request insertBefore(Next) ahead of insertTable(after Anchor): because
+  // Middle is a paragraph pending deletion, it parts the gap so the table
+  // stays after Anchor and the clause stays before Next.
+  reviewer.applyOperations(
+    [
+      {
+        id: "before-next",
+        type: "insertBeforeBlock",
+        blockId: nextId,
+        text: "Clause before next.",
+      },
+      {
+        id: "after-anchor",
+        type: "insertTable",
+        blockId: anchorId,
+        position: "after",
+        rows: [["Term", "Value"]],
+      },
+    ],
+    {
+      snapshot: reviewer.snapshot(),
+      mode: "tracked-changes",
+      undefinedReferences: "refuse",
+    },
+  );
+  const forReject = await reopen(reviewer, "canonical");
+  forReject.rejectAll();
+  const rejectedTexts = forReject
+    .getContent()
+    .map((block) => block.text)
+    .filter((text) => text.length > 0);
+  expect(rejectedTexts).toEqual([
+    "Anchor paragraph.",
+    "Middle paragraph.",
+    "Next paragraph.",
+  ]);
+  reviewer.acceptAll();
+  const acceptedTexts = reviewer
+    .getContent()
+    .map((block) => block.text)
+    .filter((text) => text.length > 0);
+  expect(acceptedTexts).toEqual([
+    "Anchor paragraph.",
+    "Term",
+    "Value",
+    "Clause before next.",
+    "Next paragraph.",
+  ]);
+});

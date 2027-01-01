@@ -3550,15 +3550,14 @@ const goesWhole = (row: ModelRow): boolean =>
  * The blocks inserted between `row` and its neighbour on `position`'s side,
  * and the row whose gap that is. An insertion after one block and one before
  * the next land in one gap, in batch order, past the tables between them that
- * accepting removes. A paragraph pending deletion between them parts it: each
- * stands on the side it was put. A block a pending join runs through stops it.
+ * accepting removes. A paragraph still holding deleted words parts the gap.
+ * Once the words are gone, its pending break joins it to the follower.
  *
  * This is the engine's rule, read on the model rather than imported, since
  * the scenarios run against published packages: a block put after a block,
  * paragraph or table, lands right after it, one put before a block at the
  * start of the gap (`insertionGap`), and each lands behind the blocks the
- * batch put into that gap before it (`InsertionGapOrder`), which `gap.push`
- * says here.
+ * batch put into that gap before it (`InsertionGapOrder`).
  */
 const gapOf = (
   model: Model,
@@ -3577,6 +3576,13 @@ const gapOf = (
     // the gap. A later insertion before the follower goes after that block.
     if (previous.after.length > 0 || !goesWhole(previous))
       return { gap: previous.after, bordering: previous };
+    if (
+      previous.emptyJoinSource &&
+      sameContainer(previous.pre?.table, at.pre?.table)
+    ) {
+      at = previous;
+      continue;
+    }
     // Tables in front of `row` do not join its side with the other one here.
     if (beside !== undefined && previous.pre?.table === undefined)
       return { gap: beside.after, bordering: beside };
@@ -3601,7 +3607,17 @@ const pushBesideBlocks = (
     if (nearTable) row.besideTable = true;
     if (model.replaying !== undefined) row.insertedBy = model.replaying;
   }
-  gap.push(...rows);
+  // A table removal between two insertions can split their execution
+  // runs. They still land in the same gap in request order.
+  const index = model.listed.findIndex(({ id }) => id === model.replaying);
+  if (index < 0 || gap.length === 0) gap.push(...rows);
+  else {
+    const later = new Set(model.listed.slice(index + 1).map(({ id }) => id));
+    const at = gap.findIndex(
+      ({ insertedBy: owner }) => owner !== undefined && later.has(owner),
+    );
+    gap.splice(at < 0 ? gap.length : at, 0, ...rows);
+  }
   // After a text box's last paragraph, a block put in the box and one put in
   // the body after the paragraph the box is drawn in share a gap, but not a
   // place: a reader lists the box's paragraphs before the body's next block,

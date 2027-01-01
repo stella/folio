@@ -1299,6 +1299,89 @@ const replayTargets = ({
   return operations.map((operation) => replayTarget(rows, operation));
 };
 
+const blockInsertionAnchor = (
+  operation: AnyOperation,
+): { blockId: string; side: "before" | "after" } | undefined => {
+  const blockId = operation["blockId"];
+  if (typeof blockId !== "string") return undefined;
+  if (operation.type === "insertBeforeBlock")
+    return { blockId, side: "before" };
+  if (operation.type === "insertAfterBlock") return { blockId, side: "after" };
+  if (
+    operation.type === "insertTable" ||
+    operation.type === "insertSignatureTable"
+  )
+    return {
+      blockId,
+      side: operation["position"] === "before" ? "before" : "after",
+    };
+  return undefined;
+};
+
+type GapBlock = {
+  readonly type: string;
+  readonly paraId?: string;
+  readonly content?: readonly unknown[];
+  readonly pPrMark?: { readonly kind?: string; readonly deletion?: unknown };
+};
+
+/**
+ * Whether applied `operations` (in request order) puts a block before `B`
+ * ahead of one after `A` where `A` and `B` are adjacent in `directBlocks` but
+ * separated by a non-empty pending-deleted paragraph in `otherBlocks`. Per
+ * `insertionGap`, a pending-deleted paragraph still holding content parts the
+ * two sides so rejecting leaves each block where it was put, whereas an empty
+ * pending-deleted paragraph shares one gap with direct mode.
+ */
+export const pendingDeletedParagraphPartsGap = (
+  directBlocks: readonly GapBlock[],
+  otherBlocks: readonly GapBlock[],
+  story: Story,
+  operations: readonly AnyOperation[],
+  applied?: ReadonlySet<string>,
+): boolean => {
+  if (story.type !== "main") return false;
+  const active =
+    applied === undefined
+      ? operations
+      : operations.filter((op) => applied.has(op.id));
+  const anchors = active.flatMap((op, index) => {
+    const anchor = blockInsertionAnchor(op);
+    return anchor === undefined ? [] : [{ ...anchor, index }];
+  });
+  if (anchors.length < 2) return false;
+  const indexOf = (blocks: readonly GapBlock[], blockId: string): number =>
+    blocks.findIndex(
+      (block) => block.type === "paragraph" && block.paraId === blockId,
+    );
+  for (const first of anchors) {
+    if (first.side !== "before") continue;
+    for (const second of anchors) {
+      if (second.side !== "after" || second.index <= first.index) continue;
+      const directA = indexOf(directBlocks, second.blockId);
+      const directB = indexOf(directBlocks, first.blockId);
+      if (directA < 0 || directB !== directA + 1) continue;
+      const otherA = indexOf(otherBlocks, second.blockId);
+      const otherB = indexOf(otherBlocks, first.blockId);
+      if (otherA < 0 || otherB <= otherA + 1) continue;
+      const partedByParagraph = otherBlocks
+        .slice(otherA + 1, otherB)
+        .some((block) => {
+          if (block.type !== "paragraph") return false;
+          if ((block.content?.length ?? 0) === 0) return false;
+          const mark = block.pPrMark;
+          return (
+            mark?.kind === "del" ||
+            mark?.kind === "moveFrom" ||
+            mark?.deletion !== undefined
+          );
+        });
+      if (partedByParagraph) return true;
+    }
+  }
+  return false;
+};
+
 /** Operations that put new content at a block boundary. */
 const BOUNDARY_INSERTIONS: ReadonlySet<string> = new Set([
   "insertAfterBlock",
@@ -1450,6 +1533,18 @@ const replayInto = (
     comparingSuggested && shadows.suggested
       ? targetsBefore(shadows.suggested)
       : [];
+  const preDirectBlocks =
+    shadows.parted === null
+      ? shadows.direct.toDocument().package.document.content
+      : [];
+  const preTrackedBlocks =
+    shadows.parted === null
+      ? shadows.tracked.toDocument().package.document.content
+      : [];
+  const preSuggestedBlocks =
+    comparingSuggested && shadows.suggested !== null
+      ? shadows.suggested.toDocument().package.document.content
+      : [];
   if (
     shadows.parted === null &&
     operations.some((operation) => BOUNDARY_INSERTIONS.has(operation.type))
@@ -1497,6 +1592,21 @@ const replayInto = (
           "an operation names a block that reads otherwise suggested than directly",
         detail: `${context}: ${differing.map(({ id }) => id).join(", ")}`,
       };
+    } else if (
+      pendingDeletedParagraphPartsGap(
+        preDirectBlocks,
+        preSuggestedBlocks,
+        story,
+        operations,
+        suggestedApplied,
+      )
+    ) {
+      shadows.suggestedParted = {
+        kind: "skipped",
+        reason:
+          "a pending-deleted paragraph parts an insertion gap whose sides meet directly",
+        detail: `${context}: insertions on opposite sides of a pending-deleted paragraph`,
+      };
     }
   }
   if (applied.size === 0) return false;
@@ -1517,6 +1627,23 @@ const replayInto = (
         reason:
           "an operation names a block that reads otherwise tracked than directly",
         detail: `${context}: ${differing.map(({ id }) => id).join(", ")} name blocks that read otherwise`,
+      };
+      return true;
+    }
+    if (
+      pendingDeletedParagraphPartsGap(
+        preDirectBlocks,
+        preTrackedBlocks,
+        story,
+        operations,
+        applied,
+      )
+    ) {
+      shadows.parted = {
+        kind: "skipped",
+        reason:
+          "a pending-deleted paragraph parts an insertion gap whose sides meet directly",
+        detail: `${context}: insertions on opposite sides of a pending-deleted paragraph`,
       };
       return true;
     }
