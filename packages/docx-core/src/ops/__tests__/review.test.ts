@@ -2528,3 +2528,331 @@ describe("rejecting a split whose first half kept the paragraph's identity", () 
     expect(inTurn).toStrictEqual(document);
   });
 });
+
+describe("revision boundaries across links and tables", () => {
+  const textRun = (
+    text: string,
+  ): Extract<ParagraphContent, { type: "run" }> => ({
+    type: "run",
+    content: [{ type: "text", text }],
+  });
+  const link = (
+    children: Extract<ParagraphContent, { type: "hyperlink" }>["children"],
+  ): ParagraphContent => ({
+    type: "hyperlink",
+    rId: "rId9",
+    href: "https://example.org",
+    children,
+  });
+
+  test("rejecting two bookmarks split across a later insertion keeps them together inside the link in every order", () => {
+    const document = documentOf(
+      paragraph("00000001", [
+        { type: "commentReference", id: 7 },
+        link([{ type: "run", content: [{ type: "tab" }] }]),
+      ]),
+    );
+    document.package.document.comments = [
+      { id: 7, author: "A", content: [paragraph("7FFFFFF0", [])] },
+    ];
+    const first = applied(document, {
+      type: DOCUMENT_OP_TYPES.INSERT_TEXT,
+      at: at("00000001", 1),
+      text: "xx",
+      runProps: "inherit",
+      revision: { ...stamp(10), date: "2026-03-04T05:00:01Z" },
+      newIds: { revision: [11] },
+    });
+    const second = applied(first.document, {
+      type: DOCUMENT_OP_TYPES.INSERT_CONTENT,
+      at: at("00000001", 2),
+      slice: {
+        content: [
+          { type: "bookmarkEnd", id: 28 },
+          { type: "bookmarkEnd", id: 21 },
+        ],
+        openStart: 0,
+        openEnd: 0,
+      },
+      revision: { ...stamp(20), date: "2026-03-04T05:00:02Z" },
+      newIds: { revision: [21, 22] },
+    });
+    const third = applied(second.document, {
+      type: DOCUMENT_OP_TYPES.INSERT_TEXT,
+      at: at("00000001", 2),
+      text: "y",
+      runProps: "inherit",
+      revision: { ...stamp(30), date: "2026-03-04T05:00:03Z" },
+      newIds: { revision: [31] },
+    });
+    const groups = [[10, 21], [20], [30]];
+    const atOnce = resolved(
+      third.document,
+      groups.flat(),
+      REVISION_DECISIONS.REJECT,
+    );
+    for (const order of [
+      [0, 1, 2],
+      [0, 2, 1],
+      [1, 0, 2],
+      [1, 2, 0],
+      [2, 0, 1],
+      [2, 1, 0],
+    ]) {
+      let current = third.document;
+      for (const index of order) {
+        current = resolved(current, groups[index]!, REVISION_DECISIONS.REJECT);
+      }
+      expect(current).toStrictEqual(atOnce);
+    }
+  });
+
+  test("rejecting a move boundary cutting a deletion between sibling links keeps both links separate in every order", () => {
+    const document = documentOf(
+      paragraph("00000001", [link([textRun("a")]), link([textRun("a")])]),
+    );
+    const deleted = applied(document, {
+      type: DOCUMENT_OP_TYPES.DELETE_RANGE,
+      from: at("00000001", 0),
+      to: at("00000001", 2),
+      revision: stamp(10),
+      newIds: { revision: [11] },
+    });
+    const moved = applied(deleted.document, {
+      type: DOCUMENT_OP_TYPES.INSERT_CONTENT,
+      at: at("00000001", 1),
+      slice: {
+        content: [
+          { type: "moveToRangeStart", id: 1, name: "move1", author: "A" },
+        ],
+        openStart: 0,
+        openEnd: 0,
+      },
+      revision: stamp(20),
+      newIds: { revision: [21, 22] },
+    });
+    const groups = [[10, 11, 21, 22], [20]];
+    const atOnce = resolved(
+      moved.document,
+      groups.flat(),
+      REVISION_DECISIONS.REJECT,
+    );
+    const delFirst = resolved(
+      resolved(moved.document, groups[0]!, REVISION_DECISIONS.REJECT),
+      groups[1]!,
+      REVISION_DECISIONS.REJECT,
+    );
+    const moveFirst = resolved(
+      resolved(moved.document, groups[1]!, REVISION_DECISIONS.REJECT),
+      groups[0]!,
+      REVISION_DECISIONS.REJECT,
+    );
+    expect(delFirst).toStrictEqual(atOnce);
+    expect(moveFirst).toStrictEqual(atOnce);
+  });
+
+  test("rejecting a source inserted paragraph mark and a link bookmark before a table keeps the empty wrapper in every order", () => {
+    const wrapper: ParagraphContent = {
+      type: "inlineWrapper",
+      kind: "bidi",
+      control: "embedding",
+      content: [],
+    };
+    const document = documentOf(
+      {
+        ...paragraph("00000001", [
+          { type: "bookmarkStart", id: 5, name: "_B5" },
+          wrapper,
+        ]),
+        pPrMark: { kind: "ins", info: { id: 1, author: "A" } },
+      },
+      {
+        type: "table",
+        columnWidths: [2400],
+        rows: [
+          {
+            type: "tableRow",
+            cells: [
+              { type: "tableCell", content: [paragraph("00000002", [])] },
+            ],
+          },
+        ],
+      },
+      paragraph("00000003", []),
+    );
+    const inserted = applied(document, {
+      type: DOCUMENT_OP_TYPES.INSERT_CONTENT,
+      at: at("00000001", 0),
+      slice: {
+        content: [link([{ type: "bookmarkStart", id: 1, name: "_B1" }])],
+        openStart: 0,
+        openEnd: 0,
+      },
+      revision: stamp(10),
+      newIds: { revision: [11] },
+    });
+    const atOnce = resolved(
+      inserted.document,
+      [1, ...inserted.revisions],
+      REVISION_DECISIONS.REJECT,
+    );
+    const sourceFirst = resolved(
+      resolved(inserted.document, [1], REVISION_DECISIONS.REJECT),
+      inserted.revisions,
+      REVISION_DECISIONS.REJECT,
+    );
+    const editFirst = resolved(
+      resolved(
+        inserted.document,
+        inserted.revisions,
+        REVISION_DECISIONS.REJECT,
+      ),
+      [1],
+      REVISION_DECISIONS.REJECT,
+    );
+    expect(sourceFirst).toStrictEqual(atOnce);
+    expect(editFirst).toStrictEqual(atOnce);
+    expect(JSON.stringify(atOnce.package.document.content)).toContain(
+      '"inlineWrapper"',
+    );
+  });
+
+  test("rejecting nested marker insertions inside a single link keeps it one link when inner goes first or at once", () => {
+    const document = documentOf(paragraph("00000001", [link([textRun("aa")])]));
+    const outer = applied(document, {
+      type: DOCUMENT_OP_TYPES.INSERT_CONTENT,
+      at: at("00000001", 1),
+      slice: {
+        content: [
+          { type: "bookmarkEnd", id: 20 },
+          { type: "bookmarkEnd", id: 21 },
+        ],
+        openStart: 0,
+        openEnd: 0,
+      },
+      revision: { ...stamp(10), date: "2026-03-04T05:00:01Z" },
+      newIds: { revision: [11] },
+    });
+    const inner = applied(outer.document, {
+      type: DOCUMENT_OP_TYPES.INSERT_CONTENT,
+      at: { ...at("00000001", 1), zeroWidthBefore: 1 },
+      slice: {
+        content: [{ type: "bookmarkEnd", id: 30 }],
+        openStart: 0,
+        openEnd: 0,
+      },
+      revision: { ...stamp(20), date: "2026-03-04T05:00:02Z" },
+      newIds: { revision: [21, 22] },
+    });
+    const outerIds = [10, 21];
+    const innerIds = [20];
+    const atOnce = resolved(
+      inner.document,
+      [...outerIds, ...innerIds],
+      REVISION_DECISIONS.REJECT,
+    );
+    const innerFirst = resolved(
+      resolved(inner.document, innerIds, REVISION_DECISIONS.REJECT),
+      outerIds,
+      REVISION_DECISIONS.REJECT,
+    );
+    expect(innerFirst).toStrictEqual(atOnce);
+    const content = atOnce.package.document.content[0];
+    expect(content?.type === "paragraph" ? content.content.length : 0).toBe(1);
+  });
+
+  test("rejecting a bookmark beside an added wrapper emptied by rejection keeps it outside the bidi wrapper in every order", () => {
+    const wrapper: ParagraphContent = {
+      type: "inlineWrapper",
+      kind: "bidi",
+      control: "embedding",
+      content: [textRun("a")],
+    };
+    const document = documentOf(paragraph("00000001", [wrapper]));
+    const first = applied(document, {
+      type: DOCUMENT_OP_TYPES.INSERT_CONTENT,
+      at: at("00000001", 0),
+      slice: {
+        content: [
+          {
+            type: "run",
+            content: [{ type: "text", text: "aa" }, { type: "tab" }],
+          },
+        ],
+        openStart: 0,
+        openEnd: 0,
+      },
+      revision: { ...stamp(1, "C"), date: "2026-03-04T05:00:01Z" },
+      newIds: { revision: [11, 12] },
+    });
+    const second = applied(first.document, {
+      type: DOCUMENT_OP_TYPES.INSERT_CONTENT,
+      at: at("00000001", 0),
+      slice: {
+        content: [
+          {
+            type: "insertion",
+            info: { id: 1, author: "C", date: "2026-03-04T05:00:01Z" },
+            content: [
+              {
+                type: "run",
+                content: [{ type: "text", text: "aa" }, { type: "tab" }],
+              },
+            ],
+            resolutionJoins: { before: 0, after: 0, remove: 0 },
+          },
+        ],
+        openStart: 0,
+        openEnd: 0,
+      },
+      revision: { ...stamp(2, "A"), date: "2026-03-04T05:00:02Z" },
+      newIds: { revision: [21, 22, 23, 24] },
+    });
+    const third = applied(second.document, {
+      type: DOCUMENT_OP_TYPES.INSERT_CONTENT,
+      at: at("00000001", 1),
+      slice: {
+        content: [{ type: "bookmarkEnd", id: 1 }],
+        openStart: 0,
+        openEnd: 0,
+      },
+      revision: { ...stamp(30, "C"), date: "2026-03-04T05:00:03Z" },
+      newIds: { revision: [31, 32, 33, 34] },
+    });
+    const fourth = applied(third.document, {
+      type: DOCUMENT_OP_TYPES.INSERT_TEXT,
+      at: at("00000001", 0),
+      text: "x",
+      runProps: {},
+      revision: { ...stamp(40, "C"), date: "2026-03-04T05:00:04Z" },
+      newIds: { revision: [41, 42] },
+    });
+    const groups: readonly {
+      ids: readonly number[];
+      decision: RevisionDecision;
+    }[] = [
+      { ids: [1, 21, 32, 41], decision: REVISION_DECISIONS.REJECT },
+      { ids: [2, 31], decision: REVISION_DECISIONS.ACCEPT },
+      { ids: [30], decision: REVISION_DECISIONS.REJECT },
+      { ids: [40], decision: REVISION_DECISIONS.ACCEPT },
+    ];
+    const rejectFirst = resolved(
+      resolved(
+        fourth.document,
+        groups
+          .filter((g) => g.decision === REVISION_DECISIONS.REJECT)
+          .flatMap((g) => g.ids),
+        REVISION_DECISIONS.REJECT,
+      ),
+      groups
+        .filter((g) => g.decision === REVISION_DECISIONS.ACCEPT)
+        .flatMap((g) => g.ids),
+      REVISION_DECISIONS.ACCEPT,
+    );
+    let forward = fourth.document;
+    for (const group of groups) {
+      forward = resolved(forward, group.ids, group.decision);
+    }
+    expect(forward).toStrictEqual(rejectFirst);
+  });
+});
