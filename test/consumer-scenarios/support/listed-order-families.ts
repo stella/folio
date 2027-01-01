@@ -386,7 +386,7 @@ export const LISTED_ORDER_FAMILIES = [
     difference: "document",
     mode: "reviewed",
     pairs: {
-      "delete same": ["insertBefore"],
+      "delete same": ["insertAfter", "insertBefore"],
       "insertBefore same": ["delete"],
     },
     seen: ["body", "tracked-changes", "deleteC", "insertBeforeC"],
@@ -939,6 +939,24 @@ const knownPairs = ({
         (first.kind === "merge" || first.kind === "mergeSpaced") &&
         second.kind === "mergeAligned" &&
         markInserted?.has(rows[second.at]?.id ?? "") === true;
+      // Not in LISTED_ORDER_FAMILIES because that table is pinned on paragraphs
+      // that hold words.
+      const deleteAfterTableBesideEmpty =
+        difference === "document" &&
+        mode === "tracked-changes" &&
+        container === "body" &&
+        !apart &&
+        steps === "previous" &&
+        first.kind === "delete" &&
+        second.kind === "tableAfter" &&
+        rows[second.at]?.text === "";
+      if (deleteAfterTableBesideEmpty)
+        return [
+          {
+            family: "insertion beside a deleted paragraph",
+            second: second.id,
+          },
+        ];
       const known = families.find(
         (entry) =>
           entry.difference === difference &&

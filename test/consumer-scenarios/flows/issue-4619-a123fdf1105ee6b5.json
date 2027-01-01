@@ -1,0 +1,65 @@
+{
+  "version": 1,
+  "title": "#4619: deleteBlock on last paragraph with insertTable after preceding empty list item [a123fdf1105ee6b5]",
+  "kind": "random",
+  "generation": "targeted",
+  "fixture": "lists",
+  "mode": "tracked-changes",
+  "seed": 1818534664,
+  "steps": [
+    {
+      "action": "core batch",
+      "seed": 1,
+      "atomic": true,
+      "operations": [
+        {
+          "type": "replaceRange",
+          "range": {
+            "type": "textRange",
+            "story": "main",
+            "blockId": "1BF99289",
+            "startOffset": 0,
+            "endOffset": 26,
+            "selectedTextHash": "hgzr37t"
+          },
+          "replace": ""
+        }
+      ]
+    },
+    {
+      "action": "accept all",
+      "seed": 2
+    },
+    {
+      "action": "core batch",
+      "seed": 4,
+      "atomic": false,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "79D25458"
+        },
+        {
+          "type": "replaceRange",
+          "range": {
+            "type": "textRange",
+            "story": "main",
+            "blockId": "412DDC7F",
+            "startOffset": 9,
+            "endOffset": 14,
+            "selectedTextHash": "h3xf15e"
+          },
+          "replace": "updated"
+        },
+        {
+          "type": "insertTable",
+          "blockId": "1BF99289",
+          "rows": [
+            ["Term", "Value"],
+            ["Period", "12 months"]
+          ]
+        }
+      ]
+    }
+  ]
+}
