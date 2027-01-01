@@ -84,11 +84,23 @@ export function useToolbarDropdowns(refs: UseToolbarDropdownsOptions) {
     }
   }
 
+  function onKeyDown(e: KeyboardEvent) {
+    if (e.key !== "Escape" || e.isComposing || e.defaultPrevented) return;
+    if (openDropdown.value === null) return;
+    e.preventDefault();
+    e.stopPropagation();
+    openDropdown.value = null;
+  }
+
   let detachPointerDown: (() => void) | undefined;
   onMounted(() => {
     detachPointerDown = onDocumentPointerDown(document, closeDropdowns);
+    window.addEventListener("keydown", onKeyDown, true);
   });
-  onBeforeUnmount(() => detachPointerDown?.());
+  onBeforeUnmount(() => {
+    detachPointerDown?.();
+    window.removeEventListener("keydown", onKeyDown, true);
+  });
 
   return {
     openDropdown,

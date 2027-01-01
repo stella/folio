@@ -9,6 +9,7 @@
 import React, {
   useCallback,
   useEffect,
+  useEffectEvent,
   useMemo,
   useRef,
   useState,
@@ -17,6 +18,7 @@ import type { ReactNode } from "react";
 
 import { useTranslations } from "use-intl";
 
+import { observeToolbarMenuEscFocus } from "@stll/folio-core/controller/toolbarMenuEscFocus";
 import { isFocusInInputLike } from "@stll/folio-core/managers/editorShortcuts";
 import type { ParagraphAlignment } from "@stll/folio-core/types/document";
 import { resolveHighlightColor } from "@stll/folio-core/utils/colorResolver";
@@ -360,6 +362,15 @@ export function EditorBar(props: EditorBarProps): React.JSX.Element {
       if (!popupFocus.isOpen()) onRefocusEditor?.();
     });
   }, [onRefocusEditor, popupFocus]);
+
+  const refocusOnMenuEsc = useEffectEvent(() => onRefocusEditor?.());
+  useEffect(() => {
+    if (!barRef.current) return undefined;
+    return observeToolbarMenuEscFocus({
+      toolbar: barRef.current,
+      focusEditor: refocusOnMenuEsc,
+    });
+  }, []);
   const handleBold = useCallback(() => handleFormat("bold"), [handleFormat]);
   const handleItalic = useCallback(
     () => handleFormat("italic"),
