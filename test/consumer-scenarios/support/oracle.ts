@@ -489,6 +489,7 @@ export type Row = {
   directSpacing?: Record<string, unknown>;
   table?: TableLocation;
   tableAncestors?: readonly { tableIndex: number; rowIndex: number }[];
+  cellVMerge?: { kind: "restart" | "continue"; occupied: boolean };
   previewRuns?: readonly Run[];
   noteReferences?: readonly RowNoteReference[];
 };
@@ -1677,7 +1678,7 @@ export const modelOf = (
     pendingJoins: new Map(),
     preservedJoinPrefixes: new Map(),
     mode: "direct",
-    tables: { ...modelFromRows(rows), liveRows: live },
+    tables: { ...modelFromRows(rows, live), liveRows: live },
     tableGaps: [],
     styleExamples: new Map(
       rows.flatMap((row) =>
