@@ -2,6 +2,10 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
+import { ZipArchive } from "@stll/docx-core/zip";
+import { createDocx, parseDocx } from "@stll/folio-core/server";
+
+import { openReviewer, toArrayBuffer } from "../support/documents.ts";
 import { parseFlowFile } from "../support/flow-file.ts";
 import { runFlowFile, vacuousSteps } from "../support/fuzz.ts";
 import {
@@ -10,6 +14,7 @@ import {
   compareComments,
   expectOperation,
   modelOf,
+  pointCommentIdsOf,
 } from "../support/oracle.ts";
 
 const cases = [
@@ -323,4 +328,321 @@ test("compareComments rejects a comment moved to an unrelated paragraph with mat
     "tracked-changes",
   );
   assert.equal(wrongOwner.length, 1);
+});
+
+test("assertSavedCommentRangesMatch checks paragraphs without authored paraIds and rejects a one-letter shift", async () => {
+  const buildUnnamed = async (prefix: string, marked: string) => {
+    const zip = await ZipArchive.read(
+      await createDocx({
+        package: {
+          document: {
+            content: [
+              {
+                type: "paragraph",
+                content: [
+                  { type: "run", content: [{ type: "text", text: prefix }] },
+                  { type: "commentRangeStart", id: 0 },
+                  { type: "run", content: [{ type: "text", text: marked }] },
+                  { type: "commentRangeEnd", id: 0 },
+                  { type: "commentReference", id: 0 },
+                  { type: "run", content: [{ type: "text", text: " gamma" }] },
+                ],
+              },
+            ],
+            comments: [
+              {
+                id: 0,
+                author: "Reviewer",
+                content: [
+                  {
+                    type: "paragraph",
+                    content: [
+                      {
+                        type: "run",
+                        content: [{ type: "text", text: "Check" }],
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+        },
+      }),
+    );
+    const xml = await zip.entry("word/document.xml")?.text();
+    assert.ok(xml !== undefined);
+    zip.set(
+      "word/document.xml",
+      xml.replace(/\s(?:w14:paraId|w14:textId)="[^"]*"/gu, ""),
+    );
+    return new Uint8Array(await zip.generate({ compression: "store" }));
+  };
+
+  const bytes = await buildUnnamed("Alpha ", "beta");
+  const rawParsed = await parseDocx(toArrayBuffer(bytes), {
+    preloadFonts: false,
+  });
+  const firstBlock = rawParsed.package.document.content[0];
+  assert.equal(
+    firstBlock?.type === "paragraph" ? firstBlock.paraId : "missing",
+    undefined,
+  );
+
+  const reviewer = await openReviewer(bytes);
+  const snapshot = await capture(reviewer, "tracked-changes", {
+    story: { type: "main" },
+  });
+  const live = snapshot.liveComments.find((comment) => comment.id === 0);
+  assert.ok(live?.range);
+  assert.equal(live.range.start, 6);
+
+  // Saved bytes without authored w14:paraId pass when the range matches.
+  await assertSavedCommentRangesMatch(bytes, { type: "main" }, [live]);
+
+  // Shifting the expected start offset by one letter against the unnamed paragraph fails with the exact saved offset (6).
+  await assert.rejects(
+    assertSavedCommentRangesMatch(bytes, { type: "main" }, [
+      { ...live, range: { ...live.range, start: live.range.start + 1 } },
+    ]),
+    /start offset \(7\) differs from saved commentRangeStart \(6\)/u,
+  );
+
+  // Moving the saved commentRangeStart by one letter in the unnamed file also fails.
+  const shifted = await buildUnnamed("Alpha b", "eta");
+  await assert.rejects(
+    assertSavedCommentRangesMatch(shifted, { type: "main" }, [live]),
+    /start offset \(6\) differs from saved commentRangeStart/u,
+  );
+
+  // Removing both range markers from a range comment while keeping commentReference must fail.
+  const droppedMarkers = await (async () => {
+    const zip = await ZipArchive.read(bytes);
+    const xml = await zip.entry("word/document.xml")?.text();
+    assert.ok(xml !== undefined);
+    zip.set(
+      "word/document.xml",
+      xml.replace(/<w:commentRange(?:Start|End)\b[^>]*\/>/gu, ""),
+    );
+    return new Uint8Array(await zip.generate({ compression: "store" }));
+  })();
+  await assert.rejects(
+    assertSavedCommentRangesMatch(droppedMarkers, { type: "main" }, [live]),
+    /missing commentRangeStart or commentRangeEnd/u,
+  );
+});
+
+test("assertSavedCommentRangesMatch rejects a table-row commentRangeEnd moved to another cell", async () => {
+  const buildTableRowMarker = async (endAfterCell: 1 | 2) => {
+    const zip = await ZipArchive.read(
+      await createDocx({
+        package: {
+          document: {
+            content: [
+              {
+                type: "table",
+                rows: [
+                  {
+                    type: "tableRow",
+                    cells: [
+                      {
+                        type: "tableCell",
+                        content: [
+                          {
+                            type: "paragraph",
+                            content: [
+                              { type: "commentRangeStart", id: 0 },
+                              {
+                                type: "run",
+                                content: [{ type: "text", text: "One" }],
+                              },
+                              { type: "commentRangeEnd", id: 0 },
+                            ],
+                          },
+                        ],
+                      },
+                      {
+                        type: "tableCell",
+                        content: [
+                          {
+                            type: "paragraph",
+                            content: [
+                              {
+                                type: "run",
+                                content: [{ type: "text", text: "Two" }],
+                              },
+                            ],
+                          },
+                        ],
+                      },
+                      {
+                        type: "tableCell",
+                        content: [
+                          {
+                            type: "paragraph",
+                            content: [
+                              {
+                                type: "run",
+                                content: [{ type: "text", text: "Three" }],
+                              },
+                              { type: "commentReference", id: 0 },
+                            ],
+                          },
+                        ],
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
+            comments: [
+              {
+                id: 0,
+                author: "Reviewer",
+                content: [
+                  {
+                    type: "paragraph",
+                    content: [
+                      {
+                        type: "run",
+                        content: [{ type: "text", text: "Row span" }],
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+        },
+      }),
+    );
+    const xml = await zip.entry("word/document.xml")?.text();
+    assert.ok(xml !== undefined);
+    // Move <w:commentRangeEnd w:id="0"/> out of cell 1 to directly inside <w:tr> after the chosen </w:tc>.
+    const withoutEnd = xml.replace(/<w:commentRangeEnd\b[^>]*\/>/gu, "");
+    let seen = 0;
+    const withRowEnd = withoutEnd.replace(/<\/w:tc>/gu, (match) => {
+      seen += 1;
+      return seen === endAfterCell
+        ? `${match}<w:commentRangeEnd w:id="0"/>`
+        : match;
+    });
+    assert.equal(seen, 3);
+    zip.set("word/document.xml", withRowEnd);
+    return new Uint8Array(await zip.generate({ compression: "store" }));
+  };
+
+  const validBytes = await buildTableRowMarker(1);
+  const reviewer = await openReviewer(validBytes);
+  const snapshot = await capture(reviewer, "tracked-changes", {
+    story: { type: "main" },
+  });
+  const live = snapshot.liveComments.find((comment) => comment.id === 0);
+  assert.ok(live?.range);
+
+  // Exact row-level commentRangeEnd after cell 1 passes.
+  await assertSavedCommentRangesMatch(validBytes, { type: "main" }, [live]);
+
+  // Moving the row-level commentRangeEnd to after cell 2 changes the end paragraph and must fail.
+  const movedBytes = await buildTableRowMarker(2);
+  await assert.rejects(
+    assertSavedCommentRangesMatch(movedBytes, { type: "main" }, [live]),
+    /end paragraph.*differs from saved commentRangeEnd/u,
+  );
+
+  // A foreign-namespace commentRangeEnd between cells must be ignored.
+  const foreignMarkerOnly = await (async () => {
+    const zip = await ZipArchive.read(validBytes);
+    const xml = await zip.entry("word/document.xml")?.text();
+    assert.ok(xml !== undefined);
+    zip.set(
+      "word/document.xml",
+      xml.replace(
+        /<w:commentRangeEnd\b[^>]*\/>/u,
+        '<x:commentRangeEnd xmlns:x="urn:example:foreign" x:id="0" w:id="0"/>',
+      ),
+    );
+    return new Uint8Array(await zip.generate({ compression: "store" }));
+  })();
+  await assert.rejects(
+    assertSavedCommentRangesMatch(foreignMarkerOnly, { type: "main" }, [live]),
+    /missing commentRangeStart or commentRangeEnd/u,
+  );
+});
+
+test("assertSavedCommentRangesMatch and pointCommentIdsOf reject an unpaired commentRangeStart before parseDocx repair", async () => {
+  const zip = await ZipArchive.read(
+    await createDocx({
+      package: {
+        document: {
+          content: [
+            {
+              type: "paragraph",
+              content: [
+                { type: "run", content: [{ type: "text", text: "Alpha " }] },
+                { type: "commentRangeStart", id: 0 },
+                { type: "run", content: [{ type: "text", text: "beta" }] },
+                { type: "commentRangeEnd", id: 0 },
+                { type: "commentReference", id: 0 },
+              ],
+            },
+          ],
+          comments: [
+            {
+              id: 0,
+              author: "Reviewer",
+              content: [
+                {
+                  type: "paragraph",
+                  content: [
+                    { type: "run", content: [{ type: "text", text: "Point" }] },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      },
+    }),
+  );
+  const xml = await zip.entry("word/document.xml")?.text();
+  assert.ok(xml !== undefined);
+  // Bare point comment (no start/end markers) is recognized by pointCommentIdsOf.
+  zip.set(
+    "word/document.xml",
+    xml.replace(/<w:commentRange(?:Start|End)\b[^>]*\/>/gu, ""),
+  );
+  const pointBytes = new Uint8Array(
+    await zip.generate({ compression: "store" }),
+  );
+  const pointIds = await pointCommentIdsOf(pointBytes);
+  assert.equal(pointIds.has(0), true);
+
+  const reviewer = await openReviewer(pointBytes);
+  const snapshot = await capture(reviewer, "tracked-changes", {
+    story: { type: "main" },
+    pointCommentIds: pointIds,
+  });
+  const live = snapshot.liveComments.find((comment) => comment.id === 0);
+  assert.ok(live?.range);
+
+  // Saved bytes with a stray unpaired commentRangeStart plus commentReference
+  // must NOT be treated as a point comment even though parseDocx repairs it away.
+  zip.set(
+    "word/document.xml",
+    xml.replace(/<w:commentRangeEnd\b[^>]*\/>/gu, ""),
+  );
+  const unpairedBytes = new Uint8Array(
+    await zip.generate({ compression: "store" }),
+  );
+  assert.equal((await pointCommentIdsOf(unpairedBytes)).has(0), false);
+  await assert.rejects(
+    assertSavedCommentRangesMatch(
+      unpairedBytes,
+      { type: "main" },
+      [live],
+      pointIds,
+    ),
+    /missing commentRangeStart or commentRangeEnd/u,
+  );
 });
