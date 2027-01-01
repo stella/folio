@@ -18,7 +18,6 @@ import { PasswordLoad, type RequestPassword } from "../docx/passwordLoad";
  * The adapter keeps only React concerns: the prop-change effects, the original
  * buffer ref, and the host callbacks (which it re-binds via `setCallbacks`).
  */
-import { isProtectedDocument } from "../docx/protectedDocument";
 import { recordDocumentLoadPhase } from "../layout-engine/layoutInstrumentation";
 import { heldUnreferencedNotes } from "../prosemirror/noteReferenceReview";
 import type { Document } from "../types/document";
@@ -227,10 +226,9 @@ export class DocumentLoaderManager {
       }
       const message =
         error instanceof Error ? error.message : "Failed to parse document";
-      const keep =
-        history.state &&
-        (error instanceof DocxEncryptionError ||
-          isProtectedDocument(history.state));
+      const keep = Boolean(
+        history.state && error instanceof DocxEncryptionError,
+      );
       if (!keep) setDocumentLoadState({ status: "error", message });
       onError?.(error instanceof Error ? error : new Error(message));
     }

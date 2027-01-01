@@ -1512,10 +1512,7 @@ export function useDocxEditor(
     } catch (err) {
       if (generation !== loadGeneration) return;
       const error = err instanceof Error ? err : new Error(String(err));
-      if (
-        docModel.value &&
-        (protectedView.value || error instanceof DocxEncryptionError)
-      )
+      if (docModel.value && error instanceof DocxEncryptionError)
         isReady.value = manager.readCurrentState() !== null;
       else {
         isReady.value = false;

@@ -80,6 +80,13 @@ export default function PasswordDialog({ error, manager, prior }: Props) {
   );
 }
 function show(node: HTMLDialogElement | null) {
+  const previous =
+    document.activeElement instanceof HTMLElement
+      ? document.activeElement
+      : null;
   if (node && !node.open) node.showModal();
-  return () => node?.close();
+  return () => {
+    node?.close();
+    if (previous?.isConnected) previous.focus();
+  };
 }

@@ -66,6 +66,7 @@ import {
   checkPasswordNoLeakage,
   checkPasswordPreservesEditingState,
   checkPasswordRetries,
+  checkRepeatingWrongPasswordStopsOnSourceChange,
   delayedPasswordFixture,
   openFixtureWithFixedClock,
 } from "../../../../test/passwordRetries";
@@ -1774,5 +1775,166 @@ test("wrong password, cancel, and file change preserve unsaved typing, selection
     container.remove();
     hidden.remove();
     pages.remove();
+  }
+}, 15000);
+
+test("repeating wrong password callback stops immediately on a new source", async () => {
+  const container = document.createElement("div");
+  const hidden = document.createElement("div");
+  const pages = document.createElement("div");
+  document.body.append(container, hidden, pages);
+  const buffer = shallowRef<ArrayBuffer | null>(null);
+  const password = ref<string>();
+  const requestPassword =
+    shallowRef<
+      (request: {
+        reason: "required" | "incorrect" | "timeout";
+        signal: AbortSignal;
+      }) => string | null | Promise<string | null>
+    >();
+  const holder: { editor?: ReturnType<typeof useDocxEditor> } = {};
+  const app = createApp(
+    defineComponent({
+      setup() {
+        const editor = useDocxEditor({
+          hiddenContainer: shallowRef(hidden),
+          pagesContainer: shallowRef(pages),
+          password,
+          requestPassword: (request) =>
+            requestPassword.value ? requestPassword.value(request) : null,
+        });
+        holder.editor = editor;
+        useDocumentLifecycle({
+          documentBuffer: () => buffer.value,
+          document: () => null,
+          loadDocumentBuffer: editor.loadBuffer,
+          loadDocument: editor.loadDocument,
+          sidebarAutoOpenedRef: ref(false),
+        });
+        return () => h("div");
+      },
+    }),
+  );
+  app.mount(container);
+  try {
+    await nextTick();
+    await checkRepeatingWrongPasswordStopsOnSourceChange({
+      flush: async (work) => {
+        await work();
+        await nextTick();
+      },
+      render: async (input, options) => {
+        requestPassword.value = options?.requestPassword;
+        password.value = options?.password;
+        buffer.value = input;
+        await nextTick();
+      },
+      view: () =>
+        holder.editor?.editorView.value ?? panic("Expected editor view"),
+    });
+  } finally {
+    app.unmount();
+    container.remove();
+    hidden.remove();
+    pages.remove();
+  }
+}, 15000);
+
+test("corrupt plain file sets parseError even when a protected document is open", async () => {
+  const fixture = await delayedPasswordFixture();
+  const scope = effectScope();
+  const password = ref<string | undefined>(fixture.secret);
+  const errors: Error[] = [];
+  const hidden = document.createElement("div");
+  const pages = document.createElement("div");
+  document.body.append(hidden, pages);
+  try {
+    const editor =
+      scope.run(() =>
+        useDocxEditor({
+          hiddenContainer: shallowRef(hidden),
+          pagesContainer: shallowRef(pages),
+          password,
+          onError: (error) => errors.push(error),
+        }),
+      ) ?? panic("Expected editor");
+    const first = editor.loadBuffer(fixture.locked);
+    await fixture.started;
+    await fixture.finish();
+    await first;
+    expect(editor.isReady.value).toBe(true);
+    expect(editor.parseError.value).toBeNull();
+    await editor.loadBuffer(new ArrayBuffer(4));
+    expect(errors).toHaveLength(1);
+    expect(editor.isReady.value).toBe(false);
+    expect(editor.parseError.value).toBeTruthy();
+  } finally {
+    scope.stop();
+    fixture.dispose();
+    hidden.remove();
+    pages.remove();
+  }
+}, 15000);
+
+test("two editors on one page: cancelling a password prompt in one leaves the other untouched", async () => {
+  const fixture = await delayedPasswordFixture();
+  const scope = effectScope();
+  const hiddenA = document.createElement("div");
+  const pagesA = document.createElement("div");
+  const hiddenB = document.createElement("div");
+  const pagesB = document.createElement("div");
+  document.body.append(hiddenA, pagesA, hiddenB, pagesB);
+  const signalsB: AbortSignal[] = [];
+  const answerB = Promise.withResolvers<string | null>();
+  const promptedB = Promise.withResolvers<void>();
+  try {
+    const editorA =
+      scope.run(() =>
+        useDocxEditor({
+          hiddenContainer: shallowRef(hiddenA),
+          pagesContainer: shallowRef(pagesA),
+          requestPassword: () => null,
+        }),
+      ) ?? panic("Expected editor A");
+    const editorB =
+      scope.run(() =>
+        useDocxEditor({
+          hiddenContainer: shallowRef(hiddenB),
+          pagesContainer: shallowRef(pagesB),
+          requestPassword: ({ signal }) => {
+            signalsB.push(signal);
+            promptedB.resolve();
+            return answerB.promise;
+          },
+        }),
+      ) ?? panic("Expected editor B");
+    await editorA.loadBuffer(fixture.previous);
+    await editorB.loadBuffer(fixture.next);
+    expect(editorA.editorView.value?.state.doc.textContent).toBe(
+      "Earlier work",
+    );
+    expect(editorB.editorView.value?.state.doc.textContent).toBe(
+      "New document",
+    );
+    const loadB = editorB.loadBuffer(fixture.other);
+    await promptedB.promise;
+    await editorA.loadBuffer(fixture.locked);
+    expect(editorA.editorView.value?.state.doc.textContent).toBe(
+      "Earlier work",
+    );
+    expect(signalsB.at(0)?.aborted).toBe(false);
+    expect(editorB.editorView.value?.state.doc.textContent).toBe(
+      "New document",
+    );
+    answerB.resolve(null);
+    await loadB;
+  } finally {
+    answerB.resolve(null);
+    scope.stop();
+    fixture.dispose();
+    hiddenA.remove();
+    pagesA.remove();
+    hiddenB.remove();
+    pagesB.remove();
   }
 }, 15000);

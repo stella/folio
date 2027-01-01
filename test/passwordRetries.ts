@@ -543,3 +543,67 @@ export const checkPasswordPreservesEditingState = async ({
     open.mockRestore();
   }
 };
+
+export const checkRepeatingWrongPasswordStopsOnSourceChange = async ({
+  render,
+  flush,
+  view,
+}: Omit<PreservationAdapter, "undo">) => {
+  const locked = await createDocx(
+    createEmptyDocument({ initialText: "Protected" }),
+  );
+  const replacement = await createDocx(
+    createEmptyDocument({ initialText: "Replacement" }),
+  );
+  const open = spyOn(loading, "openEditorDocx").mockImplementation(
+    (input, options) => {
+      if (input === locked) {
+        return Promise.resolve(
+          Result.err(
+            new DocxEncryptionError({
+              code: options?.password
+                ? codes.PASSWORD_INVALID
+                : codes.PASSWORD_REQUIRED,
+              message: "Incorrect password",
+            }),
+          ),
+        );
+      }
+      return openOwnedCanonicalDocx(input);
+    },
+  );
+  const reasons: string[] = [];
+  const signals: AbortSignal[] = [];
+  const thirdRound = Promise.withResolvers<void>();
+  const holdThird = Promise.withResolvers<string | null>();
+  try {
+    await render(locked, {
+      requestPassword: ({ reason, signal }) => {
+        reasons.push(reason);
+        signals.push(signal);
+        if (reasons.length < 3) return "stored-wrong";
+        thirdRound.resolve();
+        return holdThird.promise;
+      },
+    });
+    await thirdRound.promise;
+    expect(reasons).toEqual(["required", "incorrect", "incorrect"]);
+    const callsBeforeSwitch = open.mock.calls.length;
+    await render(replacement);
+    await flush(async () => {
+      for (const result of open.mock.results.slice(callsBeforeSwitch))
+        await result.value;
+    });
+    expect(signals.at(-1)?.aborted).toBe(true);
+    holdThird.resolve("stored-wrong");
+    await flush(() => Promise.resolve());
+    const lockedCallsAfter = open.mock.calls
+      .slice(callsBeforeSwitch)
+      .filter(([input]) => input === locked);
+    expect(lockedCallsAfter).toHaveLength(0);
+    expect(view().state.doc.textContent).toBe("Replacement");
+  } finally {
+    holdThird.resolve(null);
+    open.mockRestore();
+  }
+};
