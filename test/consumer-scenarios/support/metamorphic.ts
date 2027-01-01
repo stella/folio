@@ -2325,6 +2325,7 @@ export const startRelations = async ({
         mode: batchMode,
         inBody: story.type === "main",
         retracted,
+        markInserted: inserted,
       };
       const gap = listedOrderGap({ ...batchContext, difference });
       if (planned.type === "compared" && planned.problems.length > 0)

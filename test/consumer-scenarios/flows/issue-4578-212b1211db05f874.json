@@ -1,0 +1,49 @@
+{
+  "version": 1,
+  "title": "#4578: planned right-to-left merge across foreign inserted mark keeps first paragraph properties [7ce549f837c58479]",
+  "kind": "random",
+  "generation": "targeted",
+  "fixture": "directNumbered",
+  "mode": "tracked-changes",
+  "seed": 589975996,
+  "steps": [
+    {
+      "action": "story batch",
+      "seed": 2713094732,
+      "atomic": false,
+      "operations": [
+        {
+          "type": "insertAfterBlock",
+          "blockId": "5E88C024",
+          "text": "Payment"
+        }
+      ]
+    },
+    {
+      "action": "new reviewer",
+      "seed": 3929495648
+    },
+    {
+      "action": "suggest_changes",
+      "seed": 1029988075,
+      "operations": [
+        {
+          "type": "mergeBlockWithNext",
+          "blockId": "31617F9A"
+        },
+        {
+          "type": "mergeBlockWithNext",
+          "blockId": "5E88C024",
+          "mergedParagraphProperties": {
+            "numbering": {
+              "kind": "reference",
+              "numId": 7,
+              "ilvl": 0
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "origin": "shrunk from insert+insert of ca2773f6028d1e58"
+}

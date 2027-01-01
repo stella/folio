@@ -19,11 +19,20 @@ import {
   pendingJoinTargets,
   sequentialGroups,
 } from "../support/batch-replay-order.ts";
-import { FIXTURES, openReviewer, packDocument } from "../support/documents.ts";
+import {
+  directNumberedDocument,
+  FIXTURES,
+  openReviewer,
+  packDocument,
+} from "../support/documents.ts";
+import { listedOrderGap } from "../support/listed-order-families.ts";
 import { restate } from "../support/metamorphic.ts";
 import {
   applyChecked,
+  assertRequestedOutcome,
+  capture,
   markDeletedIds,
+  markInsertedIds,
   type Row,
   rowsOf,
   wordsDeletedIds,
@@ -1941,4 +1950,121 @@ test("direct and tracked batches both omit the separator when the final paragrap
     assert.equal(batchText, expectedText);
     assert.throws(() => assert.equal("First. / ", expectedText));
   }
+});
+
+test("tracked merge across a foreign inserted mark follows planned right-to-left order", async () => {
+  const base = await openReviewer(await directNumberedDocument());
+  const initialRows = rowsOf(base);
+  const last = initialRows.at(-1);
+  const previous = initialRows.at(-2);
+  assert.ok(last?.listReference && previous?.kind === "paragraph");
+  await applyChecked(
+    base,
+    [
+      {
+        id: "add",
+        type: "insertAfterBlock",
+        blockId: last.id,
+        text: "Payment",
+      },
+    ],
+    "tracked-changes",
+    "extend the list",
+  );
+  const bytes = new Uint8Array(await base.toBuffer());
+  const operations = [
+    { id: "m0", type: "mergeBlockWithNext", blockId: previous.id },
+    {
+      id: "m1",
+      type: "mergeBlockWithNext",
+      blockId: last.id,
+      mergedParagraphProperties: {
+        numbering: {
+          kind: "reference",
+          numId: last.listReference.numId,
+          ilvl: last.listReference.level,
+        },
+      },
+    },
+  ];
+  const batched = await openReviewer(bytes, "Second Reviewer");
+  const preRows = rowsOf(batched);
+  const inserted = markInsertedIds(batched, { type: "main" });
+  assert.ok(inserted.has(last.id));
+  const pre = await capture(batched, "tracked-changes");
+  const outcome = await applyChecked(
+    batched,
+    operations,
+    "tracked-changes",
+    "planned merge chain",
+  );
+  assert.deepEqual(outcome.applied, ["m0", "m1"]);
+
+  const plannedGroups = sequentialGroups({
+    applied: operations,
+    preRows,
+    mode: "tracked-changes",
+    markInserted: inserted,
+  });
+  const planned = await openReviewer(bytes, "Second Reviewer");
+  for (const group of plannedGroups) {
+    const step = await applyChecked(
+      planned,
+      group,
+      "tracked-changes",
+      "planned group",
+    );
+    assert.equal(step.applied.length, group.length);
+  }
+  assert.deepEqual(view(batched), view(planned));
+  assert.deepEqual(batched.acceptAll().skipped, []);
+  assert.equal(rowsOf(batched).at(-1)?.kind, "paragraph");
+
+  const listed = await openReviewer(bytes, "Second Reviewer");
+  for (const operation of operations) {
+    const step = await applyChecked(
+      listed,
+      [operation],
+      "tracked-changes",
+      "listed step",
+    );
+    assert.deepEqual(step.applied, [operation.id]);
+  }
+  await assert.rejects(
+    () =>
+      assertRequestedOutcome(
+        listed,
+        pre,
+        { applied: operations },
+        "deliberately wrong listed-order result must fail the oracle",
+      ),
+    /kind is "listItem", expected "paragraph"/,
+  );
+  assert.deepEqual(listed.acceptAll().skipped, []);
+  assert.equal(rowsOf(listed).at(-1)?.kind, "listItem");
+
+  assert.equal(
+    listedOrderGap({
+      operations,
+      rows: preRows,
+      mode: "tracked-changes",
+      inBody: true,
+      retracted: new Set(),
+      markInserted: inserted,
+      difference: "document",
+    }),
+    "edit after a join reads the paragraphs before it",
+  );
+  assert.equal(
+    listedOrderGap({
+      operations,
+      rows: preRows,
+      mode: "tracked-changes",
+      inBody: true,
+      retracted: new Set(),
+      markInserted: new Set(),
+      difference: "document",
+    }),
+    null,
+  );
 });
