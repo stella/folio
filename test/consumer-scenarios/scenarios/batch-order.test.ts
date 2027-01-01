@@ -1366,8 +1366,8 @@ test("blocks put before the paragraphs of a pending join replay in one gap, as t
     },
   ])) {
     await compareWithReplay(fixture, "tracked-changes", ordered);
-    // The paragraphs of the join are one gap, so the batch also leaves what
-    // its operations leave one at a time in the order it names them.
+    // For insertions sharing one gap, the batch also preserves listed order
+    // (compareWithInputOrder).
     await compareWithInputOrder(fixture, ordered);
   }
 });
