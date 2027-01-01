@@ -1407,3 +1407,167 @@ test("[L00, L0(empty), E, D, L] two-merge chain sees L00 across L0 for text and 
     }
   }
 });
+
+// When the insertion after E is listed BEFORE the merge(s) of L0/L00, D parts
+// the gap so the new block stands right after E, and the later merge meets
+// that new block — matching one at a time across all 8 combinations.
+test("insert-before-merge on [L0, E, D, L3] and [L00, L0(empty), E, D, L3] matches one at a time", async () => {
+  const bytesSingle = await createDocx({
+    package: {
+      document: {
+        content: [
+          { type: "paragraph", paraId: "10000000", content: [textRun("L0")] },
+          {
+            type: "paragraph",
+            paraId: "1000000E",
+            pPrMark: delMark(1),
+            content: [],
+          },
+          {
+            type: "paragraph",
+            paraId: "1000000D",
+            pPrMark: delMark(2),
+            content: [
+              {
+                type: "deletion",
+                info: { id: 3, author: "Reviewer" },
+                content: [textRun("Deleted")],
+              },
+            ],
+          },
+          { type: "paragraph", paraId: "10000003", content: [textRun("L3")] },
+        ],
+      },
+    },
+  });
+  const bytesChain = await createDocx({
+    package: {
+      document: {
+        content: [
+          { type: "paragraph", paraId: "10000001", content: [textRun("L00")] },
+          { type: "paragraph", paraId: "10000002", content: [] },
+          {
+            type: "paragraph",
+            paraId: "1000000E",
+            pPrMark: delMark(1),
+            content: [],
+          },
+          {
+            type: "paragraph",
+            paraId: "1000000D",
+            pPrMark: delMark(2),
+            content: [
+              {
+                type: "deletion",
+                info: { id: 3, author: "Reviewer" },
+                content: [textRun("Deleted")],
+              },
+            ],
+          },
+          { type: "paragraph", paraId: "10000003", content: [textRun("L3")] },
+        ],
+      },
+    },
+  });
+
+  const cases = [
+    {
+      bytes: bytesSingle,
+      ops: [
+        {
+          id: "t1",
+          type: "insertTable" as const,
+          blockId: "1000000E",
+          position: "after" as const,
+          rows: [["n0"]],
+        },
+        { id: "m1", type: "mergeBlockWithNext" as const, blockId: "10000000" },
+      ],
+    },
+    {
+      bytes: bytesSingle,
+      ops: [
+        {
+          id: "i1",
+          type: "insertAfterBlock" as const,
+          blockId: "1000000E",
+          text: "n0",
+        },
+        { id: "m1", type: "mergeBlockWithNext" as const, blockId: "10000000" },
+      ],
+    },
+    {
+      bytes: bytesChain,
+      ops: [
+        {
+          id: "t1",
+          type: "insertTable" as const,
+          blockId: "1000000E",
+          position: "after" as const,
+          rows: [["n0"]],
+        },
+        { id: "m1", type: "mergeBlockWithNext" as const, blockId: "10000001" },
+        { id: "m2", type: "mergeBlockWithNext" as const, blockId: "10000002" },
+      ],
+    },
+    {
+      bytes: bytesChain,
+      ops: [
+        {
+          id: "i1",
+          type: "insertAfterBlock" as const,
+          blockId: "1000000E",
+          text: "n0",
+        },
+        { id: "m1", type: "mergeBlockWithNext" as const, blockId: "10000001" },
+        { id: "m2", type: "mergeBlockWithNext" as const, blockId: "10000002" },
+      ],
+    },
+  ];
+
+  for (const { bytes, ops } of cases) {
+    for (const mode of ["direct", "tracked-changes"] as const) {
+      const batchRev = await FolioDocxReviewer.fromBuffer(bytes.slice(0), {
+        author: "Reviewer",
+      });
+      const batchRes = batchRev.applyDocumentOperations(
+        {
+          version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+          mode,
+          operations: ops,
+        },
+        { snapshot: batchRev.snapshot(), undefinedReferences: "refuse" },
+      );
+
+      const seqRev = await FolioDocxReviewer.fromBuffer(bytes.slice(0), {
+        author: "Reviewer",
+      });
+      const seqApplied: string[] = [];
+      const seqSkipped: string[] = [];
+      for (const op of ops) {
+        const r = seqRev.applyDocumentOperations(
+          {
+            version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+            mode,
+            operations: [op],
+          },
+          { snapshot: seqRev.snapshot(), undefinedReferences: "refuse" },
+        );
+        seqApplied.push(...r.applied.map(({ id }) => id));
+        seqSkipped.push(
+          ...r.skipped.map(({ id, reason }) => `${id}:${reason}`),
+        );
+      }
+
+      expect(batchRes.applied.map(({ id }) => id)).toEqual(seqApplied);
+      expect(
+        batchRes.skipped.map(({ id, reason }) => `${id}:${reason}`),
+      ).toEqual(seqSkipped);
+      batchRev.acceptAll();
+      seqRev.acceptAll();
+      expect(batchRev.getContent().map(({ text }) => text)).toEqual(
+        seqRev.getContent().map(({ text }) => text),
+      );
+    }
+  }
+});
