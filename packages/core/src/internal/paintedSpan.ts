@@ -61,6 +61,23 @@ const shownPreviewEndPosition = (span: HTMLElement): number | undefined => {
   }
 };
 
+/**
+ * The first and last positions a caret can take in a span; of a value in
+ * several spans only the end this one shows, and none in its middle.
+ */
+export const spanEdges = (
+  span: HTMLElement,
+): { start: number; end: number } | undefined => {
+  const start = readPaintedStart(span);
+  const end = readPaintedEnd(span);
+  if (start === undefined || end === undefined) return undefined;
+  if (span.dataset["templatePreviewEnd"] === undefined) return { start, end };
+  const shownEnd = shownPreviewEndPosition(span);
+  return shownEnd === undefined
+    ? undefined
+    : { start: shownEnd, end: shownEnd };
+};
+
 /** The end of a span on the side of it the pointer is. */
 export const positionBesideSpan = (
   span: HTMLElement,

@@ -218,7 +218,15 @@ const fakeDocument = {
   },
 };
 
-type LineSpec = { text: string; pmStart: number; left: number };
+type LineSpec = {
+  text: string;
+  pmStart: number;
+  left: number;
+  /** The line shows a piece of one value, which takes the place up to `pmEnd`. */
+  value?: { pmEnd: number; shows: "start" | "end" | "none" };
+  /** The line also shows a differently formatted piece from the value's middle. */
+  hasMiddlePiece?: boolean;
+};
 
 /** One wrapped paragraph: each line carries its visible text plus, where the
  *  line ends in a space, the painter's collapsed zero-width trailing-space run
@@ -254,9 +262,28 @@ const buildContainer = (lines: readonly LineSpec[]): HTMLElement => {
       height: LINE_HEIGHT,
     });
     visibleEl.dataset["pmStart"] = String(spec.pmStart);
-    visibleEl.dataset["pmEnd"] = String(spec.pmStart + visible.length);
+    visibleEl.dataset["pmEnd"] = String(
+      spec.value?.pmEnd ?? spec.pmStart + visible.length,
+    );
+    if (spec.value) visibleEl.dataset["templatePreviewEnd"] = spec.value.shows;
     visibleEl.appendText(visible);
     lineEl.append(visibleEl);
+    if (spec.hasMiddlePiece) {
+      const left = spec.left + visible.length * CHAR_WIDTH;
+      const middleEl = new FakeHTMLElement(["layout-run-text"], {
+        left,
+        top,
+        right: left + CHAR_WIDTH,
+        bottom: top + LINE_HEIGHT,
+        width: CHAR_WIDTH,
+        height: LINE_HEIGHT,
+      });
+      Object.assign(middleEl.dataset, visibleEl.dataset, {
+        templatePreviewEnd: "none",
+      });
+      middleEl.appendText("m");
+      lineEl.append(middleEl);
+    }
 
     const spaces = spec.text.slice(visible.length);
     if (spaces.length === 0) continue;
@@ -534,6 +561,39 @@ describe("handleVisualLineKeyDown: Home and End", () => {
     );
     expect(view.state.selection.anchor).toBe(10);
     expect(view.state.selection.head).toBe(15);
+  });
+
+  test("Home and End keep to the end of a wrapped value their line shows", () => {
+    const [VALUE_START, VALUE_END] = [5, 14];
+    const piece = (
+      text: string,
+      shows: "start" | "end" | "none",
+    ): LineSpec => ({
+      text,
+      pmStart: VALUE_START,
+      left: CONTENT_LEFT,
+      value: { pmEnd: VALUE_END, shows },
+      hasMiddlePiece: shows !== "none",
+    });
+    const container = buildContainer([
+      piece("first", "start"),
+      piece("middle", "none"),
+      piece("last", "end"),
+    ]);
+    const view = createView();
+    for (const position of [VALUE_START, VALUE_END]) {
+      for (const key of ["Home", "End"] as const) {
+        placeCaret(view, position);
+        handleVisualLineKeyDown(createVisualLineState(), view, lineKey(key), {
+          container,
+          finishLayout,
+        });
+        expect({ key, head: view.state.selection.head }).toEqual({
+          key,
+          head: position,
+        });
+      }
+    }
   });
 
   test("a vertical step after Home keeps the line-start column", () => {
