@@ -19,6 +19,7 @@
         :on-mode-change="(mode: EditorMode) => (editorMode = mode)"
         :show-toolbar="true"
         :toolbar-placement="toolbarPlacement"
+        :read-only="readOnly"
         :show-ruler="true"
         :show-margin-guides="showMarginGuides"
         :initial-zoom="1"
@@ -85,6 +86,7 @@ declare global {
         /** Host props a spec changes while the document stays open. */
         setToolbarPlacement: (placement: "row" | "overlay") => void;
         setMode: (mode: EditorMode) => void;
+        setReadOnly: (readOnly: boolean) => void;
       }
     | undefined;
   // eslint-disable-next-line no-var
@@ -112,6 +114,7 @@ const editorMode = ref<EditorMode>(
 const toolbarPlacement = ref<"row" | "overlay">(
   query.get("toolbar") === "overlay" ? "overlay" : "row",
 );
+const readOnly = ref(false);
 const showMarginGuides = query.has("marginGuides");
 const marginGuideColor = query.get("marginGuideColor") ?? undefined;
 // As the React editor installs it; draws nothing until a test sets citations.
@@ -134,6 +137,9 @@ onMounted(() => {
     },
     setMode: (mode) => {
       editorMode.value = mode;
+    },
+    setReadOnly: (next) => {
+      readOnly.value = next;
     },
   };
   globalThis.__folioCanonical = buildCanonicalBridge(() => editorRef.value);

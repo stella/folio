@@ -154,10 +154,22 @@ forEachAdapter(
       .locator("input")
       .first();
     await query.fill("paragraph 4");
+    const expectCentredInVisibleBand = async () => {
+      await expectUncovered(page, '[data-find-match-index][data-current="true"]');
+      const band = await visibleBand(page);
+      const matchCenter = await page
+        .locator('[data-find-match-index][data-current="true"]')
+        .evaluate((el) => {
+          const r = el.getBoundingClientRect();
+          return (r.top + r.bottom) / 2;
+        });
+      const visibleCenter = (band.top + band.bottom) / 2;
+      expect(Math.abs(matchCenter - visibleCenter)).toBeLessThanOrEqual(20);
+    };
     for (let step = 0; step < 12; step++) await query.press("Enter");
-    await expectUncovered(page, '[data-find-match-index][data-current="true"]');
+    await expectCentredInVisibleBand();
     for (let step = 0; step < 6; step++) await query.press("Shift+Enter");
-    await expectUncovered(page, '[data-find-match-index][data-current="true"]');
+    await expectCentredInVisibleBand();
   },
 );
 
@@ -214,17 +226,27 @@ forEachAdapter(
     await openOverlay(page, adapter);
     await scrollTo(page, 3000);
     const before = await pageTops(page);
-    for (const mode of ["viewing", "editing"] as const) {
-      await page.evaluate((next) => {
-        window.__folioPlayground?.setMode?.(next);
-      }, mode);
+    for (const nextReadOnly of [true, false] as const) {
+      await page.evaluate((value) => {
+        window.__folioPlayground?.setReadOnly?.(value);
+      }, nextReadOnly);
       await waitForStillPages(page);
-      expect(await pageTops(page)).toEqual(before);
-      expect((await visibleBand(page)).top).toBe(
-        await page
-          .locator(FRAME)
-          .evaluate((frame) => frame.getBoundingClientRect().bottom),
-      );
+      if (adapter.name === "react" && nextReadOnly) {
+        // React unmounts the toolbar in readOnly; overlay measures clean up.
+        await expect(page.locator(FRAME)).toHaveCount(0);
+        const rootTop = await page
+          .locator("[data-folio-scroll]")
+          .evaluate((r) => r.getBoundingClientRect().top);
+        expect((await visibleBand(page)).top).toBe(rootTop);
+      } else {
+        await expect(page.locator(FRAME)).toBeVisible();
+        expect(await pageTops(page)).toEqual(before);
+        expect((await visibleBand(page)).top).toBe(
+          await page
+            .locator(FRAME)
+            .evaluate((frame) => frame.getBoundingClientRect().bottom),
+        );
+      }
     }
   },
 );
@@ -276,15 +298,18 @@ forEachAdapter(
     await scrollTo(page, 3000);
     await clickIntoText(page);
     const { top, bottom } = await visibleBand(page);
-    for (const key of ["PageDown", "PageUp"]) {
-      const before = await scrollTop(page);
-      await page.keyboard.press(key);
-      // Chromium on macOS leaves the page where it is, with either placement.
-      await page.waitForTimeout(400);
-      expect(Math.abs((await scrollTop(page)) - before)).toBeLessThanOrEqual(
-        bottom - top,
-      );
-    }
+    const maxStep = bottom - top;
+    const beforeDown = await scrollTop(page);
+    await page.keyboard.press("PageDown");
+    await expect.poll(() => scrollTop(page)).toBeGreaterThan(beforeDown);
+    const afterDown = await scrollTop(page);
+    expect(afterDown - beforeDown).toBeLessThanOrEqual(maxStep);
+    await expectUncovered(page, CARET);
+    await page.keyboard.press("PageUp");
+    await expect.poll(() => scrollTop(page)).toBeLessThan(afterDown);
+    const afterUp = await scrollTop(page);
+    expect(afterDown - afterUp).toBeLessThanOrEqual(maxStep);
+    await expectUncovered(page, CARET);
   },
 );
 
@@ -294,6 +319,7 @@ forEachAdapter(
     await openOverlay(page, adapter);
     await scrollTo(page, 3000);
     await clickIntoText(page);
+    await tuckCaretUnderToolbar(page);
     await page.keyboard.type("typed words");
     await expect
       .poll(() => page.evaluate(() => window.__folioParity?.getDocumentText()))
@@ -507,18 +533,6 @@ const tuckCaretUnderToolbar = async (page: Page) => {
 };
 
 forEachAdapter(
-  "typing reveals a caret that sits behind the floating toolbar",
-  async (adapter, { page }) => {
-    await openOverlay(page, adapter);
-    await scrollTo(page, 3000);
-    await clickIntoText(page);
-    await tuckCaretUnderToolbar(page);
-    await page.keyboard.type("z");
-    await expectUncovered(page, CARET);
-  },
-);
-
-forEachAdapter(
   "ArrowLeft and ArrowRight reveal a caret that sits behind the floating toolbar",
   async (adapter, { page }) => {
     await openOverlay(page, adapter);
@@ -544,28 +558,6 @@ forEachAdapter(
     await expectUncovered(page, CARET);
     await tuckCaretUnderToolbar(page);
     await page.keyboard.press("Home");
-    await expectUncovered(page, CARET);
-  },
-);
-
-forEachAdapter(
-  "PageDown and PageUp step within the visible height and keep the caret clear",
-  async (adapter, { page }) => {
-    await openOverlay(page, adapter);
-    await scrollTo(page, 3000);
-    await clickIntoText(page);
-    const { top, bottom } = await visibleBand(page);
-    const maxStep = bottom - top;
-    const beforeDown = await scrollTop(page);
-    await page.keyboard.press("PageDown");
-    await expect.poll(() => scrollTop(page)).toBeGreaterThan(beforeDown);
-    const afterDown = await scrollTop(page);
-    expect(afterDown - beforeDown).toBeLessThanOrEqual(maxStep);
-    await expectUncovered(page, CARET);
-    await page.keyboard.press("PageUp");
-    await expect.poll(() => scrollTop(page)).toBeLessThan(afterDown);
-    const afterUp = await scrollTop(page);
-    expect(afterDown - afterUp).toBeLessThanOrEqual(maxStep);
     await expectUncovered(page, CARET);
   },
 );

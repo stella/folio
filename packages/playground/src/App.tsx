@@ -89,6 +89,7 @@ declare global {
         /** Host props a spec changes while the document stays open. */
         setToolbarPlacement?: (placement: "row" | "overlay") => void;
         setMode?: (mode: EditorMode) => void;
+        setReadOnly?: (readOnly: boolean) => void;
       }
     | undefined;
   // Parity harness hook: locally installed reference-renderer fonts are
@@ -722,6 +723,7 @@ const DocumentPlayground = () => {
   const [toolbarPlacement, setToolbarPlacement] = useState<"row" | "overlay">(
     query.get("toolbar") === "overlay" ? "overlay" : "row",
   );
+  const [readOnly, setReadOnly] = useState(false);
   const parityFonts = globalThis.__folioParityFonts;
   const showMarginGuides = query.has("marginGuides");
   const marginGuideColor = query.get("marginGuideColor") ?? undefined;
@@ -949,6 +951,7 @@ const DocumentPlayground = () => {
       getEditorRef: () => editorRef.current,
       setToolbarPlacement,
       setMode: setEditorMode,
+      setReadOnly,
     };
     globalThis.__folioCanonical = buildCanonicalBridge(() => editorRef.current);
     globalThis.__folioCanonicalReady = true;
@@ -991,6 +994,7 @@ const DocumentPlayground = () => {
             onError={handleError}
             showToolbar={true}
             toolbarPlacement={toolbarPlacement}
+            readOnly={readOnly}
             showRuler={true}
             showMarginGuides={showMarginGuides}
             {...(marginGuideColor !== undefined ? { marginGuideColor } : {})}
