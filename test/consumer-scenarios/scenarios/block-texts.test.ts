@@ -868,7 +868,7 @@ test("ranged comment ending in a deleted paragraph goes whole while a live point
     );
     const pre = await capture(reviewer, "tracked-changes");
     assert.equal(pre.joinSources.type, "marked");
-    assert.equal(pre.joinSources.deletedContentIds.has(tail.id), true);
+    assert.equal(pre.joinSources.deletedContentIds?.has(tail.id), true);
 
     const op = {
       id: "ins-after-b",
@@ -958,7 +958,7 @@ test("ranged comment ending in a deleted paragraph goes whole while a live point
     );
     const pre = await capture(reviewer, "tracked-changes");
     assert.equal(pre.joinSources.type, "marked");
-    assert.equal(pre.joinSources.deletedContentIds.has(second.id), false);
+    assert.equal(pre.joinSources.deletedContentIds?.has(second.id), false);
 
     const op = {
       id: "ins-after-b",
