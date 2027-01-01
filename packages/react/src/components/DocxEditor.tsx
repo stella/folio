@@ -339,11 +339,10 @@ type BuiltDocumentChange = {
   settles?: "later";
 };
 
-const PasswordDialog = lazy(() => import("./dialogs/PasswordDialog"));
+const loadPasswordDialog = () => lazy(() => import("./dialogs/PasswordDialog"));
 
 type PasswordDialogBoundaryProps = {
   resetKey: unknown;
-  prior: boolean;
   message: string;
   retryLabel: string;
   onRetry: () => void;
@@ -367,11 +366,17 @@ class PasswordDialogBoundary extends Component<
   }
   override render() {
     if (!this.state.failed) return this.props.children;
-    if (this.props.prior) return null;
     return (
-      <div role="alert">
-        {this.props.message}{" "}
-        <button type="button" onClick={this.props.onRetry}>
+      <div
+        role="alert"
+        className="folio-root flex items-center justify-between gap-3 border-b bg-destructive/10 px-4 py-2 text-sm text-destructive"
+      >
+        <span>{this.props.message}</span>
+        <button
+          type="button"
+          className="rounded border px-2 py-1 text-xs"
+          onClick={this.props.onRetry}
+        >
           {this.props.retryLabel}
         </button>
       </div>
@@ -5286,21 +5291,29 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
     // it, so its placeholder gives way to both at once.
     if (showToolbar && !readOnlyProp) preloadDefaultPrimitives(components);
 
+    const [dialogState, setDialogState] = useState(() => ({
+      attempt: 0,
+      Component: loadPasswordDialog(),
+    }));
     const retryPasswordLoad = useCallback(() => {
+      setDialogState((prev) => ({
+        attempt: prev.attempt + 1,
+        Component: loadPasswordDialog(),
+      }));
       const source = documentLoader.manager.passwords.waiting;
       if (source) void documentLoader.manager.loadBuffer(source);
     }, [documentLoader.manager]);
 
+    const PasswordDialogView = dialogState.Component;
     const prompt = openingError && (
       <PasswordDialogBoundary
-        resetKey={openingError}
-        prior={!!history.state}
+        resetKey={`${String(dialogState.attempt)}:${openingError.code}`}
         message={t("passwordDialog.DOCX_DECRYPTION_FAILED")}
         retryLabel={t("tryAgain")}
         onRetry={retryPasswordLoad}
       >
         <Suspense fallback={null}>
-          <PasswordDialog
+          <PasswordDialogView
             error={openingError}
             manager={documentLoader.manager}
             prior={!!history.state}

@@ -31,7 +31,11 @@ export default function PasswordDialog({ error, manager, prior }: Props) {
     return prior ? null : (
       <div role="status">
         {t("passwordDialog.cancelled")}{" "}
-        {source && <button onClick={retry}>{t("tryAgain")}</button>}
+        {source && (
+          <button type="button" onClick={retry}>
+            {t("tryAgain")}
+          </button>
+        )}
       </div>
     );
   const submit: React.SubmitEventHandler<HTMLFormElement> = (event) => {

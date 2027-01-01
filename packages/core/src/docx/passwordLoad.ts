@@ -51,13 +51,16 @@ export class PasswordLoad {
         if (opened.isOk()) return opened;
         const reason = passwordReason(opened.error);
         if (!reason) return opened;
-        if (reason === "incorrect") {
+        if (reason === "incorrect" || reason === "timeout") {
           if (options.password === lastWrong) repeatedWrong += 1;
           else {
             lastWrong = options.password;
             repeatedWrong = 1;
           }
-          if (repeatedWrong >= MAX_REPEATED_WRONG_PASSWORDS) return opened;
+          if (repeatedWrong >= MAX_REPEATED_WRONG_PASSWORDS) {
+            this.waiting = buffer;
+            return opened;
+          }
         }
         if (reason !== "timeout" && latest !== options.password) {
           options.password = latest;
@@ -65,7 +68,7 @@ export class PasswordLoad {
         }
         delete this.update;
         this.waiting = buffer;
-        if (!requestPassword) return opened;
+        if (!requestPassword || !current()) return opened;
         // A host rejection may contain a password. Treat it as cancellation.
         const answer = await Promise.resolve()
           .then(() => requestPassword({ reason, signal }))

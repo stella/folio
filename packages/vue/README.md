@@ -37,10 +37,9 @@ Without a callback, Vue reports the typed error through `onError`.
 
 `requestPassword({ reason, signal })` receives `"required"`, `"incorrect"` or
 `"timeout"`. Return the password or `null` to cancel, directly or in a promise.
-After `"incorrect"`, return `null` to stop instead of returning the same stored
-password again; folio stops after 5 repeated wrong attempts with the same
-password and reports the incorrect-password error. A different password resets
-the count.
+After `"incorrect"` or `"timeout"`, return `null` to stop instead of returning
+the same stored password again; folio stops after 5 repeated attempts with the
+same password and reports the error. A different password resets the count.
 Use the abort signal to dismiss your prompt when the source changes or the
 editor unmounts. Supplying a new password while the prompt is open aborts
 the prompt and retries with the new value. Clearing the `password` prop to
@@ -55,7 +54,7 @@ function requestPassword({ reason, signal }: { reason: string; signal: AbortSign
       `<form method="dialog">` +
       `<p>${reason === "incorrect" ? "Incorrect password. Try again." : "Enter password to open."}</p>` +
       `<label>Password <input type="password" autocomplete="off" /></label>` +
-      `<div><button value="cancel">Cancel</button><button value="open">Open</button></div>` +
+      `<div><button type="button" data-cancel>Cancel</button><button type="submit" value="open">Open</button></div>` +
       `</form>`;
     document.body.append(dialog);
     const input = dialog.querySelector("input")!;
@@ -67,6 +66,7 @@ function requestPassword({ reason, signal }: { reason: string; signal: AbortSign
     };
     const onAbort = () => finish(null);
     signal.addEventListener("abort", onAbort, { once: true });
+    dialog.querySelector("[data-cancel]")?.addEventListener("click", () => finish(null), { once: true });
     dialog.addEventListener("cancel", () => finish(null), { once: true });
     dialog.addEventListener(
       "close",

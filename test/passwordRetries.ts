@@ -617,8 +617,22 @@ export const checkRepeatedWrongPasswordCap = async ({
     createEmptyDocument({ initialText: "Protected" }),
   );
   const locked2 = locked.slice(0);
+  const lockedTimeout = locked.slice(0);
   const open = spyOn(loading, "openEditorDocx").mockImplementation(
     (input, options) => {
+      if (input === lockedTimeout) {
+        if (options?.password === "right") return openOwnedCanonicalDocx(input);
+        return Promise.resolve(
+          Result.err(
+            new DocxEncryptionError({
+              code: options?.password
+                ? codes.TIME_LIMIT
+                : codes.PASSWORD_REQUIRED,
+              message: "Opening took too long",
+            }),
+          ),
+        );
+      }
       if (input === locked || input === locked2) {
         if (options?.password === "right") return openOwnedCanonicalDocx(input);
         return Promise.resolve(
@@ -655,6 +669,37 @@ export const checkRepeatedWrongPasswordCap = async ({
     });
     expect(sameCalls).toBe(5);
     expect(errors.at(-1)).toMatchObject({ code: codes.PASSWORD_INVALID });
+
+    // Point 4: after hitting the cap, supplying a new password prop retries and succeeds.
+    errors.length = 0;
+    const beforePropRetry = open.mock.calls.length;
+    await render(locked, { password: "right" });
+    await flush(async () => {
+      for (let i = beforePropRetry; i < open.mock.results.length; i++)
+        await open.mock.results[i]?.value;
+    });
+    expect(open.mock.calls.length).toBe(beforePropRetry + 1);
+    expect(errors).toEqual([]);
+
+    // Point 5: same password 5 times in a row on timeout stops automatically with TIME_LIMIT.
+    let timeoutCalls = 0;
+    const beforeTimeout = open.mock.calls.length;
+    await render(lockedTimeout, {
+      requestPassword: () => {
+        timeoutCalls += 1;
+        return "slow-same";
+      },
+    });
+    await flush(async () => {
+      for (let round = 0; round < 12; round++) {
+        for (let i = beforeTimeout; i < open.mock.results.length; i++)
+          await open.mock.results[i]?.value;
+        await Promise.resolve();
+        if (errors.length > 0) break;
+      }
+    });
+    expect(timeoutCalls).toBe(5);
+    expect(errors.at(-1)).toMatchObject({ code: codes.TIME_LIMIT });
 
     // A different password resets the count and can still succeed on the 7th attempt.
     errors.length = 0;
