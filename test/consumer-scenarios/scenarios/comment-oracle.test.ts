@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { fromMarkdown } from "@stll/folio-core/markdown";
 import { createFolioAITextRangeHandle } from "@stll/folio-core/server";
 
-import { openReviewer, packDocument } from "../support/documents.ts";
+import { FIXTURES, openReviewer, packDocument } from "../support/documents.ts";
 import {
   assertRequestedOutcome,
   capture,
@@ -400,4 +400,130 @@ test("a table removal retires the same comments whether or not the table holds m
           JSON.stringify({ ...operation, mode }),
         );
       }
+});
+
+test("pending-join replaceRange retires a comment only when its whole commented text is deleted", async () => {
+  const setup = async () => {
+    const reviewer = await openReviewer(await FIXTURES.tables());
+    for (const [index, op] of [
+      { id: "s0", type: "deleteBlock" as const, blockId: "3CEFFC83" },
+      { id: "s1", type: "mergeBlockWithNext" as const, blockId: "412DDC7F" },
+      {
+        id: "s2",
+        type: "commentOnRange" as const,
+        range: createFolioAITextRangeHandle({
+          blockId: "412DDC7F",
+          text: "Price Schedule",
+          startOffset: 6,
+          endOffset: 14,
+        })!,
+        comment: { text: "Check" },
+      },
+    ].entries()) {
+      const res = reviewer.applyDocumentOperations(
+        { version: 1, mode: "tracked-changes", operations: [op] },
+        { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
+      );
+      assert.deepEqual(res.skipped, [], `setup step ${String(index)}`);
+    }
+    return reviewer;
+  };
+
+  // Positive: replacing the entire commented word "Schedule" (6..14) retires comment 5 on accept.
+  {
+    const reviewer = await setup();
+    const pre = await capture(reviewer, "tracked-changes");
+    const op = {
+      id: "s3",
+      type: "replaceRange" as const,
+      range: createFolioAITextRangeHandle({
+        blockId: "412DDC7F",
+        text: "Price Schedule",
+        startOffset: 6,
+        endOffset: 14,
+      })!,
+      replace: "updated",
+    };
+    const res = reviewer.applyDocumentOperations(
+      { version: 1, mode: "tracked-changes", operations: [op] },
+      { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
+    );
+    assert.deepEqual(res.skipped, []);
+    // Comment 5 is still present before accept.
+    assert.equal(reviewer.getComments().length, 1);
+    await assertRequestedOutcome(
+      reviewer,
+      pre,
+      { applied: [op] },
+      "tracked-changes",
+    );
+  }
+
+  // Negative 1: comment gone BEFORE accept (suggested mode) must fail the check.
+  {
+    const reviewer = await setup();
+    const pre = await capture(reviewer, "suggested");
+    const model = modelOf(pre.rows, pre.liveRows, pre.joinSources);
+    model.mode = "suggested";
+    const op = {
+      id: "s3",
+      type: "replaceRange" as const,
+      range: createFolioAITextRangeHandle({
+        blockId: "412DDC7F",
+        text: "Price Schedule",
+        startOffset: 6,
+        endOffset: 14,
+      })!,
+      replace: "updated",
+    };
+    expectOperation(model, op);
+    const problems = compareComments(
+      model,
+      pre.comments,
+      [],
+      [],
+      pre.liveComments,
+      "suggested",
+    );
+    assert.ok(
+      problems.some((p) => p.includes("no comment")),
+      `expected failure when comment is missing before accept, got ${JSON.stringify(problems)}`,
+    );
+  }
+
+  // Negative 2: one commented character survives (6..13 leaves "e") -> dropping comment must fail.
+  // Negative 3: replacement strictly inside the range (7..13 leaves "S" and "e") -> dropping must fail.
+  for (const [startOffset, endOffset, label] of [
+    [6, 13, "one commented character survives"],
+    [7, 13, "replacement inside the commented range"],
+  ] as const) {
+    const reviewer = await setup();
+    const pre = await capture(reviewer, "tracked-changes");
+    const model = modelOf(pre.rows, pre.liveRows, pre.joinSources);
+    model.mode = "tracked-changes";
+    const op = {
+      id: "s3",
+      type: "replaceRange" as const,
+      range: createFolioAITextRangeHandle({
+        blockId: "412DDC7F",
+        text: "Price Schedule",
+        startOffset,
+        endOffset,
+      })!,
+      replace: "updated",
+    };
+    expectOperation(model, op);
+    const problems = compareComments(
+      model,
+      pre.comments,
+      [],
+      [],
+      pre.liveComments,
+      "tracked-changes",
+    );
+    assert.ok(
+      problems.some((p) => p.includes("no comment")),
+      `expected failure for ${label}, got ${JSON.stringify(problems)}`,
+    );
+  }
 });

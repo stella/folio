@@ -1061,6 +1061,8 @@ export type Model = {
   deletedBlockIds: Set<string>;
   /** Live blocks whose whole text an applied replaceBlock replaced, with the new text. */
   replacedBlocks: Map<string, string>;
+  /** Live blocks whose text an applied replaceRange edited, in live block coordinates. */
+  liveTextEdits: Map<string, TextEdit[]>;
   /** Live paragraphs whose every word is a pending deletion (`JoinSources`). */
   deletedContentIds: ReadonlySet<string>;
   /** Live paragraphs whose parsed content is empty and whose mark is pending deletion. */
@@ -1486,6 +1488,7 @@ export const modelOf = (
     sourceRows: live,
     deletedBlockIds: new Set(),
     replacedBlocks: new Map(),
+    liveTextEdits: new Map(),
     deletedContentIds:
       joinSources.type !== "assumed"
         ? (joinSources.deletedContentIds ?? new Set())
@@ -4319,6 +4322,12 @@ export const expectOperation = (model: Model, operation: Operation): void => {
   ) {
     model.replacedBlocks.set(operation["blockId"], String(operation["text"]));
   }
+  if (operation.type === "replaceRange") {
+    const { blockId, start, end } = rangeOf(operation);
+    const edits = model.liveTextEdits.get(blockId) ?? [];
+    edits.push({ start, end, replace: String(operation["replace"]) });
+    model.liveTextEdits.set(blockId, edits);
+  }
   if (
     model.mode === "suggested" &&
     ["deleteTable", "deleteTableRow", "deleteTableColumn"].includes(
@@ -5291,6 +5300,51 @@ const anchorDisposition = (
     if (fates.length > 0 && fates.every((fate) => fate === "removed"))
       return "removed";
     if (fates.some((fate) => fate !== "kept")) return "ambiguous";
+  }
+  const liveEdits = model.liveTextEdits.get(entry.blockId);
+  if (inJoin && liveEdits !== undefined && entry.anchor !== "") {
+    const text = model.liveTextById.get(entry.blockId) ?? "";
+    const range = entry.range;
+    if (
+      range !== undefined &&
+      range.endBlockId === entry.blockId &&
+      text.slice(range.start, range.start + entry.anchor.length) ===
+        entry.anchor
+    ) {
+      const fate = coveredRangeFate(
+        model.engine,
+        liveEdits,
+        text,
+        range.start,
+        range.start + entry.anchor.length,
+      );
+      if (fate === "removed") return "removed";
+      if (fate !== "kept") return "ambiguous";
+    } else {
+      const quotes =
+        acceptedAnchor !== "" && acceptedAnchor !== entry.anchor
+          ? [entry.anchor, acceptedAnchor]
+          : [entry.anchor];
+      const fates = quotes.flatMap((quote) =>
+        quotePlacements({
+          text,
+          quote,
+          first: 0,
+          limit: text.length,
+        }).map((start) =>
+          coveredRangeFate(
+            model.engine,
+            liveEdits,
+            text,
+            start,
+            start + quote.length,
+          ),
+        ),
+      );
+      if (fates.length > 0 && fates.every((fate) => fate === "removed"))
+        return "removed";
+      if (fates.some((fate) => fate !== "kept")) return "ambiguous";
+    }
   }
   // A later effect can leave a join's accepted owner unproven, but not bring
   // back words an edit of the joined paragraph itself already took: the edits
