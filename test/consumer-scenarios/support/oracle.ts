@@ -461,6 +461,14 @@ type Run = {
   directFormatting?: Record<string, unknown>;
 };
 
+export type RowNoteReference = {
+  offset: number;
+  length: number;
+  noteType: "footnote" | "endnote";
+  noteId: string;
+  label: string;
+};
+
 /** One block as a reader sees it, with the fields the oracle compares. */
 export type Row = {
   id: string;
@@ -481,6 +489,7 @@ export type Row = {
   directSpacing?: Record<string, unknown>;
   table?: TableLocation;
   previewRuns?: readonly Run[];
+  noteReferences?: readonly RowNoteReference[];
 };
 
 /** The fields every block keeps unless an operation asked to change them. */
@@ -594,6 +603,62 @@ export const retireNoteReferences = (
   return [...candidates];
 };
 
+const captureRowNoteReferences = (
+  reviewer: Reviewer,
+  story: Story,
+  rows: readonly Row[],
+): void => {
+  const snapshot = reviewer.snapshotStory(story);
+  if (snapshot === null) return;
+  const counts = { footnote: 0, endnote: 0 };
+  const labels = new Map<string, string>();
+  const noteReferences = {
+    labelOf: (ref: { noteType: "footnote" | "endnote"; noteId: string }) => {
+      const key = `${ref.noteType}:${ref.noteId}`;
+      let label = labels.get(key);
+      if (label === undefined) {
+        counts[ref.noteType] += 1;
+        label =
+          ref.noteType === "endnote"
+            ? `[^e${String(counts.endnote)}]`
+            : `[^${String(counts.footnote)}]`;
+        labels.set(key, label);
+      }
+      return label;
+    },
+  };
+  const byId = new Map<string, Row>();
+  for (const row of rows) byId.set(row.id, row);
+  let ordinal = 0;
+  sourceDocumentOf(snapshot).descendants((node, position) => {
+    if (node.type.name !== "paragraph") return true;
+    const clean = buildCleanBlockText(node, position, {
+      fieldResults: "text",
+      noteReferences,
+    });
+    const refs: RowNoteReference[] = [];
+    for (const boundary of clean.structuralBoundaries) {
+      if (boundary.type !== "noteReference") continue;
+      refs.push({
+        offset: boundary.offset,
+        length: boundary.length,
+        noteType: boundary.noteType,
+        noteId: boundary.noteId,
+        label: noteReferences.labelOf(boundary),
+      });
+    }
+    const { paraId } = expectParagraphAttrs(node);
+    const row =
+      (typeof paraId === "string" ? byId.get(paraId) : undefined) ??
+      rows[ordinal];
+    ordinal += 1;
+    if (row !== undefined && refs.length > 0 && row.text === clean.text) {
+      row.noteReferences = refs;
+    }
+    return false;
+  });
+};
+
 /** The blocks of `story` (the body by default) a reader lists. */
 export const rowsOf = (reviewer: Reviewer, story: Story = MAIN): Row[] => {
   const rows: Row[] = [];
@@ -649,6 +714,7 @@ export const rowsOf = (reviewer: Reviewer, story: Story = MAIN): Row[] => {
       }
     }
   }
+  captureRowNoteReferences(reviewer, story, rows);
   captureSourceOwners({ document: reviewer.toDocument(), rows });
   return rows;
 };
@@ -5062,12 +5128,58 @@ const formattingAt = ({
   });
 };
 
+const renumberRemovedNoteMarkers = (
+  model: Model,
+  expected: readonly Expected[],
+): Expected[] => {
+  const removedNote = model.rows.some(
+    (row) => row.removed && (row.pre?.noteReferences?.length ?? 0) > 0,
+  );
+  if (!removedNote) return [...expected];
+  const counts = { footnote: 0, endnote: 0 };
+  const assigned = new Map<string, string>();
+  const labelFor = (noteType: "footnote" | "endnote", noteId: string) => {
+    const key = `${noteType}:${noteId}`;
+    let label = assigned.get(key);
+    if (label === undefined) {
+      counts[noteType] += 1;
+      label =
+        noteType === "endnote"
+          ? `[^e${String(counts.endnote)}]`
+          : `[^${String(counts.footnote)}]`;
+      assigned.set(key, label);
+    }
+    return label;
+  };
+  return expected.map((entry) => {
+    const refs = entry.pre?.noteReferences;
+    if (refs === undefined || refs.length === 0) return entry;
+    const valid = refs.every(
+      (ref) =>
+        entry.text.slice(ref.offset, ref.offset + ref.length) === ref.label,
+    );
+    if (!valid) return entry;
+    let out = "";
+    let cursor = 0;
+    for (const ref of refs) {
+      out += entry.text.slice(cursor, ref.offset);
+      out += labelFor(ref.noteType, ref.noteId);
+      cursor = ref.offset + ref.length;
+    }
+    out += entry.text.slice(cursor);
+    return out === entry.text ? entry : { ...entry, text: out };
+  });
+};
+
 /** Compare `actual` with what `model` expects; every mismatch, as text. */
 export const compareWithModel = (
   model: Model,
   actual: readonly Row[],
 ): string[] => {
-  const expected = visible(materialize(model));
+  const expected = renumberRemovedNoteMarkers(
+    model,
+    visible(materialize(model)),
+  );
   const got = visible(actual);
   const problems: string[] = [];
   const expectedTexts = expected.map((row) => row.text);

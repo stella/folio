@@ -18,6 +18,9 @@ import { renderFixtureSpec } from "./consumer-scenarios/support/fixture-render";
 import { coreBatch } from "./consumer-scenarios/support/operations.ts";
 import {
   capture,
+  compareWithModel,
+  expectOperation,
+  modelOf,
   resolvedState,
   rowsOf,
   withLiveMintedIds,
@@ -219,6 +222,85 @@ test("commentOnRange on an unnamed paragraph after a pending-deleted break follo
       context: "wrong slice in joined paragraph",
     }),
     /comment/u,
+  );
+});
+
+test("deleteTableRow renumbers surviving note references by note id while keeping literal markers", async () => {
+  const doc = await xml.wordPackage({
+    body: `<w:tbl>
+      <w:tr><w:tc><w:p><w:r><w:t>head</w:t></w:r><w:r><w:footnoteReference w:id="1"/></w:r><w:r><w:t> and</w:t></w:r><w:r><w:endnoteReference w:id="1"/></w:r></w:p></w:tc></w:tr>
+      <w:tr><w:tc><w:p><w:r><w:t>literal [^3] and </w:t></w:r><w:r><w:footnoteReference w:id="2"/></w:r><w:r><w:t> again </w:t></w:r><w:r><w:footnoteReference w:id="2"/></w:r><w:r><w:t> next</w:t></w:r><w:r><w:endnoteReference w:id="2"/></w:r></w:p></w:tc></w:tr>
+    </w:tbl>`,
+    footnotes:
+      `<w:footnote w:id="1"><w:p><w:r><w:t>f1</w:t></w:r></w:p></w:footnote>` +
+      `<w:footnote w:id="2"><w:p><w:r><w:t>f2</w:t></w:r></w:p></w:footnote>`,
+    parts: [
+      {
+        name: "word/endnotes.xml",
+        data: xml.storyPartXml(
+          "w:endnotes",
+          '<w:endnote w:type="separator" w:id="-1"><w:p><w:r><w:separator/></w:r></w:p></w:endnote>' +
+            '<w:endnote w:type="continuationSeparator" w:id="0"><w:p><w:r><w:continuationSeparator/></w:r></w:p></w:endnote>' +
+            '<w:endnote w:id="1"><w:p><w:r><w:t>e1</w:t></w:r></w:p></w:endnote>' +
+            '<w:endnote w:id="2"><w:p><w:r><w:t>e2</w:t></w:r></w:p></w:endnote>',
+        ),
+        contentType:
+          "application/vnd.openxmlformats-officedocument.wordprocessingml.endnotes+xml",
+      },
+    ],
+    relationships: [
+      {
+        id: "rIdEndnotes",
+        type: xml.relationshipType("endnotes"),
+        target: "endnotes.xml",
+      },
+    ],
+  });
+  const rows = rowsOf(await openReviewer(doc));
+  const [row0, row1, ...rest] = rows;
+  assert.ok(row0 && row1);
+  const model = modelOf(rows);
+  expectOperation(model, { type: "deleteTableRow", blockId: row0.id });
+  // Green: real note references renumber by (noteType, noteId) — duplicate
+  // references to footnote 2 both become [^1], while literal "[^3]" stays untouched.
+  assert.deepEqual(
+    compareWithModel(model, [
+      { ...row1, text: "literal [^3] and [^1] again [^1] next[^e1]" },
+      ...rest,
+    ]),
+    [],
+  );
+  // Red: lost note marker fails.
+  assert.equal(
+    compareWithModel(model, [
+      { ...row1, text: "literal [^3] and  again [^1] next[^e1]" },
+      ...rest,
+    ]).length,
+    1,
+  );
+  // Red: stale un-renumbered marker fails.
+  assert.equal(
+    compareWithModel(model, [
+      { ...row1, text: "literal [^3] and [^2] again [^2] next[^e2]" },
+      ...rest,
+    ]).length,
+    1,
+  );
+  // Red: incrementing a repeated reference to the same note fails.
+  assert.equal(
+    compareWithModel(model, [
+      { ...row1, text: "literal [^3] and [^1] again [^2] next[^e1]" },
+      ...rest,
+    ]).length,
+    1,
+  );
+  // Red: renumbering a literal typed "[^3]" fails.
+  assert.equal(
+    compareWithModel(model, [
+      { ...row1, text: "literal [^1] and [^2] again [^2] next[^e1]" },
+      ...rest,
+    ]).length,
+    1,
   );
 });
 
