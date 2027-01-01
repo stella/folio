@@ -28,6 +28,11 @@ import {
 import type { CrossRunPrefix } from "./crossRunWords";
 import { resolveEffectiveLineBreakPolicy } from "./effectiveLineBreakPolicy";
 import {
+  addFieldText,
+  fixedFieldsAsText,
+  joinFieldPiece,
+} from "./fieldResultText";
+import {
   findClearBreakY,
   findClearLineY,
   type LineBreakClear,
@@ -101,7 +106,6 @@ import {
   isMathRun,
   isTabRun,
   isTextRun,
-  measuredFieldText,
   measureFieldWidth,
   runToFontStyle,
   WIDTH_TOLERANCE,
@@ -213,7 +217,7 @@ export function measureMinimumContentLineWidths(
   block: ParagraphBlock,
   fieldValues: FieldTextValues,
 ): number[] {
-  return measureParagraphLines(block, 1, {
+  return measureParagraphLines(fixedFieldsAsText(block, fieldValues), 1, {
     fieldValues,
     lineGaps: NO_LINE_GAPS,
     widthMode: "minimum-content",
@@ -239,22 +243,14 @@ export function measureGappedParagraph(
   maxWidth: number,
   options: GappedParagraphOptions,
 ): ParagraphMeasure {
-  const measure = measureParagraphLines(block, maxWidth, options);
+  const shown = fixedFieldsAsText(block, options.fieldValues);
+  const measure = measureParagraphLines(shown, maxWidth, options);
   if (!block.runs.some(isFieldRun)) {
     return measure;
   }
   // The lines are this call's own, so each takes its fields' text in place.
   for (const line of measure.lines) {
-    const fieldText = new Map<number, MeasuredFieldText>();
-    for (let index = line.fromRun; index <= line.toRun; index += 1) {
-      const run = block.runs[index];
-      if (run !== undefined && isFieldRun(run)) {
-        fieldText.set(index, measuredFieldText(run, options.fieldValues));
-      }
-    }
-    if (fieldText.size > 0) {
-      line.fieldText = fieldText;
-    }
+    addFieldText(line, { block, shown, fieldValues: options.fieldValues });
   }
   return measure;
 }
@@ -273,7 +269,7 @@ export function measuredFieldValues(
     for (const [runIndex, text] of line.fieldText ?? []) {
       const pmStart = block.runs[runIndex]?.pmStart;
       if (pmStart !== undefined) {
-        values.set(pmStart, text);
+        values.set(pmStart, joinFieldPiece(values.get(pmStart), text));
       }
     }
   }

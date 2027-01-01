@@ -588,6 +588,10 @@ export type Measure = ParagraphMeasure | ImageMeasure | TableMeasure | TextBoxMe
 export type MeasuredFieldText = {
     readonly type: "fixed";
     readonly text: string;
+    readonly piece?: {
+        readonly from: number;
+        readonly shownEnd: ShownEnd;
+    };
 } | {
     readonly type: "perPage";
     readonly measureText: string;
@@ -888,6 +892,8 @@ export type ParagraphFragment = FragmentBase & {
     height: number;
     continuesFromPrev?: boolean;
     continuesOnNext?: boolean;
+    openingFieldText?: string;
+    closingFieldText?: string;
 };
 
 // @public
@@ -1101,6 +1107,9 @@ export function shiftFlowBlockPmAnchors(block: FlowBlock, delta: number): FlowBl
 
 // @public
 export function shiftParagraphPmAnchors(block: ParagraphBlock, delta: number): ParagraphBlock;
+
+// @public
+export type ShownEnd = "start" | "end" | "none";
 
 // @public
 export function stripFlowBlockPmAnchors(block: FlowBlock): FlowBlock;

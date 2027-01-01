@@ -38,7 +38,7 @@ const pages = (): HTMLDivElement => {
   ]
     .map(
       ([text, shows]) =>
-        `<div class="layout-line"><span class="layout-run-text folio-template-preview-run" data-pm-start="5" data-pm-end="14" data-template-preview-end="${shows}">${text}</span></div>`,
+        `<div class="layout-line"><span class="layout-run-text folio-template-preview-run" data-pm-start="5" data-pm-end="14" data-shown-end="${shows}">${text}</span></div>`,
     )
     .join("")}</div></div>`;
   document.body.append(container);

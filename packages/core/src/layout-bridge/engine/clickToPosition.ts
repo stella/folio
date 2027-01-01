@@ -8,7 +8,8 @@
  * coordinates and returns the PM position at the click point.
  */
 
-import { lineFieldText } from "../../fields/paintedFieldText";
+import { lineFieldText, shownFieldPiece } from "../../fields/paintedFieldText";
+import { lineHoldsCaret } from "../../internal/lineCaret";
 import {
   onlyEndShown,
   type PreviewTextRun,
@@ -142,14 +143,14 @@ const valueEndAt = (
   localX: number,
 ): "start" | "end" => {
   const marker = runs[index]?.pmStart;
-  const shown: PreviewTextRun["templatePreviewEnd"][] = [];
+  const shown: PreviewTextRun["shownEnd"][] = [];
   let x = localX;
   let width = 0;
   for (const [at, run] of runs.entries()) {
     if (run.kind !== "text" || run.templatePreview === undefined) continue;
     if (run.pmStart !== marker) continue;
-    const { templatePreviewEnd }: PreviewTextRun = run;
-    shown.push(templatePreviewEnd);
+    const { shownEnd }: PreviewTextRun = run;
+    shown.push(shownEnd);
     const measured = measureRunBefore(run, runs[at + 1]);
     width += measured.width;
     if (at < index) x += measured.width;
@@ -245,17 +246,19 @@ function findCharacterInLine({
 
   // Get runs for this line
   const runs = sliceRunsForLine(block, line);
+  const fields = lineFieldText(block, line);
   const showsValueAt = (index: number): boolean => {
     const run = runs.at(index);
-    return run?.kind === "text" && run.templatePreview !== undefined;
+    return (
+      (run?.kind === "text" && run.templatePreview !== undefined) ||
+      (run?.kind === "field" && shownFieldPiece(run, fields) !== undefined)
+    );
   };
 
   // Before the content is its start; a value says itself which end it shows.
   if (runs.length === 0 || (adjustedX <= 0 && !showsValueAt(0))) {
     return { charOffset: 0, pmPosition: pmStart };
   }
-
-  const fields = lineFieldText(block, line);
 
   // Walk through runs measuring each one
   let currentX = 0;
@@ -319,11 +322,20 @@ function findCharacterInLine({
       continue;
     }
 
-    // A field is one piece of the document: a click lands at its nearer end.
+    // A field is one piece of the document: a click lands at its nearer end,
+    // or at the one end of it that this line shows.
     if (run.kind === "field") {
       const width = measuredLineFieldWidth(run, fields.get(run));
-      if (adjustedX <= currentX + width) {
-        return adjustedX < currentX + width / 2
+      if (
+        adjustedX <= currentX + width ||
+        (runIndex === runs.length - 1 && showsValueAt(-1))
+      ) {
+        const shownEnd = shownFieldPiece(run, fields)?.shownEnd ?? "none";
+        const isStart =
+          shownEnd === "none"
+            ? adjustedX < currentX + width / 2
+            : shownEnd === "start";
+        return isStart
           ? { charOffset: currentCharOffset, pmPosition: positionIn(run, 0) }
           : {
               charOffset: currentCharOffset + 1,
@@ -596,9 +608,8 @@ export function positionToX(
     }
 
     const lineStartOffset = linePmStart - blockPmStart;
-    const lineEndOffset = linePmEnd - blockPmStart;
 
-    if (positionOffset >= lineStartOffset && positionOffset <= lineEndOffset) {
+    if (lineHoldsCaret(block, line, pmPosition)) {
       // Position is within this line
       const offsetInLine = positionOffset - lineStartOffset;
 

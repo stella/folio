@@ -7,7 +7,11 @@ export const isPaintedAsOnePiece = (
   span: HTMLElement,
   textLength: number,
 ): boolean => {
-  if (span.classList.contains(TEMPLATE_PREVIEW_RUN_CLASS)) return true;
+  if (
+    span.classList.contains(TEMPLATE_PREVIEW_RUN_CLASS) ||
+    span.dataset["shownEnd"] !== undefined
+  )
+    return true;
   const start = readPaintedStart(span);
   const end = readPaintedEnd(span);
   return (
@@ -26,7 +30,7 @@ export const spanHoldsCaret = (
   const start = readPaintedStart(span) ?? Number.NaN;
   const end = readPaintedEnd(span) ?? Number.NaN;
   if (!(pmPosition >= start && pmPosition <= end)) return false;
-  const shown = span.dataset["templatePreviewEnd"];
+  const shown = span.dataset["shownEnd"];
   if (shown === undefined) return true;
   return shown === (pmPosition === start ? "start" : "end");
 };
@@ -43,15 +47,13 @@ export const valueOnLine = (span: HTMLElement) => {
   const pieces = beside.includes(span) ? beside : [span];
   return {
     pieces,
-    onlyEnd: onlyEndShown(
-      pieces.map(({ dataset }) => dataset["templatePreviewEnd"]),
-    ),
+    onlyEnd: onlyEndShown(pieces.map(({ dataset }) => dataset["shownEnd"])),
   };
 };
 
-/** The marker's end a span of a value shows. */
-const shownPreviewEndPosition = (span: HTMLElement): number | undefined => {
-  switch (span.dataset["templatePreviewEnd"]) {
+/** The end of its value a span shows. */
+const shownEndPosition = (span: HTMLElement): number | undefined => {
+  switch (span.dataset["shownEnd"]) {
     case "start":
       return readPaintedStart(span);
     case "end":
@@ -71,8 +73,8 @@ export const spanEdges = (
   const start = readPaintedStart(span);
   const end = readPaintedEnd(span);
   if (start === undefined || end === undefined) return undefined;
-  if (span.dataset["templatePreviewEnd"] === undefined) return { start, end };
-  const shownEnd = shownPreviewEndPosition(span);
+  if (span.dataset["shownEnd"] === undefined) return { start, end };
+  const shownEnd = shownEndPosition(span);
   return shownEnd === undefined
     ? undefined
     : { start: shownEnd, end: shownEnd };
@@ -83,7 +85,7 @@ export const positionBesideSpan = (
   span: HTMLElement,
   clientX: number,
 ): number => {
-  const shownEnd = shownPreviewEndPosition(span);
+  const shownEnd = shownEndPosition(span);
   if (shownEnd !== undefined) return shownEnd;
   const end =
     clientX < span.getBoundingClientRect().left

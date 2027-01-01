@@ -10,7 +10,12 @@ import { panic } from "better-result";
 import { previewBleedPx } from "../display-list/build/previewPrimitives";
 import { ommlToMathml } from "../docx/mathToMathml";
 import { parseXmlDocument } from "../docx/xmlParser";
-import { lineFieldText, paintedFieldText } from "../fields/paintedFieldText";
+import {
+  lineFieldText,
+  paintedFieldText,
+  shownFieldPiece,
+} from "../fields/paintedFieldText";
+import { paintsLineEdgeSpaces } from "../internal/lineEdgeSpaces";
 import { TEMPLATE_PREVIEW_RUN_CLASS } from "../internal/templatePreviewRunClass";
 import { type PreviewTextRun, sliceTextRun } from "../internal/textRunSlice";
 import { measuredLineBaseline } from "../layout-engine/measure";
@@ -929,9 +934,8 @@ function renderTextRun(
     if (run.templatePreview === "highlighted") {
       span.classList.add(`${TEMPLATE_PREVIEW_RUN_CLASS}--highlighted`);
     }
-    if (run.templatePreviewEnd !== undefined)
-      span.dataset["templatePreviewEnd"] = run.templatePreviewEnd;
   }
+  if (run.shownEnd !== undefined) span.dataset["shownEnd"] = run.shownEnd;
 
   applyRunStyles(span, run);
   applyPmPositions(span, run.pmStart, run.pmEnd);
@@ -1772,10 +1776,12 @@ function renderFieldRun(
   // footer page-number's font/colour (eigenpal #575). The extra `fieldType`,
   // `fallback`, and `kind: "field"` keys are inert on TextRun, but we still
   // overwrite `kind` and `text` to the resolved values.
-  const resolvedRun: TextRun = {
+  const piece = shownFieldPiece(run, context.lineFields);
+  const resolvedRun: PreviewTextRun = {
     ...run,
     kind: "text",
     text,
+    ...(piece === undefined ? {} : { shownEnd: piece.shownEnd }),
   };
   if (run.resultShape === "checkbox") {
     const element = renderTextRun(resolvedRun, doc);
@@ -1808,6 +1814,7 @@ function renderFieldRun(
   if (needsPerScriptSpans({ ...resolvedRun, text })) {
     const wrapper = doc.createElement("span");
     applyPmPositions(wrapper, resolvedRun.pmStart, resolvedRun.pmEnd);
+    if (piece !== undefined) wrapper.dataset["shownEnd"] = piece.shownEnd;
     // horizontalScale lives on the wrapper (inline-block so the reserved width
     // the render loop sets via reserveScaledAdvance applies, scaleX so the
     // segments scale uniformly); the segments drop it to avoid double-scaling.
@@ -1821,6 +1828,7 @@ function renderFieldRun(
     const {
       pmStart: _pmStart,
       pmEnd: _pmEnd,
+      shownEnd: _shownEnd,
       horizontalScale: _horizontalScale,
       ...segmentBase
     } = resolvedRun;
@@ -2145,18 +2153,6 @@ type CollapsibleLineEdgeSpacesResult = {
   collapsedLeadingRuns: Set<TextRun>;
   collapsedTrailingRuns: Set<TextRun>;
 };
-
-const paintsLineEdgeSpaces = (run: TextRun): boolean =>
-  Boolean(
-    run.hyperlink ||
-    run.hidden ||
-    run.templatePreview ||
-    run.isInsertion ||
-    run.isDeletion ||
-    run.commentIds?.length ||
-    run.textEffect ||
-    run.emphasisMark,
-  );
 
 const stripCollapsedLineEdgeFormatting = (run: TextRun): TextRun => {
   if (
@@ -3755,6 +3751,10 @@ export function renderLine(
           ? { visualSpaceContractionPx }
           : {}),
       });
+      const piece = shownFieldPiece(run, options.context.lineFields);
+      if (piece !== undefined) {
+        runEl.dataset["decorationTextOffset"] = String(piece.from);
+      }
       lineEl.append(runEl);
       if (!measureText) {
         continue;
@@ -3828,8 +3828,8 @@ export function renderLine(
 
   if (line.discretionaryHyphen) {
     const sourceRun = block.runs[line.discretionaryHyphen.runIndex];
-    if (sourceRun && isTextRun(sourceRun)) {
-      const hyphenRun = { ...sourceRun, text: "-" };
+    if (sourceRun && (isTextRun(sourceRun) || isFieldRun(sourceRun))) {
+      const hyphenRun: TextRun = { ...sourceRun, kind: "text", text: "-" };
       Reflect.deleteProperty(hyphenRun, "pmStart");
       Reflect.deleteProperty(hyphenRun, "pmEnd");
       const hyphenEl = renderTextRun(hyphenRun, doc);

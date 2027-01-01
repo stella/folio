@@ -17,7 +17,11 @@
  * put a right-aligned line's tabs on the wrong stops.
  */
 
-import { lineFieldText, paintedFieldText } from "../../fields/paintedFieldText";
+import {
+  lineFieldText,
+  paintedFieldText,
+  shownFieldPiece,
+} from "../../fields/paintedFieldText";
 import { sliceTextRun } from "../../internal/textRunSlice";
 import { automaticRunGap } from "../../layout-engine/measure/automaticTextSpacing";
 import {
@@ -1347,6 +1351,15 @@ const paintLine = ({
         const text = paintableText(run, context);
         const textRun = { ...run, kind: "text" as const, text };
         let textOffset = 0;
+        const shown = resolveFieldText(run, context);
+        const cached = run.fallback ?? "";
+        const shownPiece = shownFieldPiece(run, context.lineFields);
+        const shownFrom = shownPiece?.from ?? 0;
+        // Spaces that hang past the line's end are not painted.
+        const showsCachedResult =
+          shownPiece === undefined
+            ? shown.trimEnd() === cached.trimEnd()
+            : cached.startsWith(shown, shownPiece.from);
         // A field result carries the field run's whole `w:rPr`; painting it
         // through the text path is what keeps a footer page number in the
         // footer's font rather than the document default.
@@ -1376,13 +1389,13 @@ const paintLine = ({
               run.pmStart === undefined ||
               run.pmEnd === undefined ||
               run.partlyHiddenResult !== undefined ||
-              resolveFieldText(run, context) !== run.fallback
+              !showsCachedResult
                 ? undefined
                 : {
                     start: run.pmStart,
                     end: run.pmEnd,
                     story: context.story,
-                    textOffset: piece.start,
+                    textOffset: shownFrom + piece.start,
                   };
             const widthPx =
               run.resultShape === "checkbox"
@@ -2088,8 +2101,12 @@ const lineModel = ({
   runs,
   context,
 }: LineModelOptions): DisplayHitRegionModel => {
+  const fields = lineFieldText(block, line);
   const positions = runs.flatMap((run) =>
-    run.kind === "text" && run.pmStart !== undefined && run.pmEnd !== undefined
+    (run.kind === "text" ||
+      (run.kind === "field" && shownFieldPiece(run, fields) !== undefined)) &&
+    run.pmStart !== undefined &&
+    run.pmEnd !== undefined
       ? [{ start: run.pmStart, end: run.pmEnd }]
       : [],
   );

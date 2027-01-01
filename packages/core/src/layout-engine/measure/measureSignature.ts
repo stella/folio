@@ -58,6 +58,8 @@ const LINE_FIELD_READERS: {
         runIndex,
         text.type,
         text.type === "fixed" ? text.text : text.measureText,
+        text.type === "fixed" ? text.piece?.from : undefined,
+        text.type === "fixed" ? text.piece?.shownEnd : undefined,
       ]),
     ),
 };

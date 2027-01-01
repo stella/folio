@@ -8,6 +8,7 @@
  * to paint time is a `perPage` field's value on the page it is drawn on.
  */
 
+import { paintsLineEdgeSpaces } from "../internal/lineEdgeSpaces";
 import type {
   FieldRun,
   MeasuredFieldText,
@@ -16,6 +17,7 @@ import type {
   ParagraphBlock,
 } from "../layout-engine/types";
 import type { NumberFormat } from "../types/document";
+import { trailingSpaceStart } from "../utils/trailingText";
 import { evaluateFieldInstruction } from "./evaluateField";
 import { DEFAULT_FIELD_CLOCK } from "./fieldClock";
 import type { FieldContext } from "./fieldContext";
@@ -106,10 +108,53 @@ export const lineFieldText = (
   for (const [runIndex, text] of line.fieldText ?? []) {
     const run = block.runs[runIndex];
     if (run?.kind === "field") {
-      fields.set(run, text);
+      fields.set(
+        run,
+        runIndex === line.toRun || hangsAfter(block, line, runIndex)
+          ? atLineEnd(run, text)
+          : text,
+      );
     }
   }
   return fields;
+};
+
+/** Whether a line has nothing after a run but spaces that hang past its end. */
+const hangsAfter = (
+  { runs }: ParagraphBlock,
+  { toRun, toChar }: MeasuredLine,
+  runIndex: number,
+): boolean => {
+  for (let index = toRun; index > runIndex; index -= 1) {
+    const run = runs[index];
+    if (run?.kind !== "text" || paintsLineEdgeSpaces(run)) return false;
+    const text = index === toRun ? run.text.slice(0, toChar) : run.text;
+    if (trailingSpaceStart(text) > 0) return false;
+  }
+  return true;
+};
+
+/** A line's last field without the spaces that hang past the line's end. */
+const atLineEnd = (
+  run: FieldRun,
+  measured: MeasuredFieldText,
+): MeasuredFieldText => {
+  if (measured.type !== "fixed" || paintsLineEdgeSpaces(run)) {
+    return measured;
+  }
+  const end = trailingSpaceStart(measured.text);
+  return end === 0 || end === measured.text.length
+    ? measured
+    : { ...measured, text: measured.text.slice(0, end) };
+};
+
+/** The piece of its text a line shows of a field that wraps. */
+export const shownFieldPiece = (
+  run: FieldRun,
+  fields: LineFieldText | undefined,
+) => {
+  const measured = fields?.get(run);
+  return measured?.type === "fixed" ? measured.piece : undefined;
 };
 
 const NO_BOOKMARK_PAGES: FieldContext["bookmarkPages"] = new Map();

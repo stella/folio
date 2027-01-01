@@ -1,8 +1,8 @@
-import type { TextRun } from "../layout-engine/types";
+import type { ShownEnd, TextRun } from "../layout-engine/types";
 
 /** A text run with the marker's end it shows, when several runs paint one value; each has the whole range. */
 export type PreviewTextRun = TextRun & {
-  templatePreviewEnd?: "start" | "end" | "none";
+  shownEnd?: ShownEnd;
 };
 
 /** The one end of its marker that a value's pieces on a line show, or undefined for both and neither. */
@@ -33,18 +33,25 @@ export const textRunPositionAt = (
   return edge === "start" ? pmStart : end;
 };
 
-/** Which end of the marker a stretch of a value's text shows. */
-const slicedPreviewEnd = (
-  { text, templatePreviewEnd }: PreviewTextRun,
-  from: number,
-  to: number,
-): PreviewTextRun["templatePreviewEnd"] => {
+type ShownEndOptions = {
+  length: number;
+  from: number;
+  to: number;
+  /** What the text shows itself, when it is already a piece of a value. */
+  shownEnd?: ShownEnd | undefined;
+};
+
+/** Which end of a value a stretch of its text shows, or undefined for both. */
+export const shownEndOf = ({
+  length,
+  from,
+  to,
+  shownEnd,
+}: ShownEndOptions): ShownEnd | undefined => {
   const showsStart =
-    from <= 0 &&
-    (templatePreviewEnd === undefined || templatePreviewEnd === "start");
+    from <= 0 && (shownEnd === undefined || shownEnd === "start");
   const showsEnd =
-    to >= text.length &&
-    (templatePreviewEnd === undefined || templatePreviewEnd === "end");
+    to >= length && (shownEnd === undefined || shownEnd === "end");
   if (showsStart) return showsEnd ? undefined : "start";
   return showsEnd ? "end" : "none";
 };
@@ -56,16 +63,21 @@ export const sliceTextRun = (
   to: number,
 ): PreviewTextRun => {
   if (from <= 0 && to >= run.text.length) return run;
-  const { templatePreviewEnd: _whole, ...rest } = run;
+  const { shownEnd: _whole, ...rest } = run;
   const { pmStart } = run;
-  const templatePreviewEnd =
+  const shownEnd =
     run.templatePreview === undefined
       ? undefined
-      : slicedPreviewEnd(run, from, to);
+      : shownEndOf({
+          length: run.text.length,
+          from,
+          to,
+          shownEnd: run.shownEnd,
+        });
   return {
     ...rest,
     text: run.text.slice(from, to),
-    ...(templatePreviewEnd === undefined ? {} : { templatePreviewEnd }),
+    ...(shownEnd === undefined ? {} : { shownEnd }),
     ...(pmStart === undefined
       ? {}
       : {
