@@ -266,8 +266,9 @@ const around = async ({ session, order, batched }: AroundOptions) => {
 
 // The canonical session puts the paragraph after the heading right after it,
 // taking its words, which ends the join there; a paragraph put before the
-// item while the join stands goes before the heading. A batch reads the join
-// as it runs, as its operations one at a time in the order it names them.
+// item while the join stands goes before the heading. For opposite-side
+// insertions around a pending join, the batch matches one-at-a-time
+// application in listed order.
 const CANONICAL_AROUND = {
   "after first": ["Terms After.", "Before.", "Numbered clause one"],
   "before first": ["Before.", "Terms After.", "Numbered clause one"],

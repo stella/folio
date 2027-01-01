@@ -22,6 +22,7 @@ import {
   type FolioAgentSuggestionStory,
 } from "./codecs";
 import {
+  FOLIO_BATCH_OPERATIONS_ORDER_DESCRIPTION,
   FOLIO_BLOCK_PARAGRAPH_PROPERTIES_JSON_SCHEMA,
   FOLIO_CLEARABLE_OUTLINE_LEVEL_JSON_SCHEMA,
   FOLIO_CLEARABLE_PARAGRAPH_INDENTATION_JSON_SCHEMA,
@@ -520,9 +521,11 @@ const buildSuggestChangesToolDefinition = (
           type: "array",
           minItems: 1,
           ...(resolved.maxOperations === UNBOUNDED_OPERATIONS
-            ? { description: "The edits to propose, applied in order." }
+            ? {
+                description: `The edits to propose. ${FOLIO_BATCH_OPERATIONS_ORDER_DESCRIPTION}`,
+              }
             : {
-                description: `The edits to propose, applied in order. At most ${resolved.maxOperations} per call.`,
+                description: `The edits to propose. ${FOLIO_BATCH_OPERATIONS_ORDER_DESCRIPTION} At most ${resolved.maxOperations} per call.`,
                 maxItems: resolved.maxOperations,
               }),
           items: buildSuggestChangesOperationSchema(resolved),

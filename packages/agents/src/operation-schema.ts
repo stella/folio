@@ -1462,6 +1462,13 @@ export const FOLIO_EXISTING_REVISIONS_JSON_SCHEMA: FolioJsonSchema = {
     "Whether to refuse tracked edits inside another author's pending revision. Defaults to allow.",
 };
 
+/** Shared description of batch operation execution order across schemas and tool definitions. */
+export const FOLIO_BATCH_OPERATIONS_ORDER_DESCRIPTION =
+  "All operations name blocks and offsets as they are before the batch. " +
+  "Where operations touch the same or neighbouring blocks, the result can differ from applying them in the order listed; " +
+  "for example, an insertion next to a block runs before the deletion of that block. " +
+  "When one change must build on another, send it in a later call.";
+
 /** JSON Schema (draft-07 compatible) for a versioned document operation batch. */
 export const FOLIO_DOCUMENT_OPERATION_BATCH_JSON_SCHEMA: FolioJsonSchema = {
   type: "object",
@@ -1476,7 +1483,7 @@ export const FOLIO_DOCUMENT_OPERATION_BATCH_JSON_SCHEMA: FolioJsonSchema = {
     },
     operations: {
       type: "array",
-      description: "The operations to apply, in order.",
+      description: FOLIO_BATCH_OPERATIONS_ORDER_DESCRIPTION,
       items: FOLIO_DOCUMENT_OPERATION_JSON_SCHEMA,
     },
     mode: {
