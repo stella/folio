@@ -1,0 +1,122 @@
+[
+  {
+    "rule": "no-adhoc-loader/no-adhoc-loader",
+    "file": "packages/react/src/components/DocxEditorHelpers.tsx",
+    "count": 1,
+    "reason": "Legacy UI style utility predating UI style ownership adoption."
+  },
+  {
+    "rule": "no-raw-shadow/no-raw-shadow",
+    "file": "packages/react/src/components/CommentsSidebar.tsx",
+    "count": 4,
+    "reason": "Legacy UI style utility predating UI style ownership adoption."
+  },
+  {
+    "rule": "no-raw-shadow/no-raw-shadow",
+    "file": "packages/react/src/components/DocxEditor.tsx",
+    "count": 3,
+    "reason": "Legacy UI style utility predating UI style ownership adoption."
+  },
+  {
+    "rule": "no-raw-shadow/no-raw-shadow",
+    "file": "packages/react/src/components/EditorBar.tsx",
+    "count": 1,
+    "reason": "Legacy UI style utility predating UI style ownership adoption."
+  },
+  {
+    "rule": "no-raw-shadow/no-raw-shadow",
+    "file": "packages/react/src/components/NoteStoryEditor.tsx",
+    "count": 1,
+    "reason": "Legacy UI style utility predating UI style ownership adoption."
+  },
+  {
+    "rule": "no-raw-shadow/no-raw-shadow",
+    "file": "packages/react/src/components/TextContextMenu.tsx",
+    "count": 1,
+    "reason": "Legacy UI style utility predating UI style ownership adoption."
+  },
+  {
+    "rule": "no-raw-shadow/no-raw-shadow",
+    "file": "packages/react/src/components/toast.ts",
+    "count": 1,
+    "reason": "Legacy UI style utility predating UI style ownership adoption."
+  },
+  {
+    "rule": "no-raw-shadow/no-raw-shadow",
+    "file": "packages/react/src/paged-editor/ImageSelectionOverlay.tsx",
+    "count": 1,
+    "reason": "Legacy UI style utility predating UI style ownership adoption."
+  },
+  {
+    "rule": "no-thinned-neutral/no-thinned-neutral",
+    "file": "packages/react/src/components/dialogs/FindReplaceDialog.tsx",
+    "count": 1,
+    "reason": "Legacy UI style utility predating UI style ownership adoption."
+  },
+  {
+    "rule": "text-scale/text-scale",
+    "file": "packages/react/src/components/DocxEditorToolbar.tsx",
+    "count": 1,
+    "reason": "Legacy UI style utility predating UI style ownership adoption."
+  },
+  {
+    "rule": "text-scale/text-scale",
+    "file": "packages/react/src/components/dialogs/FootnotePropertiesDialog.tsx",
+    "count": 4,
+    "reason": "Legacy UI style utility predating UI style ownership adoption."
+  },
+  {
+    "rule": "text-scale/text-scale",
+    "file": "packages/react/src/components/dialogs/HyperlinkDialog.tsx",
+    "count": 1,
+    "reason": "Legacy UI style utility predating UI style ownership adoption."
+  },
+  {
+    "rule": "text-scale/text-scale",
+    "file": "packages/react/src/components/dialogs/ImagePositionDialog.tsx",
+    "count": 3,
+    "reason": "Legacy UI style utility predating UI style ownership adoption."
+  },
+  {
+    "rule": "text-scale/text-scale",
+    "file": "packages/react/src/components/dialogs/ImagePropertiesDialog.tsx",
+    "count": 4,
+    "reason": "Legacy UI style utility predating UI style ownership adoption."
+  },
+  {
+    "rule": "text-scale/text-scale",
+    "file": "packages/react/src/components/dialogs/InsertSymbolDialog.tsx",
+    "count": 3,
+    "reason": "Legacy UI style utility predating UI style ownership adoption."
+  },
+  {
+    "rule": "text-scale/text-scale",
+    "file": "packages/react/src/components/dialogs/PageSetupDialog.tsx",
+    "count": 8,
+    "reason": "Legacy UI style utility predating UI style ownership adoption."
+  },
+  {
+    "rule": "text-scale/text-scale",
+    "file": "packages/react/src/components/dialogs/PasteSpecialDialog.tsx",
+    "count": 1,
+    "reason": "Legacy UI style utility predating UI style ownership adoption."
+  },
+  {
+    "rule": "text-scale/text-scale",
+    "file": "packages/react/src/components/dialogs/TablePropertiesDialog.tsx",
+    "count": 5,
+    "reason": "Legacy UI style utility predating UI style ownership adoption."
+  },
+  {
+    "rule": "text-scale/text-scale",
+    "file": "packages/react/src/components/dialogs/dialogChrome.ts",
+    "count": 4,
+    "reason": "Legacy UI style utility predating UI style ownership adoption."
+  },
+  {
+    "rule": "text-scale/text-scale",
+    "file": "packages/react/src/paged-editor/RemoteSelectionOverlay.tsx",
+    "count": 1,
+    "reason": "Legacy UI style utility predating UI style ownership adoption."
+  }
+]
