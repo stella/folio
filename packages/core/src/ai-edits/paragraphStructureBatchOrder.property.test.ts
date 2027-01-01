@@ -339,6 +339,41 @@ const run = async ({ mode, batches, resolved = false }: RunOptions) => {
 /** Reasons only a batch has: two of its operations claim one place. */
 const BATCH_ONLY_REASONS = new Set(["removedContent"]);
 
+/**
+ * Whether `skip` is the batch-only refusal of a merge retracting an inserted
+ * break whose first half holds the property change of an applied merge from
+ * the same batch (`pendingParagraphPropertyChange`).
+ */
+const isRetractedSplitWithBatchMergeRefusal = ({
+  id,
+  reason,
+  steps,
+  operations,
+  insertedMarks,
+  applied,
+}: {
+  id: string;
+  reason: string;
+  steps: readonly Step[];
+  operations: readonly FolioDocumentOperation[];
+  insertedMarks: ReadonlySet<string | null>;
+  applied: readonly string[];
+}): boolean => {
+  if (reason !== "pendingParagraphPropertyChange") return false;
+  const index = operations.findIndex((operation) => operation.id === id);
+  const step = index < 0 ? undefined : steps[index];
+  if (step?.type !== "merge") return false;
+  const blockId = IDS[step.block];
+  if (blockId === undefined || !insertedMarks.has(blockId)) return false;
+  return steps.some(
+    (other, otherIndex) =>
+      otherIndex !== index &&
+      other.type === "merge" &&
+      other.block === step.block - 1 &&
+      applied.includes(operations[otherIndex]?.id ?? ""),
+  );
+};
+
 type RankOptions = {
   /** The blocks as the batch finds them. */
   blocks: readonly string[];
@@ -482,9 +517,20 @@ const checkCase = async ({ mode, prior, steps }: Case) => {
   const batchOnly = new Set(
     batch.skipped.flatMap((skip) => {
       const [id, reason] = skip.split(": ");
-      return id !== undefined && BATCH_ONLY_REASONS.has(reason ?? "")
-        ? [id]
-        : [];
+      if (id === undefined) return [];
+      if (
+        BATCH_ONLY_REASONS.has(reason ?? "") ||
+        isRetractedSplitWithBatchMergeRefusal({
+          id,
+          reason: reason ?? "",
+          steps,
+          operations,
+          insertedMarks,
+          applied: batch.applied,
+        })
+      )
+        return [id];
+      return [];
     }),
   );
   const ranks = {
@@ -839,5 +885,85 @@ describe("a merge whose merged paragraph a later merge of the batch joins on", (
       "op-0: pendingParagraphPropertyChange",
     ]);
     expect(oneAtATime.body).toEqual(batch.body);
+  });
+});
+
+describe("batch-only refusal of a retracted split holding a batch merge's property change", () => {
+  test("accepts the refusal for seed -95143480 (split(3), then batch [merge(2), merge(3)])", async () => {
+    await checkCase({
+      mode: "tracked-changes",
+      prior: [{ type: "split", block: 3, first: undefined, second: undefined }],
+      steps: [merge(2), merge(3)],
+    });
+  });
+
+  test("rejects another reason, another operation, non-inserted break, or no earlier merge in the batch", () => {
+    const steps: readonly Step[] = [merge(2), merge(3)];
+    const operations = steps.map(operationOf);
+    const insertedMarks = new Set([IDS[3] ?? ""]);
+    const applied = ["op-0"];
+
+    // Positive control
+    expect(
+      isRetractedSplitWithBatchMergeRefusal({
+        id: "op-1",
+        reason: "pendingParagraphPropertyChange",
+        steps,
+        operations,
+        insertedMarks,
+        applied,
+      }),
+    ).toBe(true);
+
+    // Negative 1: another reason
+    expect(
+      isRetractedSplitWithBatchMergeRefusal({
+        id: "op-1",
+        reason: "pendingParagraphMarkDeletion",
+        steps,
+        operations,
+        insertedMarks,
+        applied,
+      }),
+    ).toBe(false);
+
+    // Negative 2: another operation refused (not a merge retracting an inserted break)
+    expect(
+      isRetractedSplitWithBatchMergeRefusal({
+        id: "op-0",
+        reason: "pendingParagraphPropertyChange",
+        steps,
+        operations,
+        insertedMarks,
+        applied: ["op-1"],
+      }),
+    ).toBe(false);
+    const withDelete: readonly Step[] = [
+      merge(2),
+      { type: "delete", block: 3 },
+    ];
+    expect(
+      isRetractedSplitWithBatchMergeRefusal({
+        id: "op-1",
+        reason: "pendingParagraphPropertyChange",
+        steps: withDelete,
+        operations: withDelete.map(operationOf),
+        insertedMarks,
+        applied,
+      }),
+    ).toBe(false);
+
+    // Negative 3: no earlier merge in the batch
+    const alone: readonly Step[] = [merge(3)];
+    expect(
+      isRetractedSplitWithBatchMergeRefusal({
+        id: "op-0",
+        reason: "pendingParagraphPropertyChange",
+        steps: alone,
+        operations: alone.map(operationOf),
+        insertedMarks,
+        applied: [],
+      }),
+    ).toBe(false);
   });
 });

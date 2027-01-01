@@ -1,6 +1,14 @@
 {
   "a batch of paragraph-structure operations equals its applied operations one at a time": [
     {
+      "seed": -95143480,
+      "path": "89:3:2:2:4:2:2",
+      "digest": "c37fbaf0",
+      "counterexample": "[{\"mode\":\"tracked-changes\",\"prior\":[{\"type\":\"split\",\"block\":3,\"first\":undefined,\"second\":undefined}],\"steps\":[{\"type\":\"merge\",\"block\":2,\"properties\":undefined},{\"type\":\"merge\",\"block\":3,\"properties\":undefined}]}]",
+      "note": "#4654. Accept the batch-only refusal when a merge retracts an inserted break whose first half holds a pending merge property change from the same batch.",
+      "date": "2027-01-01"
+    },
+    {
       "seed": 99562047,
       "path": "25:4:3",
       "digest": "4874ea57",
