@@ -112,11 +112,10 @@ const bidiRunOf = (
 ): BidiRun => {
   switch (run.kind) {
     case "text":
+    case "field":
       return run.hidden
         ? { text: "", open: "", close: "" }
         : { text: textOf(run), ...controlsOf(run, paragraphIsRtl) };
-    case "field":
-      return { text: textOf(run), ...controlsOf(run, paragraphIsRtl) };
     case "tab":
       return { text: "\t", open: "", close: "" };
     case "image":

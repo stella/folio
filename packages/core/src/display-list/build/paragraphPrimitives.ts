@@ -265,6 +265,14 @@ const paintableText = (run: PaintableRun, context: BuildContext): string => {
   }
 };
 
+const reportHiddenRun = (context: BuildContext): void => {
+  context.unsupported.report({
+    construct: UNSUPPORTED_CONSTRUCT.hiddenRun,
+    pageIndex: context.pageIndex,
+    detail: "w:vanish text is suppressed, as Word's print view suppresses it",
+  });
+};
+
 const convertTabStop = (stop: TabStop): TabCalcStop => ({
   val: stop.val,
   pos: stop.pos,
@@ -1287,12 +1295,7 @@ const paintLine = ({
     switch (run.kind) {
       case "text": {
         if (run.hidden) {
-          context.unsupported.report({
-            construct: UNSUPPORTED_CONSTRUCT.hiddenRun,
-            pageIndex: context.pageIndex,
-            detail:
-              "w:vanish text is suppressed, as Word's print view suppresses it",
-          });
+          reportHiddenRun(context);
           break;
         }
         const pieces = directionPiecesOf(index, 0, run.text.length);
@@ -1337,6 +1340,10 @@ const paintLine = ({
         break;
       }
       case "field": {
+        if (run.hidden) {
+          reportHiddenRun(context);
+          break;
+        }
         const text = paintableText(run, context);
         const textRun = { ...run, kind: "text" as const, text };
         let textOffset = 0;
@@ -1368,6 +1375,7 @@ const paintLine = ({
             const decorationRange =
               run.pmStart === undefined ||
               run.pmEnd === undefined ||
+              run.partlyHiddenResult !== undefined ||
               resolveFieldText(run, context) !== run.fallback
                 ? undefined
                 : {

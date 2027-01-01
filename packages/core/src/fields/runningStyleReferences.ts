@@ -67,7 +67,9 @@ export function collectRunningStyleReferences({
           }
           break;
         case "field":
-          text += run.fallback ?? "";
+          if (!run.hidden) {
+            text += run.fallback ?? "";
+          }
           break;
         case "tab":
           text += "\t";

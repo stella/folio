@@ -28,6 +28,7 @@ import {
   expectPreservedXmlAttrs,
   expectSymbolAttrs,
 } from "../../prosemirror/attrs";
+import { getInlineDisplayToken } from "../../prosemirror/inlineDisplayText";
 import { directionIsRtl } from "../../prosemirror/paragraphDirection";
 import {
   displayOoxmlSymbolCharacter,
@@ -103,6 +104,9 @@ export type FlowBreakRunProjection =
 const isTrackedRunMark = ({ type }: Mark): boolean =>
   type.name === "insertion" || type.name === "deletion";
 
+type FieldResultVisibility =
+  { type: "shown" } | { type: "hidden" } | { type: "partly"; visible: string };
+
 type PushInlineChildOptions = {
   child: PMNode;
   childPos: number;
@@ -160,6 +164,33 @@ export function paragraphToRuns(
     tableOfContentsStyleLevel({ styleId: paragraphStyleId }) !== undefined;
   let leadingRenderedPageBreakPending =
     pmAttrs.renderedPageBreakBefore === true;
+
+  const isHiddenText = (marks: readonly Mark[]): boolean => {
+    const formatting = extractRunFormatting(marks, theme, fontAlternates);
+    applyCharacterStyleToggleFormatting({
+      formatting,
+      marks,
+      paragraphFormatting: pmAttrs.defaultTextFormatting,
+      styleResolver: _options.styleResolver,
+    });
+    return mergeRunFormatting(paraDefaults, formatting).hidden === true;
+  };
+
+  /** What shows of a field's saved result, when it holds runs of its own. */
+  const fieldResultVisibility = (field: PMNode): FieldResultVisibility => {
+    const shown: string[] = [];
+    const hidden: string[] = [];
+    field.descendants((child) => {
+      const token = getInlineDisplayToken(child);
+      if (token === null) return true;
+      if (token !== "")
+        (isHiddenText(child.marks) ? hidden : shown).push(token);
+      return false;
+    });
+    if (hidden.length === 0) return { type: "shown" };
+    const visible = shown.join("");
+    return visible === "" ? { type: "hidden" } : { type: "partly", visible };
+  };
 
   // Single dispatcher for one inline PM child. Recurses on `sdt` so nested
   // content controls keep contributing runs at the right pmStart/pmEnd.
@@ -485,12 +516,20 @@ export function paragraphToRuns(
       });
       if (containsLayoutBreak) {
         const fieldContentStart = childPos + 1;
+        // The field carries the formatting of its first run: hidden there, it
+        // hides nothing in the runs after it.
+        const inheritedByResult = isHiddenText(effectiveMarks)
+          ? effectiveMarks.filter(
+              ({ type }) =>
+                type.name !== "hidden" && type.name !== "characterStyle",
+            )
+          : effectiveMarks;
         // oxlint-disable-next-line unicorn/no-array-for-each -- ProseMirror Node.forEach
         child.forEach((fieldChild, fieldChildOffset) => {
           pushRunsForChild({
             child: fieldChild,
             childPos: fieldContentStart + fieldChildOffset,
-            inheritedMarks: effectiveMarks,
+            inheritedMarks: inheritedByResult,
             source: "field-result",
           });
         });
@@ -542,13 +581,21 @@ export function paragraphToRuns(
         attrs._docxFieldCode?.instruction === attrs.instruction
           ? fieldFormulaFromCode(attrs._docxFieldCode.runs)
           : undefined;
+      const visibility: FieldResultVisibility =
+        child.type.name === "structuredField"
+          ? fieldResultVisibility(child)
+          : { type: fieldFormatting.hidden ? "hidden" : "shown" };
+      const result =
+        _options.numberedRefResults?.get(child) ?? attrs.displayText;
+      const partlyHidden =
+        visibility.type === "partly" && result === attrs.displayText;
       const run: FieldRun = {
         kind: "field",
         fieldType: mappedType,
         instruction: attrs.instruction,
         ...(formula === undefined ? {} : { formula }),
-        fallback:
-          _options.numberedRefResults?.get(child) ?? attrs.displayText ?? "",
+        fallback: partlyHidden ? visibility.visible : result,
+        ...(partlyHidden ? { partlyHiddenResult: result } : {}),
         ...(attrs.fieldResultIsFallback === true
           ? { resultShape: "checkbox" }
           : {}),
@@ -557,6 +604,8 @@ export function paragraphToRuns(
         pmEnd: childPos + child.nodeSize,
         ...fieldFormatting,
       };
+      if (visibility.type === "hidden") run.hidden = true;
+      else delete run.hidden;
       runs.push(run);
       return;
     }
