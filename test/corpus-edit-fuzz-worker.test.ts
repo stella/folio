@@ -304,6 +304,68 @@ test("deleteTableRow renumbers surviving note references by note id while keepin
   );
 });
 
+test("deleteTableRow removes nested tables hosted in the deleted row (leading, doubly nested) while keeping previous-row trailing nested tables", async () => {
+  // Outer row 0 ends with a trailing nested table (must survive when row 1 is deleted).
+  // Outer row 1 starts with a leading nested table BEFORE its own paragraph, and
+  // that nested table itself holds a doubly nested table (both must be removed).
+  const doc = await xml.wordPackage({
+    body: `<w:tbl>
+      <w:tr><w:tc>
+        <w:p><w:r><w:t>outer-0</w:t></w:r></w:p>
+        <w:tbl><w:tr><w:tc><w:p><w:r><w:t>prev-trailing-nested</w:t></w:r></w:p></w:tc></w:tr></w:tbl>
+      </w:tc></w:tr>
+      <w:tr><w:tc>
+        <w:tbl><w:tr><w:tc>
+          <w:p><w:r><w:t>leading-nested</w:t></w:r></w:p>
+          <w:tbl><w:tr><w:tc><w:p><w:r><w:t>doubly-nested</w:t></w:r></w:p></w:tc></w:tr></w:tbl>
+        </w:tc></w:tr></w:tbl>
+        <w:p><w:r><w:t>outer-1</w:t></w:r></w:p>
+      </w:tc></w:tr>
+    </w:tbl>`,
+  });
+  const reviewer = await openReviewer(doc);
+  const pre = await capture(reviewer, "direct");
+  const outer1 = pre.rows.find((row) => row.text === "outer-1");
+  assert.ok(outer1);
+  const operation = {
+    id: "op-1",
+    type: "deleteTableRow",
+    blockId: outer1.id,
+  };
+  const receipt = reviewer.applyDocumentOperations(
+    coreBatch([operation], "direct") as never,
+    { undefinedReferences: "refuse" },
+  );
+  assert.equal(receipt.applied.length, 1);
+  const saved = new Uint8Array(await reviewer.toBuffer());
+  // Green: outer-0 and its trailing nested table survive; outer-1, leading-nested,
+  // and doubly-nested are removed.
+  assert.deepEqual(
+    await assertSavedOutcome({
+      reopened: await openReviewer(saved),
+      pre,
+      operation,
+      applied: true,
+      context: "delete row with leading and doubly nested tables",
+    }),
+    [],
+  );
+  // Red: dropping the previous row's trailing nested table must fail.
+  const droppedPrevNested = await xml.wordPackage({
+    body: `<w:tbl><w:tr><w:tc><w:p><w:r><w:t>outer-0</w:t></w:r></w:p></w:tc></w:tr></w:tbl>`,
+  });
+  await assert.rejects(
+    assertSavedOutcome({
+      reopened: await openReviewer(droppedPrevNested),
+      pre,
+      operation,
+      applied: true,
+      context: "dropped previous row trailing nested table",
+    }),
+    /prev-trailing-nested/u,
+  );
+});
+
 test("a refused edit is checked after save and reopen", async () => {
   const reviewer = await openReviewer(await plainDocument());
   const pre = await capture(reviewer, "direct");

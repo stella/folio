@@ -75,6 +75,7 @@ import {
   applyTableOperation,
   captureSourceOwners,
   compareTableGeometry,
+  isNestedInTableRow,
   modelFromRows,
   removeTextBoxTables,
   signatureCellTexts,
@@ -488,6 +489,7 @@ export type Row = {
   directAlignment?: string;
   directSpacing?: Record<string, unknown>;
   table?: TableLocation;
+  tableAncestors?: readonly { tableIndex: number; rowIndex: number }[];
   previewRuns?: readonly Run[];
   noteReferences?: readonly RowNoteReference[];
 };
@@ -659,6 +661,54 @@ const captureRowNoteReferences = (
   });
 };
 
+const captureRowTableAncestors = (
+  reviewer: Reviewer,
+  story: Story,
+  rows: readonly Row[],
+): void => {
+  const snapshot = reviewer.snapshotStory(story);
+  if (snapshot === null) return;
+  const byId = new Map<string, Row>();
+  for (const row of rows) byId.set(row.id, row);
+  let nextTableIndex = 0;
+  let ordinal = 0;
+  const stack: { tableIndex: number; rowIndex: number }[] = [];
+  const visit = (node: ReturnType<typeof sourceDocumentOf>): void => {
+    if (node.type.spec["tableRole"] === "table") {
+      const tableIndex = nextTableIndex;
+      nextTableIndex += 1;
+      let rowIndex = 0;
+      for (let i = 0; i < node.childCount; i += 1) {
+        const child = node.child(i);
+        if (child.type.spec["tableRole"] === "row") {
+          stack.push({ tableIndex, rowIndex });
+          visit(child);
+          stack.pop();
+          rowIndex += 1;
+        } else {
+          visit(child);
+        }
+      }
+      return;
+    }
+    if (node.type.name === "paragraph") {
+      const { paraId } = expectParagraphAttrs(node);
+      const row =
+        (typeof paraId === "string" ? byId.get(paraId) : undefined) ??
+        rows[ordinal];
+      ordinal += 1;
+      if (row !== undefined && stack.length > 1) {
+        row.tableAncestors = stack.slice(0, -1);
+      }
+      return;
+    }
+    for (let i = 0; i < node.childCount; i += 1) {
+      visit(node.child(i));
+    }
+  };
+  visit(sourceDocumentOf(snapshot));
+};
+
 /** The blocks of `story` (the body by default) a reader lists. */
 export const rowsOf = (reviewer: Reviewer, story: Story = MAIN): Row[] => {
   const rows: Row[] = [];
@@ -715,6 +765,7 @@ export const rowsOf = (reviewer: Reviewer, story: Story = MAIN): Row[] => {
     }
   }
   captureRowNoteReferences(reviewer, story, rows);
+  captureRowTableAncestors(reviewer, story, rows);
   captureSourceOwners({ document: reviewer.toDocument(), rows });
   return rows;
 };
@@ -4182,9 +4233,13 @@ export const EXPECTATIONS = {
         )
         .map((row) => row.id),
     );
-    const rows = tableRows(model, anchor.tableIndex).filter(
+    const rows = model.rows.filter(
       (row) =>
-        row.pre?.table?.rowIndex === anchor.rowIndex && !owners.has(row.pre.id),
+        row.pre !== undefined &&
+        ((row.pre.table?.tableIndex === anchor.tableIndex &&
+          row.pre.table.rowIndex === anchor.rowIndex &&
+          !owners.has(row.pre.id)) ||
+          isNestedInTableRow(row.pre, anchor.tableIndex, anchor.rowIndex)),
     );
     for (const row of rows) row.rowDeleted = true;
     removeTableRows(model, rows);

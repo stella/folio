@@ -577,6 +577,23 @@ export const applyTableOperation = (
       const { table, cell } = sourceOf(model, operation["blockId"]);
       if (table.height <= 1) unsupported("deleting the last row");
       const removed = cell.row;
+      const anchorRow = model.rows.find(
+        (candidate) => candidate.id === operation["blockId"],
+      )?.table;
+      const nestedTables = new Set<TableState>();
+      if (anchorRow !== undefined) {
+        for (const candidate of model.rows) {
+          if (
+            isNestedInTableRow(
+              candidate,
+              anchorRow.tableIndex,
+              anchorRow.rowIndex,
+            )
+          ) {
+            nestedTables.add(sourceOf(model, candidate.id).table);
+          }
+        }
+      }
       // A span crossing the removed row shortens. If it started there,
       // the next row becomes its owner at the same resulting row index.
       table.cells = table.cells.filter(
@@ -588,6 +605,11 @@ export const applyTableOperation = (
           candidate.rowSpan--;
       }
       table.height--;
+      if (nestedTables.size > 0) {
+        model.tables = model.tables.filter(
+          (candidate) => !nestedTables.has(candidate),
+        );
+      }
       return true;
     }
     case "insertTableColumn": {
@@ -1016,3 +1038,14 @@ export const sourceOperationFootprint = ({
   }
   return { type: "known", ids };
 };
+
+/** Whether `row` lives inside a nested table hosted by `(tableIndex, rowIndex)`. */
+export const isNestedInTableRow = (
+  row: Row,
+  tableIndex: number,
+  rowIndex: number,
+): boolean =>
+  row.tableAncestors?.some(
+    (ancestor) =>
+      ancestor.tableIndex === tableIndex && ancestor.rowIndex === rowIndex,
+  ) === true;
