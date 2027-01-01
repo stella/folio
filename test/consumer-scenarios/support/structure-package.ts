@@ -3,7 +3,8 @@
  * package's own relationships, with nothing of folio's reader.
  */
 
-import { ZipArchive } from "@stll/docx-core/zip";
+import { readXml } from "@stll/docx-core/xml";
+import { readDocxZip, ZipArchive } from "@stll/docx-core/zip";
 
 import {
   describeMismatches,
@@ -15,6 +16,7 @@ import {
   structureOf,
   type StructureOptions,
   type StructureView,
+  wAttr,
   type XmlNode,
 } from "./structure-signature.ts";
 
@@ -29,12 +31,14 @@ const REL_TYPE_SUFFIX = {
   endnotes: "/endnotes",
 } as const;
 
-const relationships = (xml: string): { type: string; target: string }[] =>
-  [...xml.matchAll(/<(?:\w+:)?Relationship\b([^>]*)>/g)].map((match) => {
+const relationships = (
+  xml: string,
+): { id: string; type: string; target: string }[] =>
+  [...xml.matchAll(/<(?:\w+:)?Relationship\b([^>]*)>/gu)].map((match) => {
     const attrs = match[1] ?? "";
     const value = (name: string) =>
-      new RegExp(`\\b${name}="([^"]*)"`).exec(attrs)?.[1] ?? "";
-    return { type: value("Type"), target: value("Target") };
+      new RegExp(`\\b${name}="([^"]*)"`, "u").exec(attrs)?.[1] ?? "";
+    return { id: value("Id"), type: value("Type"), target: value("Target") };
   });
 
 const resolvePart = (base: string, target: string): string => {
@@ -266,5 +270,78 @@ export const checkRedline = async ({
     await signatureOfPackage(redline, "reject"),
   ),
 });
+
+export type RawCommentRangeStory =
+  | { type: "main" }
+  | { type: "footnote"; noteId: number }
+  | { type: "endnote"; noteId: number }
+  | { type: "header" | "footer"; relationshipId: string };
+
+/**
+ * Scan raw saved XML for WordprocessingML commentRangeStart / commentRangeEnd
+ * markers before `parseDocx` repairs unpaired references.
+ */
+export const rawStoryCommentRangePresence = async (
+  bytes: Uint8Array,
+  story: RawCommentRangeStory,
+): Promise<{ rawStart: Set<number>; rawEnd: Set<number> }> => {
+  const rawStart = new Set<number>();
+  const rawEnd = new Set<number>();
+  const stories = await readStories(bytes);
+  let xml: string | null | undefined;
+  if (story.type === "main") {
+    xml = stories.document;
+  } else if (story.type === "footnote") {
+    xml = stories.footnotes;
+  } else if (story.type === "endnote") {
+    xml = stories.endnotes;
+  } else {
+    const zip = await readDocxZip(bytes);
+    const relXml = await zip.entry(relsOf(stories.paths.document))?.text();
+    const rel = relationships(relXml ?? "").find(
+      ({ id }) => id === story.relationshipId,
+    );
+    const partPath = rel
+      ? resolvePart(stories.paths.document, rel.target)
+      : undefined;
+    xml =
+      partPath === undefined ? undefined : await zip.entry(partPath)?.text();
+  }
+  if (xml === undefined || xml === null) {
+    throw new Error(
+      `saved package is missing XML part for story ${JSON.stringify(story)}`,
+    );
+  }
+  if (readXml(xml, { conformance: "ooxml" }).status !== "parsed") {
+    throw new Error(
+      `failed to parse XML part for story ${JSON.stringify(story)}`,
+    );
+  }
+  const visit = (node: XmlNode): void => {
+    if (isW(node, "commentRangeStart")) {
+      const id = Number(wAttr(node, "id"));
+      if (Number.isSafeInteger(id)) rawStart.add(id);
+    } else if (isW(node, "commentRangeEnd")) {
+      const id = Number(wAttr(node, "id"));
+      if (Number.isSafeInteger(id)) rawEnd.add(id);
+    }
+    for (const kid of node.kids) visit(kid);
+  };
+  const root = parseXml(xml).kids[0];
+  if (root !== undefined) {
+    if (story.type === "footnote" || story.type === "endnote") {
+      const noteTag = story.type;
+      const noteId = String(story.noteId);
+      for (const kid of root.kids) {
+        if (isW(kid, noteTag) && wAttr(kid, "id") === noteId) {
+          visit(kid);
+        }
+      }
+    } else {
+      visit(root);
+    }
+  }
+  return { rawStart, rawEnd };
+};
 
 export { describeMismatches };

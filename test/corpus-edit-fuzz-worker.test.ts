@@ -28,6 +28,7 @@ import {
 } from "./consumer-scenarios/support/oracle.ts";
 import * as xml from "./consumer-scenarios/support/structure-fixtures.ts";
 import {
+  rawStoryCommentRangePresence,
   readStories,
   writeStories,
 } from "./consumer-scenarios/support/structure-package";
@@ -1200,5 +1201,14 @@ test("replaceInBlock beside a footnote reference fails assertSavedOutcome when t
       context: "replaceInBlock dropped adjacent footnote",
     }),
     /\[\^1\]/u,
+  );
+});
+
+test("rawStoryCommentRangePresence refuses malformed XML parts", async () => {
+  const zip = await ZipArchive.read(await plainDocument());
+  zip.set("word/document.xml", "<w:document><w:body><w:p></w:document>");
+  await assert.rejects(
+    rawStoryCommentRangePresence(await zip.generate(), { type: "main" }),
+    /failed to parse XML part/u,
   );
 });
