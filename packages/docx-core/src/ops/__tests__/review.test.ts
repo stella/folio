@@ -2981,4 +2981,89 @@ describe("revision boundaries across links and tables", () => {
       expect(para?.type === "paragraph" ? para.content.length : 0).toBe(1);
     },
   );
+
+  test("accepting an insertion inside a bookmarked link before rejecting a later deletion across it keeps one link", () => {
+    const document = documentOf(
+      paragraph("00000001", [
+        link([textRun("a"), { type: "bookmarkEnd", id: 61 }, textRun("b")]),
+      ]),
+    );
+    const inserted = applied(document, {
+      type: DOCUMENT_OP_TYPES.INSERT_TEXT,
+      at: { ...at("00000001", 1), zeroWidthBefore: 1 },
+      text: "x",
+      runProps: "inherit",
+      revision: { id: 10, author: "B", date: "2026-03-04T05:00:01Z" },
+      newIds: { revision: [11, 12] },
+    });
+    const deleted = applied(inserted.document, {
+      type: DOCUMENT_OP_TYPES.DELETE_RANGE,
+      from: at("00000001", 0),
+      to: at("00000001", 2),
+      revision: { id: 20, author: "A", date: "2026-03-04T05:00:02Z" },
+      newIds: { revision: [21, 22, 23, 24] },
+    });
+    const acceptFirst = resolved(
+      resolved(deleted.document, [10, 11, 12], REVISION_DECISIONS.ACCEPT),
+      [20, 21, 22, 23, 24],
+      REVISION_DECISIONS.REJECT,
+    );
+    const rejectFirst = resolved(
+      resolved(
+        deleted.document,
+        [20, 21, 22, 23, 24],
+        REVISION_DECISIONS.REJECT,
+      ),
+      [10, 11, 12],
+      REVISION_DECISIONS.ACCEPT,
+    );
+    expect(acceptFirst).toStrictEqual(rejectFirst);
+    const para = acceptFirst.package.document.content[0];
+    expect(para?.type === "paragraph" ? para.content.length : 0).toBe(1);
+  });
+
+  test("rejecting a nested deletion of another author and its insertion before rejecting an outer deletion keeps one link", () => {
+    const document = documentOf(
+      paragraph("00000001", [
+        link([textRun("a"), textRun("a"), { type: "bookmarkEnd", id: 61 }]),
+        textRun("a"),
+      ]),
+    );
+    const inserted = applied(document, {
+      type: DOCUMENT_OP_TYPES.INSERT_TEXT,
+      at: { ...at("00000001", 2), zeroWidthBefore: 0 },
+      text: "x",
+      runProps: "inherit",
+      revision: { id: 10, author: "A", date: "2026-03-04T05:00:01Z" },
+      newIds: { revision: [11, 12] },
+    });
+    const innerDeleted = applied(inserted.document, {
+      type: DOCUMENT_OP_TYPES.DELETE_RANGE,
+      from: at("00000001", 2),
+      to: at("00000001", 3),
+      revision: { id: 20, author: "A", date: "2026-03-04T05:00:02Z" },
+      newIds: { revision: [21, 22] },
+    });
+    const outerDeleted = applied(innerDeleted.document, {
+      type: DOCUMENT_OP_TYPES.DELETE_RANGE,
+      from: at("00000001", 1),
+      to: at("00000001", 4),
+      revision: { id: 30, author: "C", date: "2026-03-04T05:00:03Z" },
+      newIds: { revision: [31, 32, 33, 34] },
+    });
+    const step1 = resolved(
+      outerDeleted.document,
+      [20, 21, 22],
+      REVISION_DECISIONS.REJECT,
+    );
+    const step2 = resolved(step1, [10, 11, 12], REVISION_DECISIONS.REJECT);
+    const step3 = resolved(
+      step2,
+      [30, 31, 32, 33, 34],
+      REVISION_DECISIONS.REJECT,
+    );
+    expect(step3).toStrictEqual(document);
+    const para = step3.package.document.content[0];
+    expect(para?.type === "paragraph" ? para.content.length : 0).toBe(2);
+  });
 });
