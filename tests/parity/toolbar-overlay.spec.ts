@@ -610,3 +610,43 @@ forEachAdapter(
     expect(await readTokens()).toEqual({ blur: "0px", tint: "100%" });
   },
 );
+
+forEachAdapter(
+  "the floating toolbar veil fades the top gutter, takes no clicks and hides in forced colors",
+  async (adapter, { page }) => {
+    await openOverlay(page, adapter);
+    await scrollTo(page, 3000);
+    const veil = page.locator(`${FRAME} .folio-toolbar-overlay-veil`);
+    await expect(veil).toHaveCount(1);
+    await expect(veil).toHaveAttribute("aria-hidden", "true");
+    const state = await page.evaluate((frame) => {
+      const bar = document.querySelector(frame);
+      const veilEl = document.querySelector(`${frame} .folio-toolbar-overlay-veil`);
+      const root = document.querySelector("[data-folio-scroll]");
+      if (!bar || !veilEl || !root) return null;
+      const barRect = bar.getBoundingClientRect();
+      const veilRect = veilEl.getBoundingClientRect();
+      const topHit = document.elementFromPoint(
+        (barRect.left + barRect.right) / 2,
+        barRect.top + 3,
+      );
+      return {
+        insetMatchesFrame:
+          Math.abs(veilRect.top - barRect.top) <= 1 &&
+          Math.abs(veilRect.bottom - barRect.bottom) <= 1,
+        pointerEvents: getComputedStyle(veilEl).pointerEvents,
+        topGutterPassesThrough: root.contains(topHit),
+      };
+    }, FRAME);
+    expect(state).toEqual({
+      insetMatchesFrame: true,
+      pointerEvents: "none",
+      topGutterPassesThrough: true,
+    });
+    await page.emulateMedia({ forcedColors: "active" });
+    await expect(veil).toBeHidden();
+    await page.emulateMedia({ forcedColors: "none" });
+    await setPlacement(page, "row");
+    await expect(page.locator(".folio-toolbar-overlay-veil")).toHaveCount(0);
+  },
+);

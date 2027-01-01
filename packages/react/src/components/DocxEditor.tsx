@@ -5338,6 +5338,12 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
                           : "z-50 shrink-0 p-2 [background:var(--doc-canvas-surface)]"
                       }
                     >
+                      {isToolbarOverlay && (
+                        <div
+                          className="folio-toolbar-overlay-veil"
+                          aria-hidden="true"
+                        />
+                      )}
                       <DeferredToolbar
                         components={components}
                         enableShortcuts={false}

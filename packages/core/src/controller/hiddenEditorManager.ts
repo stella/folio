@@ -2379,19 +2379,7 @@ export const createHiddenEditorManager = (
       },
       // Intercept key events before ProseMirror processes them
       handleKeyDown: (pmView: EditorView, event: KeyboardEvent): boolean => {
-        if (
-          !event.ctrlKey &&
-          !event.metaKey &&
-          event.key.length > 0 &&
-          event.key !== "Escape" &&
-          event.key !== "Tab" &&
-          event.key !== "Shift" &&
-          event.key !== "Alt" &&
-          event.key !== "Control" &&
-          event.key !== "Meta"
-        ) {
-          armOverlayCaretReveal(pmView.dom);
-        }
+        if (!event.ctrlKey && !event.metaKey && !/^(Escape|Tab|Shift|Alt|Control|Meta)$/u.test(event.key)) armOverlayCaretReveal(pmView.dom);
         // Menu navigation must precede Enter's canonical paragraph split.
         if (
           !deps.getReadOnly() &&

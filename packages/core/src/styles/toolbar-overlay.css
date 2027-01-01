@@ -116,11 +116,28 @@
   );
 }
 
-.folio-toolbar-overlay > * {
+.folio-toolbar-overlay > :not(.folio-toolbar-overlay-veil) {
   border-color: transparent;
   background: transparent;
   box-shadow: none;
   pointer-events: auto;
+}
+
+.folio-toolbar-overlay-veil {
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  pointer-events: none;
+  background: var(--doc-page, white);
+  background: color-mix(
+    in srgb,
+    var(--doc-page, white) var(--folio-toolbar-veil-tint),
+    transparent
+  );
+  -webkit-backdrop-filter: blur(var(--folio-toolbar-blur));
+  backdrop-filter: blur(var(--folio-toolbar-blur));
+  -webkit-mask-image: linear-gradient(to top, transparent, black 1.25rem);
+  mask-image: linear-gradient(to top, transparent, black 1.25rem);
 }
 
 @media (forced-colors: active) {
@@ -131,5 +148,9 @@
     backdrop-filter: none;
     -webkit-mask-image: none;
     mask-image: none;
+  }
+
+  .folio-toolbar-overlay-veil {
+    display: none;
   }
 }

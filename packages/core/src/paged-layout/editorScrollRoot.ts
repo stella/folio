@@ -31,29 +31,17 @@ export const setEditorScrollInset = (
 /** Arm a one-shot overlay caret reveal for the scroll root owning `target`. */
 export const armOverlayCaretReveal = (target: HTMLElement | null): void => {
   for (let node = target; node; node = node.parentElement) {
-    const mapped = overlayHostToScroll.get(node);
-    if (mapped) {
-      armedOverlayCaretReveal.add(mapped);
-      return;
-    }
-    if (measuredScrollInsets.has(node)) {
-      armedOverlayCaretReveal.add(node);
-      return;
-    }
+    const root = overlayHostToScroll.get(node) ?? (measuredScrollInsets.has(node) ? node : null);
+    if (root) { armedOverlayCaretReveal.add(root); return; }
   }
 };
 
 const parseScrollPaddingTop = (raw: string, clientHeight: number): number => {
   const trimmed = raw.trim();
-  if (trimmed.endsWith("%")) {
-    const pct = Number.parseFloat(trimmed);
-    return Number.isFinite(pct) && pct > 0 ? (pct / 100) * clientHeight : 0;
-  }
-  if (trimmed.endsWith("px")) {
-    const px = Number.parseFloat(trimmed);
-    return Number.isFinite(px) && px > 0 ? px : 0;
-  }
-  return 0;
+  const n = Number.parseFloat(trimmed);
+  if (!Number.isFinite(n) || n <= 0) return 0;
+  if (trimmed.endsWith("%")) return (n / 100) * clientHeight;
+  return trimmed.endsWith("px") ? n : 0;
 };
 
 /**

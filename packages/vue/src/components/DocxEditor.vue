@@ -47,6 +47,11 @@
         { 'folio-toolbar-overlay': isToolbarOverlay },
       ]"
     >
+      <div
+        v-if="isToolbarOverlay"
+        class="folio-toolbar-overlay-veil"
+        aria-hidden="true"
+      />
       <DocxEditorMenuBar
         :show-table-insert="props.showTableInsert !== false"
         @rename="(name: string) => emit('rename', name)"
