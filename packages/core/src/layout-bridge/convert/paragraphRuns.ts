@@ -180,11 +180,11 @@ export function paragraphToRuns(
   const fieldResultVisibility = (field: PMNode): FieldResultVisibility => {
     let visible = "";
     let holdsHidden = false;
-    field.descendants((node) => {
-      const token = getInlineDisplayToken(node);
+    field.descendants((child) => {
+      const token = getInlineDisplayToken(child);
       if (token === null) return true;
       if (token === "") return false;
-      if (isHiddenText(node.marks)) holdsHidden = true;
+      if (isHiddenText(child.marks)) holdsHidden = true;
       else visible += token;
       return false;
     });
