@@ -19,12 +19,13 @@
  */
 
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 
 import { preservedCommentRangeMarkersAt } from "@stll/docx-core/ops";
 import { readXml, type XmlElement } from "@stll/docx-core/xml";
 import { OOXML_NS, resolveNamespaceUri } from "@stll/docx-core/xml/namespaces";
-import { ZipArchive } from "@stll/docx-core/zip";
+import { readDocxZip, ZipArchive } from "@stll/docx-core/zip";
 import { buildCleanBlockText } from "@stll/folio-core/ai-edits/clean-text";
 import { sourceDocumentOf } from "@stll/folio-core/ai-edits/snapshot";
 import type { FolioContentStatedNumbering } from "@stll/folio-core/compare/content-types";
@@ -672,16 +673,16 @@ type NoteLifetime =
       commentIds: ReadonlySet<number>;
     };
 
-type ResolvedState = {
-  rows: Row[];
+type ResolvedState = Readonly<{
+  rows: readonly Row[];
   story: StoryPresence;
   bytes: Uint8Array;
-  comments: Comment[];
-  commentThreads: CommentThread[];
-  sourceCommentParents: CommentParent[];
-  commentParents: CommentParent[];
+  comments: readonly Comment[];
+  commentThreads: readonly CommentThread[];
+  sourceCommentParents: readonly CommentParent[];
+  commentParents: readonly CommentParent[];
   links: LinkSnapshot;
-};
+}>;
 
 type ResolutionScope =
   { type: "document"; story: Story } | { type: "story"; story: Story };
@@ -692,10 +693,35 @@ export const intentResolutionScope = (story: Story): ResolutionScope =>
     ? { type: "document", story }
     : { type: "story", story };
 
+export type ResolvedStateCache = Map<string, Promise<ResolvedState>>;
+
 type ResolvedStateOptions = {
   bytes: Uint8Array;
   resolution: "accept" | "reject";
   scope: ResolutionScope;
+  cache?: ResolvedStateCache;
+};
+
+const RESOLVED_STATE_CACHE_LIMIT = 32;
+
+/**
+ * Hash every package entry except `docProps/core.xml` (which carries a wall-clock
+ * timestamp; `resolvedState` reads no core properties).
+ */
+const resolvedStateDigest = async (bytes: Uint8Array): Promise<string> => {
+  const zip = await readDocxZip(bytes);
+  const hash = createHash("sha256");
+  const entries = [...zip.entries()]
+    .filter((entry) => entry.path !== "docProps/core.xml")
+    .sort((left, right) => left.path.localeCompare(right.path));
+  for (const entry of entries) {
+    hash.update(entry.path);
+    hash.update("\0");
+    // oxlint-disable-next-line no-await-in-loop -- deterministic hash order over sorted archive entries
+    hash.update(await entry.bytes());
+    hash.update("\0");
+  }
+  return hash.digest("hex");
 };
 
 /**
@@ -703,6 +729,35 @@ type ResolvedStateOptions = {
  * A story projection keeps pending changes to references in other stories.
  */
 export const resolvedState = async ({
+  bytes,
+  resolution,
+  scope,
+  cache,
+}: ResolvedStateOptions): Promise<ResolvedState> => {
+  if (cache === undefined) {
+    return computeResolvedState({ bytes, resolution, scope });
+  }
+  const digest = await resolvedStateDigest(bytes);
+  const cacheKey = `${digest}:${resolution}:${JSON.stringify(scope)}`;
+  const cached = cache.get(cacheKey);
+  if (cached !== undefined) {
+    cache.delete(cacheKey);
+    cache.set(cacheKey, cached);
+    return cached;
+  }
+  const pending = computeResolvedState({ bytes, resolution, scope });
+  void pending.catch(() => {
+    if (cache.get(cacheKey) === pending) cache.delete(cacheKey);
+  });
+  if (cache.size >= RESOLVED_STATE_CACHE_LIMIT) {
+    const oldest = cache.keys().next().value;
+    if (oldest !== undefined) cache.delete(oldest);
+  }
+  cache.set(cacheKey, pending);
+  return pending;
+};
+
+const computeResolvedState = async ({
   bytes,
   resolution,
   scope,
@@ -744,16 +799,20 @@ export const resolvedState = async ({
   }
   const saved = await save(reviewer);
   const reopened = await openReviewer(saved);
-  return {
-    rows: rowsOf(reopened, story),
+  return Object.freeze({
+    rows: Object.freeze(rowsOf(reopened, story)),
     story: reopened.readStory(story) === null ? "removed" : "present",
     bytes: saved,
-    comments: commentsOf(reopened),
-    commentThreads: observesNote ? commentThreadsOf(reopened) : [],
-    sourceCommentParents,
-    commentParents: observesNote ? commentParentsOf(reopened) : [],
+    comments: Object.freeze(commentsOf(reopened)),
+    commentThreads: Object.freeze(
+      observesNote ? commentThreadsOf(reopened) : [],
+    ),
+    sourceCommentParents: Object.freeze(sourceCommentParents),
+    commentParents: Object.freeze(
+      observesNote ? commentParentsOf(reopened) : [],
+    ),
     links: captureLinks(reopened),
-  };
+  });
 };
 
 type AssertNoteLifetimeOptions = {
@@ -5982,10 +6041,10 @@ export type Pre = {
   numberingSource:
     | { type: "package"; bytes: Uint8Array; live: NumberingFacts }
     | { type: "live"; facts: NumberingFacts };
-  comments: Comment[];
+  comments: readonly Comment[];
   links: LinkSnapshot;
   liveComments: Comment[];
-  rejected?: Row[];
+  rejected?: readonly Row[];
   /** The story the operations target; the body by default. */
   story: Story;
   /** The session the step runs in, for the coverage ledger. */
@@ -5993,12 +6052,15 @@ export type Pre = {
   /** What each block of the story is, for the coverage ledger. */
   targets: FeatureIndex;
   capturedInline?: ReadonlySet<string>;
+  resolvedStates?: ResolvedStateCache;
 };
 
 export type CaptureOptions = {
   story?: Story;
   step?: StepKind;
   pointCommentIds?: ReadonlySet<number>;
+  savedBytes?: Uint8Array;
+  resolvedStates?: ResolvedStateCache;
 };
 
 const liveState = (reviewer: Reviewer, story: Story = MAIN): string =>
@@ -6884,7 +6946,13 @@ export const assertSavedCommentRangesMatch = async (
 export const capture = async (
   editable: Reviewer,
   mode: Mode,
-  { story = MAIN, step = "fresh", pointCommentIds }: CaptureOptions = {},
+  {
+    story = MAIN,
+    step = "fresh",
+    pointCommentIds,
+    savedBytes,
+    resolvedStates,
+  }: CaptureOptions = {},
 ): Promise<Pre> => {
   const reviewer = readOnce(editable);
   const live = liveState(reviewer, story);
@@ -6926,11 +6994,13 @@ export const capture = async (
       },
     };
   }
-  const bytes = await save(reviewer);
+  const cacheOpt = resolvedStates ? { cache: resolvedStates } : {};
+  const bytes = savedBytes ?? (await save(reviewer));
   const accepted = await resolvedState({
     bytes,
     resolution: "accept",
     scope: resolutionScope,
+    ...cacheOpt,
   });
   const liveRows = rowsOf(reviewer, story);
   const liveIds = new Set(liveRows.map(({ id }) => id));
@@ -6951,6 +7021,7 @@ export const capture = async (
               bytes,
               resolution: "accept",
               scope: { type: "document", story },
+              ...cacheOpt,
             })
           ).story,
           rejected: (
@@ -6958,6 +7029,7 @@ export const capture = async (
               bytes,
               resolution: "reject",
               scope: { type: "document", story },
+              ...cacheOpt,
             })
           ).story,
           commentIds: noteCommentIds,
@@ -6995,10 +7067,12 @@ export const capture = async (
               bytes,
               resolution: "reject",
               scope: resolutionScope,
+              ...cacheOpt,
             })
           ).rows,
         }
       : {}),
+    ...(resolvedStates ? { resolvedStates } : {}),
     ...context,
   };
 };
@@ -7356,8 +7430,8 @@ export const assertRequestedOutcome = async (
   // cannot predict; the rest of the batch is not compared either.
   const predictable = model.unmodelled.length === 0;
 
-  let rows: Row[];
-  let comments: ComparedComment[];
+  let rows: readonly Row[];
+  let comments: readonly ComparedComment[];
   let links: LinkSnapshot;
   let bytes: Uint8Array | null = null;
   if (pre.mode === "suggested") {
@@ -7371,11 +7445,13 @@ export const assertRequestedOutcome = async (
     });
     links = captureLinks(reviewer);
   } else {
+    const cacheOpt = pre.resolvedStates ? { cache: pre.resolvedStates } : {};
     const saved = await save(reviewer);
     const accepted = await resolvedState({
       bytes: saved,
       resolution: "accept",
       scope: pre.resolutionScope,
+      ...cacheOpt,
     });
     ({ rows, comments, bytes, links } = accepted);
     let rejected: ResolvedState | undefined;
@@ -7384,6 +7460,7 @@ export const assertRequestedOutcome = async (
         bytes: saved,
         resolution: "reject",
         scope: pre.resolutionScope,
+        ...cacheOpt,
       });
       assert.deepEqual(
         project(rejected.rows),
@@ -7454,7 +7531,7 @@ export const assertRequestedOutcome = async (
 };
 
 /** What resolving every change must leave, and whether block boundaries are known. */
-export type Resolution = { rows: Row[]; boundaries: boolean };
+export type Resolution = { rows: readonly Row[]; boundaries: boolean };
 
 /** Apply `operations` as one core batch in `mode`, and check the result is what they asked. */
 export const applyChecked = async (

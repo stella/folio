@@ -26,6 +26,7 @@ import {
   pointCommentIdsOf,
   type Pre,
   resolvedState,
+  type ResolvedStateCache,
   type Row,
   rowsOf,
 } from "./consumer-scenarios/support/oracle";
@@ -231,6 +232,14 @@ export const assertSavedOutcome = ({
     context,
   );
 
+type OriginalCache = {
+  structureSignature?: Promise<
+    Awaited<ReturnType<typeof rejectedEditSignature>>
+  >;
+  parts?: Promise<Awaited<ReturnType<typeof partsOf>>>;
+  resolvedStates?: ResolvedStateCache;
+};
+
 /**
  * Every finding of these steps, in step order.
  *
@@ -243,22 +252,28 @@ export const runSteps = async (
   original: Uint8Array,
   steps: readonly EditStep[],
   originalSdk: readonly string[] | null,
+  cache: OriginalCache = {},
 ): Promise<EditFailure[]> => {
   const found: EditFailure[] = [];
   const stop = (terminal: EditFailure): EditFailure[] => [...found, terminal];
   const reviewer = await openReviewer(original);
-  const control = new Uint8Array(await reviewer.toBuffer());
+  const control =
+    steps[0]?.mode === "direct"
+      ? new Uint8Array(await reviewer.toBuffer())
+      : undefined;
+  const resolvedStates = (cache.resolvedStates ??= new Map());
+  let lastSaved: Uint8Array | undefined = control;
   let pointCommentIds: ReadonlySet<number> | undefined;
   for (const [index, { mode, operation }] of steps.entries()) {
     try {
       if (pointCommentIds === undefined && reviewer.getComments().length > 0) {
         pointCommentIds = await pointCommentIdsOf(original);
       }
-      const pre = await capture(
-        reviewer,
-        mode,
-        pointCommentIds ? { pointCommentIds } : {},
-      );
+      const pre = await capture(reviewer, mode, {
+        resolvedStates,
+        ...(pointCommentIds ? { pointCommentIds } : {}),
+        ...(lastSaved ? { savedBytes: lastSaved } : {}),
+      });
       if (
         operation.type === "replaceInBlock" &&
         pre.numberingSource.type === "package" &&
@@ -347,8 +362,9 @@ export const runSteps = async (
           ),
         );
       }
+      lastSaved = saved;
       if (!applied) continue;
-      if (index === 0 && mode === "direct") {
+      if (index === 0 && mode === "direct" && control !== undefined) {
         const changed = await localityProblems(control, saved, operation);
         if (changed.length > 0) {
           return stop(
@@ -368,11 +384,13 @@ export const runSteps = async (
           bytes: saved,
           resolution: "reject",
           scope,
+          cache: resolvedStates,
         });
         const before = await resolvedState({
           bytes: original,
           resolution: "reject",
           scope,
+          cache: resolvedStates,
         });
         if (
           JSON.stringify(placed(rowsOf(await openReviewer(rejected.bytes)))) !==
@@ -394,6 +412,7 @@ export const runSteps = async (
           original,
           saved,
           rejected.bytes,
+          cache,
         );
         if (structural !== "") {
           return stop(
@@ -450,8 +469,10 @@ export const rejectedStructureProblems = async (
   original: Uint8Array,
   saved: Uint8Array,
   rejected: Uint8Array,
+  cache: OriginalCache = {},
 ): Promise<string> => {
-  const want = await rejectedEditSignature(original);
+  cache.structureSignature ??= rejectedEditSignature(original);
+  const want = await cache.structureSignature;
   let source: Awaited<ReturnType<typeof partsOf>> | undefined;
   for (const [label, bytes] of [
     ["edited", saved],
@@ -460,7 +481,8 @@ export const rejectedStructureProblems = async (
     const got = await rejectedEditSignature(bytes);
     const problems = diffStructure(want, got);
     if (!problems.length) continue;
-    source ??= await partsOf(original);
+    cache.parts ??= partsOf(original);
+    source ??= await cache.parts;
     const updated = refreshedDisplay(source, await partsOf(bytes));
     if (
       updated &&
@@ -503,6 +525,7 @@ const shrink = async (
   original: Uint8Array,
   found: EditFailure,
   originalSdk: readonly string[] | null,
+  cache: OriginalCache,
 ): Promise<EditFailure> => {
   const count = found.operations.length;
   const masks = Array.from(
@@ -519,9 +542,9 @@ const shrink = async (
     );
     try {
       // oxlint-disable-next-line no-await-in-loop -- try shorter subsequences first, preserving request order
-      const replay = (await runSteps(original, candidate, originalSdk)).find(
-        ({ signature }) => signature === found.signature,
-      );
+      const replay = (
+        await runSteps(original, candidate, originalSdk, cache)
+      ).find(({ signature }) => signature === found.signature);
       if (replay) return replay;
     } catch {
       // A removed setup operation can make a later target inapplicable.
@@ -536,12 +559,14 @@ export const runEditWorker = async (
   skipSdk: boolean,
 ): Promise<EditWorkerResult> => {
   const original = new Uint8Array(await Bun.file(pathToDocx).arrayBuffer());
+  let initialReviewer: Awaited<ReturnType<typeof openReviewer>> | undefined;
   try {
-    await openReviewer(original);
+    initialReviewer = await openReviewer(original);
   } catch {
     return { status: "unparsed", attempts: 0, failures: [] };
   }
   const failures: EditFailure[] = [];
+  const cache: OriginalCache = {};
   let originalSdk: string[] | null = null;
   if (!skipSdk) {
     try {
@@ -564,7 +589,8 @@ export const runEditWorker = async (
     const random = createRandom(
       seed ^ (mode === "direct" ? 0x1234abcd : 0x5678ef01),
     );
-    const reviewer = await openReviewer(original);
+    const reviewer = initialReviewer ?? (await openReviewer(original));
+    initialReviewer = undefined;
     const steps: EditStep[] = [];
     for (let index = 0; index < 3; index += 1) {
       const operation = randomOperation(blocksOfStory(reviewer), mode, random, {
@@ -585,9 +611,9 @@ export const runEditWorker = async (
       }
     }
     if (steps.length > 0) {
-      for (const found of await runSteps(original, steps, originalSdk)) {
+      for (const found of await runSteps(original, steps, originalSdk, cache)) {
         // oxlint-disable-next-line no-await-in-loop -- each finding shrinks against the same original
-        const shrunk = await shrink(original, found, originalSdk);
+        const shrunk = await shrink(original, found, originalSdk, cache);
         // Two findings of one run can shrink to the same case; it is one case.
         const key = JSON.stringify([
           shrunk.signature,
