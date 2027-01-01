@@ -1,3 +1,5 @@
+import { setEditorScrollInset } from "../paged-layout/editorScrollRoot";
+
 /**
  * Where the toolbar stands: in a row of its own above the document, or over
  * the document, which then scrolls beneath it.
@@ -31,9 +33,18 @@ export function observeToolbarOverlay({
   scrollContainer,
 }: ToolbarOverlayOptions): () => void {
   const measure = () => {
-    const scrollbar = scrollContainer.offsetWidth - scrollContainer.clientWidth;
-    host.style.setProperty(INSET_PROPERTY, `${frame.offsetHeight}px`);
+    const styles = getComputedStyle(scrollContainer);
+    const borders =
+      (Number.parseFloat(styles.borderLeftWidth) || 0) +
+      (Number.parseFloat(styles.borderRightWidth) || 0);
+    const scrollbar = Math.max(
+      0,
+      scrollContainer.offsetWidth - scrollContainer.clientWidth - borders,
+    );
+    const inset = frame.offsetHeight;
+    host.style.setProperty(INSET_PROPERTY, `${inset}px`);
     host.style.setProperty(SCROLLBAR_PROPERTY, `${scrollbar}px`);
+    setEditorScrollInset(scrollContainer, inset);
   };
   measure();
   let pending: number | undefined;
@@ -51,5 +62,6 @@ export function observeToolbarOverlay({
     if (pending !== undefined) cancelAnimationFrame(pending);
     host.style.removeProperty(INSET_PROPERTY);
     host.style.removeProperty(SCROLLBAR_PROPERTY);
+    setEditorScrollInset(scrollContainer, null);
   };
 }

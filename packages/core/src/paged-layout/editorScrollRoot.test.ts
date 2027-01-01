@@ -5,7 +5,9 @@ GlobalRegistrator.register();
 import { afterAll, describe, expect, test } from "bun:test";
 
 import {
+  getEditorScrollInset,
   getEditorScrollRoot,
+  getEditorViewport,
   getEditorVisibleBounds,
   scrollEditorBy,
   scrollEditorElementIntoView,
@@ -88,6 +90,7 @@ describe("editor scroll root ownership", () => {
     for (const block of ["start", "center", "end", "nearest"] as const) {
       for (const offset of [-500, 0, 70, 700]) {
         const { root, target } = fixture();
+        root.setAttribute("data-folio-toolbar-overlay", "");
         root.style.scrollPaddingTop = `${inset}px`;
         root.scrollTop = 1000;
         const visibleTop = 102;
@@ -118,6 +121,7 @@ describe("editor scroll root ownership", () => {
       Object.defineProperty(root, "clientHeight", {
         value: visibleHeight + covered,
       });
+      root.setAttribute("data-folio-toolbar-overlay", "");
       root.style.scrollPaddingTop = `${covered}px`;
       root.scrollTop = 2000;
       target.getBoundingClientRect = () =>
@@ -143,6 +147,7 @@ describe("editor scroll root ownership", () => {
   test("the visible bounds start below the covered part", () => {
     const { root } = fixture();
     expect(getEditorVisibleBounds(root)).toEqual({ top: 100, bottom: 404 });
+    root.setAttribute("data-folio-toolbar-overlay", "");
     root.style.scrollPaddingTop = "60px";
     expect(getEditorVisibleBounds(root)).toEqual({ top: 160, bottom: 404 });
   });
@@ -198,5 +203,66 @@ describe("editor scroll root ownership", () => {
     scrollEditorElementIntoView(target);
     expect(root.scrollTop).toBe(200);
     expect(host.scrollTop).toBe(77);
+  });
+
+  test("clamps inset >= clientHeight so viewport height is non-negative and bounds are not inverted", () => {
+    const { root, target } = fixture();
+    Object.defineProperty(root, "clientHeight", {
+      value: 40,
+      configurable: true,
+    });
+    root.getBoundingClientRect = () => new DOMRect(0, 100, 800, 44);
+    root.setAttribute("data-folio-toolbar-overlay", "");
+    root.style.scrollPaddingTop = "64px";
+    expect(getEditorViewport(root).height).toBeGreaterThanOrEqual(0);
+    const bounds = getEditorVisibleBounds(root);
+    expect(bounds.top).toBeLessThanOrEqual(bounds.bottom);
+
+    Object.defineProperty(root, "clientHeight", {
+      value: 100,
+      configurable: true,
+    });
+    root.style.scrollPaddingTop = "60px";
+    root.scrollTop = 500;
+    target.getBoundingClientRect = () => new DOMRect(0, 122, 400, 20);
+    scrollEditorElementIntoView(target, {
+      block: "nearest",
+      margin: 25,
+      behavior: "instant",
+    });
+    const landedTop = 20 - (root.scrollTop - 500);
+    expect(landedTop).toBeGreaterThanOrEqual(60);
+  });
+
+  test("resolves percentage scroll-padding-top against clientHeight", () => {
+    const { root } = fixture();
+    Object.defineProperty(root, "clientHeight", {
+      value: 800,
+      configurable: true,
+    });
+    root.setAttribute("data-folio-toolbar-overlay", "");
+    root.style.scrollPaddingTop = "10%";
+    expect(getEditorScrollInset(root)).toBe(80);
+  });
+
+  test("row mode ignores host scroll-padding-top and avoids getComputedStyle", () => {
+    const { root } = fixture();
+    root.style.scrollPaddingTop = "40px";
+    const original = window.getComputedStyle;
+    let calls = 0;
+    window.getComputedStyle = ((
+      ...args: Parameters<typeof getComputedStyle>
+    ) => {
+      calls += 1;
+      return original(...args);
+    }) as typeof getComputedStyle;
+    try {
+      expect(getEditorScrollInset(root)).toBe(0);
+      expect(getEditorViewport(root).height).toBe(300);
+      expect(getEditorVisibleBounds(root)).toEqual({ top: 100, bottom: 404 });
+      expect(calls).toBe(0);
+    } finally {
+      window.getComputedStyle = original;
+    }
   });
 });

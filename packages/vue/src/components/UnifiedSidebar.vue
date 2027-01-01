@@ -115,7 +115,10 @@ import {
 } from "vue";
 
 import { TOOLBAR_INSET } from "@stll/folio-core/controller/observeToolbarOverlay";
-import { getEditorScrollInset } from "@stll/folio-core/paged-layout/editorScrollRoot";
+import {
+  getEditorScrollInset,
+  getEditorViewport,
+} from "@stll/folio-core/paged-layout/editorScrollRoot";
 import { PANEL_METRICS } from "@stll/folio-core/panel-layout";
 import {
   commentAnchorSelector,
@@ -400,7 +403,7 @@ function updatePanelGeometry() {
   drawerBox.value = {
     top: scrollRect.top - parentRect.top + inset,
     width,
-    height: scroll.clientHeight - inset,
+    height: getEditorViewport(scroll).height,
   };
   measuredLeft.value =
     scrollRect.left + scroll.clientWidth - parentRect.left - width;

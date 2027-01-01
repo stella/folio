@@ -8,14 +8,47 @@ export const getEditorScrollRoot = (
 ): HTMLElement | null =>
   element?.closest<HTMLElement>(EDITOR_SCROLL_ROOT_SELECTOR) ?? null;
 
+const measuredScrollInsets = new WeakMap<HTMLElement, number>();
+
+/** Record the floating chrome height measured for a scroll root (null clears). */
+export const setEditorScrollInset = (
+  root: HTMLElement,
+  inset: number | null,
+): void => {
+  if (inset === null) measuredScrollInsets.delete(root);
+  else measuredScrollInsets.set(root, Math.max(0, inset));
+};
+
+const parseScrollPaddingTop = (raw: string, clientHeight: number): number => {
+  const trimmed = raw.trim();
+  if (trimmed.endsWith("%")) {
+    const pct = Number.parseFloat(trimmed);
+    return Number.isFinite(pct) && pct > 0 ? (pct / 100) * clientHeight : 0;
+  }
+  if (trimmed.endsWith("px")) {
+    const px = Number.parseFloat(trimmed);
+    return Number.isFinite(px) && px > 0 ? px : 0;
+  }
+  return 0;
+};
+
 /**
  * Height at the root's top edge that floating chrome covers, in root pixels.
- * The root's own `scroll-padding-top` is the only source, so the browser's
- * scrolling and ours agree; without one the whole root is visible.
+ * Uses the measured overlay inset (no per-scroll style read); in row mode
+ * returns 0 so host scroll-padding is ignored.
  */
 export const getEditorScrollInset = (root: HTMLElement): number => {
-  const inset = Number.parseFloat(getComputedStyle(root).scrollPaddingTop);
-  return Number.isFinite(inset) ? inset : 0;
+  const maxInset = Math.max(0, root.clientHeight);
+  const measured = measuredScrollInsets.get(root);
+  if (measured !== undefined) return Math.min(measured, maxInset);
+  if (!root.hasAttribute("data-folio-toolbar-overlay")) return 0;
+  return Math.min(
+    parseScrollPaddingTop(
+      getComputedStyle(root).scrollPaddingTop,
+      root.clientHeight,
+    ),
+    maxInset,
+  );
 };
 
 /**
@@ -27,7 +60,10 @@ export const getEditorViewport = (
   root: HTMLElement,
 ): { top: number; height: number } => {
   const inset = getEditorScrollInset(root);
-  return { top: root.scrollTop + inset, height: root.clientHeight - inset };
+  return {
+    top: root.scrollTop + inset,
+    height: Math.max(0, root.clientHeight - inset),
+  };
 };
 
 /** The root's edges in client pixels, without the part floating chrome covers. */
@@ -35,7 +71,7 @@ export const getEditorVisibleBounds = (
   root: HTMLElement,
 ): { top: number; bottom: number } => {
   const { top, bottom } = root.getBoundingClientRect();
-  return { top: top + getEditorScrollInset(root), bottom };
+  return { top: Math.min(bottom, top + getEditorScrollInset(root)), bottom };
 };
 
 /** Resolve the root even when a caller holds a painted descendant or viewport. */
@@ -161,16 +197,21 @@ export const scrollEditorElementIntoView = (
     case "end":
       top = targetBottom - root.clientHeight + margin;
       break;
-    case "nearest":
+    case "nearest": {
+      const effectiveMargin = Math.min(
+        margin,
+        Math.max(0, (root.clientHeight - inset) / 2),
+      );
       top =
         root.scrollTop +
         nearestScrollOffset({
           targetStart: targetTop,
           targetEnd: targetBottom,
-          viewportStart: root.scrollTop + inset + margin,
-          viewportEnd: root.scrollTop + root.clientHeight - margin,
+          viewportStart: root.scrollTop + inset + effectiveMargin,
+          viewportEnd: root.scrollTop + root.clientHeight - effectiveMargin,
         });
       break;
+    }
     default: {
       const exhaustive: never = block;
       return exhaustive;

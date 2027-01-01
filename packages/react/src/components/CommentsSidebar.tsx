@@ -361,7 +361,7 @@ export const CommentsSidebar: React.FC<CommentsSidebarProps> = ({
       PANEL_METRICS.drawerWidth,
       scrollEl.clientWidth - 16,
     );
-    const height = scrollEl.clientHeight - inset;
+    const height = getEditorViewport(scrollEl).height;
     const scrollScale = scrollEl.offsetWidth
       ? scrollRect.width / scrollEl.offsetWidth
       : parentScale;
