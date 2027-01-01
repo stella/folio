@@ -568,7 +568,7 @@ describe("published Node minimum", () => {
       readFileSync(path.join(repo, "package.json"), "utf8"),
     );
     expect(root.scripts["check:toolchain"]).toBe(
-      "stll-toolchain-check && bun scripts/consumer-node-minimum.mjs --check",
+      "bun --bun --silent stll-toolchain-check && bun scripts/consumer-node-minimum.mjs --check",
     );
   });
 
