@@ -4,6 +4,7 @@ import { toFlowBlocks } from "../layout-bridge/convert/toFlowBlocks";
 import { toProseDoc } from "../prosemirror/conversion/toProseDoc";
 import type { Document, HeaderFooter, Paragraph } from "../types/document";
 import { parseFooter, parseHeader } from "./headerFooterParser";
+import { isCompositePict } from "./shapeAlternateContent";
 
 const NAMESPACES = [
   'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"',
@@ -215,6 +216,7 @@ describe("header/footer text boxes", () => {
     expect(shapeContent.shape.outline).toEqual({
       color: { rgb: "112233" },
       width: 25_400,
+      join: "miter",
     });
   });
 
@@ -241,7 +243,7 @@ describe("header/footer text boxes", () => {
     },
   );
 
-  test("omits a nonpositive VML text-box stroke width", () => {
+  test("keeps a VML text box with a negative stroke width as written", () => {
     const footer = parseFooter(`
       <w:ftr ${NAMESPACES}>
         <w:p><w:r><w:pict>
@@ -258,7 +260,8 @@ describe("header/footer text boxes", () => {
       throw new Error("Expected a VML text box");
     }
 
-    expect(shapeContent.shape.outline).toEqual({ color: { rgb: "112233" } });
+    expect(shapeContent.shape.outline).toBeUndefined();
+    expect(isCompositePict(shapeContent)).toBe(true);
   });
 
   test("applies authored and default values in sparse VML text-box insets", () => {

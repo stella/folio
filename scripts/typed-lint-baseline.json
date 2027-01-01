@@ -670,9 +670,6 @@
     "typescript(no-unsafe-assignment) e83c895fa98acae6": 2,
     "typescript(no-unsafe-return) b4863b3d6f9087f5": 1
   },
-  "packages/core/src/docx/paragraphTextBoxEnrichment.ts": {
-    "typescript(no-unnecessary-condition) a23fa924fa48428a": 1
-  },
   "packages/core/src/docx/paragraphTraversal.ts": {
     "typescript(no-unnecessary-condition) 3c3a486b5032a8f2": 1,
     "typescript(no-unnecessary-condition) d40761e9bc6c930a": 1
