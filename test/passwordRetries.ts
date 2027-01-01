@@ -433,9 +433,19 @@ export const checkPasswordPreservesEditingState = async ({
   const locked = await createDocx(
     createEmptyDocument({ initialText: "Protected" }),
   );
+  const locked1 = locked.slice(0);
+  const locked2 = locked.slice(0);
+  const locked3 = locked.slice(0);
+  const locked4 = locked.slice(0);
+  const lockedInputs = new Set<ArrayBuffer>([
+    locked1,
+    locked2,
+    locked3,
+    locked4,
+  ]);
   const open = spyOn(loading, "openEditorDocx").mockImplementation(
     (input, options) => {
-      if (input === locked) {
+      if (input instanceof ArrayBuffer && lockedInputs.has(input)) {
         return Promise.resolve(
           Result.err(
             new DocxEncryptionError({
@@ -501,18 +511,18 @@ export const checkPasswordPreservesEditingState = async ({
     assertIntact();
 
     // 1. Wrong password
-    await drain(locked, { password: "wrong", requestPassword: () => null });
+    await drain(locked1, { password: "wrong", requestPassword: () => null });
     assertIntact();
 
     // 2. Cancel
-    await drain(locked, { requestPassword: () => null });
+    await drain(locked2, { requestPassword: () => null });
     assertIntact();
 
-    // 3. File change back to plain while prompt is open
+    // 3. File change while prompt is open (switching to another protected file that cancels)
     const prompted = Promise.withResolvers<void>();
     const pendingAnswer = Promise.withResolvers<string | null>();
     let promptSignal: AbortSignal | undefined;
-    await render(locked, {
+    await render(locked3, {
       requestPassword: ({ signal }) => {
         promptSignal = signal;
         prompted.resolve();
@@ -521,7 +531,7 @@ export const checkPasswordPreservesEditingState = async ({
     });
     await prompted.promise;
     expect(promptSignal?.aborted).toBe(false);
-    await drain(plain);
+    await drain(locked4, { requestPassword: () => null });
     expect(promptSignal?.aborted).toBe(true);
     pendingAnswer.resolve(null);
     assertIntact();
