@@ -1212,3 +1212,294 @@ test("rawStoryCommentRangePresence refuses malformed XML parts", async () => {
     /failed to parse XML part/u,
   );
 });
+
+test("deleteTableRow re-merges empty vMerge continuations once the occupied continuation row is deleted, and stays split when another occupied continuation remains", async () => {
+  // Case 1: 3-row vertical merge with 1 occupied continuation in row 1 (RP036 pattern).
+  // Deleting row 1 leaves row 0 (restart) + row 2 (empty continue) -> merges to rowSpan 2.
+  const oneOccupied = await xml.wordPackage({
+    body: `<w:tbl>
+      <w:tr>
+        <w:tc><w:tcPr><w:vMerge w:val="restart"/></w:tcPr><w:p><w:r><w:t>top</w:t></w:r></w:p></w:tc>
+        <w:tc><w:p><w:r><w:t>r0c1</w:t></w:r></w:p></w:tc>
+      </w:tr>
+      <w:tr>
+        <w:tc><w:tcPr><w:vMerge/></w:tcPr><w:p><w:r><w:t>occupied-1</w:t></w:r></w:p></w:tc>
+        <w:tc><w:p><w:r><w:t>r1c1</w:t></w:r></w:p></w:tc>
+      </w:tr>
+      <w:tr>
+        <w:tc><w:tcPr><w:vMerge/></w:tcPr><w:p/></w:tc>
+        <w:tc><w:p><w:r><w:t>r2c1</w:t></w:r></w:p></w:tc>
+      </w:tr>
+    </w:tbl>`,
+  });
+  const rev1 = await openReviewer(oneOccupied);
+  const pre1 = await capture(rev1, "tracked-changes");
+  const r1c1 = pre1.rows.find((row) => row.text === "r1c1");
+  assert.ok(r1c1);
+  const del1 = { id: "op-1", type: "deleteTableRow", blockId: r1c1.id };
+  assert.equal(
+    rev1.applyDocumentOperations(
+      coreBatch([del1], "tracked-changes") as never,
+      { undefinedReferences: "refuse" },
+    ).applied.length,
+    1,
+  );
+  assert.deepEqual(
+    await assertSavedOutcome({
+      reopened: await openReviewer(new Uint8Array(await rev1.toBuffer())),
+      pre: pre1,
+      operation: del1,
+      applied: true,
+      context: "re-merge after deleting sole occupied continuation row",
+    }),
+    [],
+  );
+
+  // Case 2: 4-row vertical merge with TWO occupied continuations (rows 1 and 2).
+  // Deleting row 1 leaves row 2 occupied -> col 0 must stay split (rowSpan 1).
+  const twoOccupied = await xml.wordPackage({
+    body: `<w:tbl>
+      <w:tr>
+        <w:tc><w:tcPr><w:vMerge w:val="restart"/></w:tcPr><w:p><w:r><w:t>top</w:t></w:r></w:p></w:tc>
+        <w:tc><w:p><w:r><w:t>r0c1</w:t></w:r></w:p></w:tc>
+      </w:tr>
+      <w:tr>
+        <w:tc><w:tcPr><w:vMerge/></w:tcPr><w:p><w:r><w:t>occupied-1</w:t></w:r></w:p></w:tc>
+        <w:tc><w:p><w:r><w:t>r1c1</w:t></w:r></w:p></w:tc>
+      </w:tr>
+      <w:tr>
+        <w:tc><w:tcPr><w:vMerge/></w:tcPr><w:p><w:r><w:t>occupied-2</w:t></w:r></w:p></w:tc>
+        <w:tc><w:p><w:r><w:t>r2c1</w:t></w:r></w:p></w:tc>
+      </w:tr>
+      <w:tr>
+        <w:tc><w:tcPr><w:vMerge/></w:tcPr><w:p/></w:tc>
+        <w:tc><w:p><w:r><w:t>r3c1</w:t></w:r></w:p></w:tc>
+      </w:tr>
+    </w:tbl>`,
+  });
+  const rev2 = await openReviewer(twoOccupied);
+  const pre2 = await capture(rev2, "tracked-changes");
+  const r1c1Two = pre2.rows.find((row) => row.text === "r1c1");
+  assert.ok(r1c1Two);
+  const del2 = { id: "op-2", type: "deleteTableRow", blockId: r1c1Two.id };
+  assert.equal(
+    rev2.applyDocumentOperations(
+      coreBatch([del2], "tracked-changes") as never,
+      { undefinedReferences: "refuse" },
+    ).applied.length,
+    1,
+  );
+  assert.deepEqual(
+    await assertSavedOutcome({
+      reopened: await openReviewer(new Uint8Array(await rev2.toBuffer())),
+      pre: pre2,
+      operation: del2,
+      applied: true,
+      context: "stay split when a second occupied continuation row remains",
+    }),
+    [],
+  );
+
+  // Case 3: Tracked w:cellMerge (rest / cont) split by an occupied continuation
+  // cell re-merges once the occupied continuation row is deleted.
+  const trackedMerge = await xml.wordPackage({
+    body: `<w:tbl>
+      <w:tr>
+        <w:tc><w:tcPr><w:cellMerge w:id="1" w:author="A" w:date="2026-01-01T00:00:00Z" w:vMerge="rest"/></w:tcPr><w:p><w:r><w:t>top</w:t></w:r></w:p></w:tc>
+        <w:tc><w:p><w:r><w:t>r0c1</w:t></w:r></w:p></w:tc>
+      </w:tr>
+      <w:tr>
+        <w:tc><w:tcPr><w:cellMerge w:id="2" w:author="A" w:date="2026-01-01T00:00:00Z" w:vMerge="cont"/></w:tcPr><w:p><w:r><w:t>occupied-1</w:t></w:r></w:p></w:tc>
+        <w:tc><w:p><w:r><w:t>r1c1</w:t></w:r></w:p></w:tc>
+      </w:tr>
+      <w:tr>
+        <w:tc><w:tcPr><w:cellMerge w:id="3" w:author="A" w:date="2026-01-01T00:00:00Z" w:vMerge="cont"/></w:tcPr><w:p/></w:tc>
+        <w:tc><w:p><w:r><w:t>r2c1</w:t></w:r></w:p></w:tc>
+      </w:tr>
+    </w:tbl>`,
+  });
+  const rev3 = await openReviewer(trackedMerge);
+  const pre3 = await capture(rev3, "tracked-changes");
+  const r1c1Three = pre3.rows.find((row) => row.text === "r1c1");
+  assert.ok(r1c1Three);
+  const del3 = { id: "op-3", type: "deleteTableRow", blockId: r1c1Three.id };
+  assert.equal(
+    rev3.applyDocumentOperations(
+      coreBatch([del3], "tracked-changes") as never,
+      { undefinedReferences: "refuse" },
+    ).applied.length,
+    1,
+  );
+  assert.deepEqual(
+    await assertSavedOutcome({
+      reopened: await openReviewer(new Uint8Array(await rev3.toBuffer())),
+      pre: pre3,
+      operation: del3,
+      applied: true,
+      context: "tracked cellMerge re-merges after deleting occupied row",
+    }),
+    [],
+  );
+});
+
+test("insertAfterBlock beside a pending join places after destination, splits non-empty source into inserted paragraph, and places after empty-destination join", async () => {
+  // 1. insertAfterBlock on pending-join destination lands after the joined paragraph.
+  const twoParas = await xml.wordPackage({
+    body: `<w:p><w:r><w:t>alpha</w:t></w:r></w:p><w:p><w:r><w:t>beta</w:t></w:r></w:p>`,
+  });
+  const revDest = await openReviewer(twoParas);
+  const [p0, p1] = rowsOf(revDest);
+  assert.ok(p0 && p1);
+  assert.equal(
+    revDest.applyDocumentOperations(
+      coreBatch(
+        [
+          {
+            id: "m1",
+            type: "mergeBlockWithNext",
+            blockId: p0.id,
+            separator: " ",
+          },
+        ],
+        "tracked-changes",
+      ) as never,
+      { undefinedReferences: "refuse" },
+    ).applied.length,
+    1,
+  );
+  const preDest = await capture(revDest, "tracked-changes");
+  const insDest = {
+    id: "i1",
+    type: "insertAfterBlock",
+    blockId: p1.id,
+    text: "gamma",
+  };
+  assert.equal(
+    revDest.applyDocumentOperations(
+      coreBatch([insDest], "tracked-changes") as never,
+      { undefinedReferences: "refuse" },
+    ).applied.length,
+    1,
+  );
+  assert.deepEqual(
+    await assertSavedOutcome({
+      reopened: await openReviewer(new Uint8Array(await revDest.toBuffer())),
+      pre: preDest,
+      operation: insDest,
+      applied: true,
+      context: "insertAfterBlock on pending-join destination",
+    }),
+    [],
+  );
+
+  // 2. insertAfterBlock on pending-join source with non-empty destination runs
+  // the source prefix into the inserted paragraph before the destination.
+  const revSrc = await openReviewer(twoParas);
+  const [s0, s1] = rowsOf(revSrc);
+  assert.ok(s0 && s1);
+  assert.equal(
+    revSrc.applyDocumentOperations(
+      coreBatch(
+        [
+          {
+            id: "m2",
+            type: "mergeBlockWithNext",
+            blockId: s0.id,
+            separator: " ",
+          },
+        ],
+        "tracked-changes",
+      ) as never,
+      { undefinedReferences: "refuse" },
+    ).applied.length,
+    1,
+  );
+  const preSrc = await capture(revSrc, "tracked-changes");
+  const insSrc = {
+    id: "i2",
+    type: "insertAfterBlock",
+    blockId: s0.id,
+    text: "gamma",
+  };
+  assert.equal(
+    revSrc.applyDocumentOperations(
+      coreBatch([insSrc], "tracked-changes") as never,
+      { undefinedReferences: "refuse" },
+    ).applied.length,
+    1,
+  );
+  assert.deepEqual(
+    await assertSavedOutcome({
+      reopened: await openReviewer(new Uint8Array(await revSrc.toBuffer())),
+      pre: preSrc,
+      operation: insSrc,
+      applied: true,
+      context: "insertAfterBlock on pending-join source",
+    }),
+    [],
+  );
+  // Red: keeping the join unsplit when inserting after the source fails.
+  const unsplit = await xml.wordPackage({
+    body: `<w:p><w:r><w:t>alpha beta</w:t></w:r></w:p><w:p><w:r><w:t>gamma</w:t></w:r></w:p>`,
+  });
+  const { rejected: _rejected, ...preSrcDirect } = preSrc;
+  await assert.rejects(
+    assertSavedOutcome({
+      reopened: await openReviewer(unsplit),
+      pre: { ...preSrcDirect, mode: "direct" },
+      operation: insSrc,
+      applied: true,
+      context: "unsplit join on source insert",
+    }),
+    /block texts differ/u,
+  );
+
+  // 3. insertAfterBlock on pending-join source with empty destination lands after survivor.
+  const emptyDest = await xml.wordPackage({
+    body: `<w:p><w:r><w:t>alpha</w:t></w:r></w:p><w:p/>`,
+  });
+  const revEmpty = await openReviewer(emptyDest);
+  const [e0] = rowsOf(revEmpty);
+  assert.ok(e0);
+  assert.equal(
+    revEmpty.applyDocumentOperations(
+      coreBatch(
+        [
+          {
+            id: "m3",
+            type: "mergeBlockWithNext",
+            blockId: e0.id,
+            separator: "",
+          },
+        ],
+        "tracked-changes",
+      ) as never,
+      { undefinedReferences: "refuse" },
+    ).applied.length,
+    1,
+  );
+  const preEmpty = await capture(revEmpty, "tracked-changes");
+  const insEmpty = {
+    id: "i3",
+    type: "insertAfterBlock",
+    blockId: e0.id,
+    text: "gamma",
+  };
+  assert.equal(
+    revEmpty.applyDocumentOperations(
+      coreBatch([insEmpty], "tracked-changes") as never,
+      { undefinedReferences: "refuse" },
+    ).applied.length,
+    1,
+  );
+  assert.deepEqual(
+    await assertSavedOutcome({
+      reopened: await openReviewer(new Uint8Array(await revEmpty.toBuffer())),
+      pre: preEmpty,
+      operation: insEmpty,
+      applied: true,
+      context: "insertAfterBlock on pending-join source with empty destination",
+    }),
+    [],
+  );
+});

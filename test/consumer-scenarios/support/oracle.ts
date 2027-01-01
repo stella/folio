@@ -489,6 +489,7 @@ export type Row = {
   directSpacing?: Record<string, unknown>;
   table?: TableLocation;
   tableAncestors?: readonly { tableIndex: number; rowIndex: number }[];
+  cellVMerge?: { kind: "restart" | "continue"; occupied: boolean };
   previewRuns?: readonly Run[];
   noteReferences?: readonly RowNoteReference[];
 };
@@ -1677,7 +1678,7 @@ export const modelOf = (
     pendingJoins: new Map(),
     preservedJoinPrefixes: new Map(),
     mode: "direct",
-    tables: { ...modelFromRows(rows), liveRows: live },
+    tables: { ...modelFromRows(rows, live), liveRows: live },
     tableGaps: [],
     styleExamples: new Map(
       rows.flatMap((row) =>
@@ -1822,14 +1823,24 @@ class Unmodelled extends Error {}
 const target = (
   model: Model,
   blockId: unknown,
-  { adjacent = false } = {},
+  { adjacent = false, allowPendingJoin = false } = {},
 ): ModelRow => {
   const row = model.rows.find((candidate) => candidate.pre?.id === blockId);
   if (!row)
     throw new Unmodelled(
       `block ${String(blockId)} is not in the resolved pre-state`,
     );
-  if (row.pendingJoin)
+  if (
+    row.pendingJoin &&
+    !(
+      allowPendingJoin &&
+      ((!row.removed && model.pendingJoins.has(row)) ||
+        (row.removed &&
+          [...model.pendingJoins.values()].some((join) =>
+            join.sources.some((source) => source.id === row.pre?.id),
+          )))
+    )
+  )
     throw new Unmodelled(`block ${String(blockId)} has a pending join`);
   // Accepting already drops it, before the batch: an edit there is not one
   // the batch makes on a block it removed.
@@ -3583,7 +3594,10 @@ const placeTextBoxesBySplit = (
 const insertBlock =
   (position: "before" | "after"): Expect =>
   (model, operation) => {
-    const named = target(model, operation["blockId"], { adjacent: true });
+    const named = target(model, operation["blockId"], {
+      adjacent: true,
+      allowPendingJoin: position === "after" && model.mode !== "suggested",
+    });
     if (position === "before" && suggestedBeforePendingJoin(model, named))
       throw new Unmodelled(
         `a suggestion before block ${String(operation["blockId"])} lands before the pending join it is part of`,
@@ -3675,6 +3689,59 @@ const insertBlock =
         listLevel: shown.listLevel,
       };
       first.listLineage = currentLineage(model, copied);
+    }
+    if (
+      position === "after" &&
+      model.mode !== "suggested" &&
+      block === "paragraph" &&
+      named.removed &&
+      named.pendingJoin &&
+      named.pre !== undefined
+    ) {
+      const entry = [...model.pendingJoins.entries()].find(([, join]) =>
+        join.sources.some((source) => source.id === named.pre?.id),
+      );
+      if (entry === undefined) {
+        throw new Unmodelled(
+          `block ${String(operation["blockId"])} has a pending join`,
+        );
+      }
+      const [survivor, join] = entry;
+      const sourceIndex = join.sources.findIndex(
+        (source) => source.id === named.pre?.id,
+      );
+      const prefix = join.sources
+        .slice(0, sourceIndex + 1)
+        .map((source) => source.text)
+        .join("");
+      if (
+        survivor.pre?.table !== undefined ||
+        survivor.edits.length > 0 ||
+        survivor.splits.length > 0 ||
+        prefix.length === 0 ||
+        !survivor.text.startsWith(prefix)
+      ) {
+        throw new Unmodelled(
+          `block ${String(operation["blockId"])} has a pending join`,
+        );
+      }
+      // When the join's destination has no surviving words of its own, the
+      // insertion lands after the survivor without splitting the join.
+      if (survivor.text.length === prefix.length) {
+        pushBesideBlocks(model, survivor, "after", rows);
+        addComment(model, operation);
+        return;
+      }
+      if (first !== undefined) {
+        first.text = prefix + first.text;
+        first.pre = named.pre;
+        const ghostIndex = model.rows.indexOf(named);
+        if (ghostIndex >= 0) model.rows.splice(ghostIndex, 1);
+      }
+      survivor.edits.push({ start: 0, end: prefix.length, replace: "" });
+      pushBesideBlocks(model, survivor, "before", rows);
+      addComment(model, operation);
+      return;
     }
     if (block === "paragraph" && anchor.pre?.table !== undefined)
       pushInCell(model, anchor, position, rows);

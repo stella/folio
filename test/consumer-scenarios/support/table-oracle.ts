@@ -1,5 +1,6 @@
 /** A small table-grid oracle built from the reader's pre-operation snapshot. */
 
+import type { BlockContent, TableCell } from "@stll/docx-core/model";
 import {
   documentStories,
   storyBody,
@@ -21,6 +22,8 @@ type Cell = {
   column: number;
   columnSpan: number;
   rowSpan: number;
+  vMerge?: "restart" | "continue";
+  occupied?: boolean;
   /** Only new cells have known text; pre-existing text may be edited elsewhere in a batch. */
   paragraphs?: string[];
 };
@@ -103,7 +106,18 @@ const cellKey = ({ tableIndex, rowIndex, cellIndex }: Location): string =>
   `${tableIndex}:${rowIndex}:${cellIndex}`;
 
 /** Snapshot locations are repeated on each paragraph of a cell, including blanks. */
-export const modelFromRows = (rows: readonly Row[]): TableModel => {
+export const modelFromRows = (
+  rows: readonly Row[],
+  liveRows?: readonly Row[],
+): TableModel => {
+  const liveVMerge = new Map<string, "restart" | "continue">();
+  for (const row of liveRows ?? []) {
+    if (row.table === undefined || row.cellVMerge === undefined) continue;
+    liveVMerge.set(
+      `${row.table.tableIndex}:${row.table.rowIndex}:${row.table.gridColumnIndex}`,
+      row.cellVMerge.kind,
+    );
+  }
   const tables: Table[] = [];
   const sources = new Map<string, Source>();
   const cells = new Map<string, Cell>();
@@ -121,14 +135,27 @@ export const modelFromRows = (rows: readonly Row[]): TableModel => {
     const key = cellKey(location);
     let cell = cells.get(key);
     if (!cell) {
+      const vMerge =
+        row.cellVMerge?.kind ??
+        liveVMerge.get(
+          `${location.tableIndex}:${location.rowIndex}:${location.gridColumnIndex}`,
+        );
       cell = {
         row: location.rowIndex,
         column: location.gridColumnIndex,
         columnSpan: location.columnSpan,
         rowSpan: location.rowSpan,
+        ...(vMerge === undefined
+          ? {}
+          : {
+              vMerge,
+              occupied: row.cellVMerge?.occupied ?? row.text !== "",
+            }),
       };
       cells.set(key, cell);
       table.cells.push(cell);
+    } else if (cell.vMerge !== undefined && row.text !== "") {
+      cell.occupied = true;
     }
     table.height = Math.max(table.height, cell.row + cell.rowSpan);
     table.width = Math.max(table.width, cell.column + cell.columnSpan);
@@ -607,6 +634,7 @@ export const applyTableOperation = (
           candidate.rowSpan--;
       }
       table.height--;
+      remergeVerticalContinuations(table);
       if (nestedTables.size > 0) {
         model.tables = model.tables.filter(
           (candidate) => !nestedTables.has(candidate),
@@ -899,6 +927,7 @@ export const captureSourceOwners = ({
       paragraphs.set(paragraph.paraId, owner);
     }
   }
+  captureCellVMerge(document, rows);
   for (const row of rows) {
     const owner = paragraphs.get(row.id);
     if (owner === undefined) continue;
@@ -1094,3 +1123,106 @@ export const isNestedInTableRow = (
     (ancestor) =>
       ancestor.tableIndex === tableIndex && ancestor.rowIndex === rowIndex,
   ) === true;
+
+const cellHasNestedBlock = (blocks: readonly BlockContent[]): boolean =>
+  blocks.some((block) => {
+    if (block.type === "table") return true;
+    if (block.type === "blockSdt" || block.type === "blockCustomXml") {
+      return cellHasNestedBlock(block.content);
+    }
+    return false;
+  });
+
+const cellVMergeKind = (tc: TableCell): "restart" | "continue" | undefined => {
+  if (tc.structuralChange?.type === "tableCellMerge") {
+    if (tc.structuralChange.verticalMerge === "rest") return "restart";
+    if (tc.structuralChange.verticalMerge === "continue") return "continue";
+    return undefined;
+  }
+  const vMerge = tc.formatting?.vMerge;
+  return vMerge === "restart" || vMerge === "continue" ? vMerge : undefined;
+};
+
+const captureCellVMerge = (
+  document: Parameters<typeof documentStories>[0],
+  rows: readonly Row[],
+): void => {
+  const byCell = new Map<string, Row[]>();
+  for (const row of rows) {
+    if (row.table === undefined) continue;
+    const key = cellKey(row.table);
+    const list = byCell.get(key) ?? [];
+    list.push(row);
+    byCell.set(key, list);
+  }
+  if (byCell.size === 0) return;
+  let nextTableIndex = 0;
+  const walkBlocks = (blocks: readonly BlockContent[]): void => {
+    for (const block of blocks) {
+      if (block.type === "table") {
+        const tableIndex = nextTableIndex;
+        nextTableIndex += 1;
+        for (const [rowIndex, tr] of block.rows.entries()) {
+          for (const [cellIndex, tc] of tr.cells.entries()) {
+            const vMerge = cellVMergeKind(tc);
+            if (vMerge !== undefined) {
+              const cellRows =
+                byCell.get(`${tableIndex}:${rowIndex}:${cellIndex}`) ?? [];
+              const occupied =
+                cellRows.some((row) => row.text !== "") ||
+                cellHasNestedBlock(tc.content);
+              for (const row of cellRows) {
+                row.cellVMerge = { kind: vMerge, occupied };
+              }
+            }
+            walkBlocks(tc.content);
+          }
+        }
+      } else if (block.type === "blockSdt" || block.type === "blockCustomXml") {
+        walkBlocks(block.content);
+      }
+    }
+  };
+  walkBlocks(document.package.document.content);
+};
+
+/**
+ * After removing a row that held an occupied `w:vMerge` continuation cell,
+ * an adjacent `restart` and empty `continue` cell in the same column merge
+ * back on accept, while any remaining occupied continuation cell stays split.
+ */
+const remergeVerticalContinuations = (table: Table): void => {
+  if (!table.cells.some((cell) => cell.vMerge === "continue")) return;
+  const byColumn = new Map<number, Cell[]>();
+  for (const cell of table.cells) {
+    const list = byColumn.get(cell.column) ?? [];
+    list.push(cell);
+    byColumn.set(cell.column, list);
+  }
+  const absorbed = new Set<Cell>();
+  for (const columnCells of byColumn.values()) {
+    columnCells.sort((left, right) => left.row - right.row);
+    let activeRestart: Cell | undefined;
+    for (const cell of columnCells) {
+      if (cell.vMerge === "restart") {
+        activeRestart = cell;
+      } else if (cell.vMerge === "continue" && activeRestart !== undefined) {
+        if (
+          cell.occupied !== true &&
+          cell.columnSpan === activeRestart.columnSpan &&
+          cell.row === activeRestart.row + activeRestart.rowSpan
+        ) {
+          activeRestart.rowSpan += cell.rowSpan;
+          absorbed.add(cell);
+        } else {
+          activeRestart = undefined;
+        }
+      } else {
+        activeRestart = undefined;
+      }
+    }
+  }
+  if (absorbed.size > 0) {
+    table.cells = table.cells.filter((cell) => !absorbed.has(cell));
+  }
+};
