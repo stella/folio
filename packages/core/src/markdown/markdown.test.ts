@@ -21,6 +21,7 @@ import type {
   Hyperlink,
   ListRendering,
   Paragraph,
+  ParagraphContent,
   Run,
   StyleDefinitions,
   TableCell,
@@ -1502,5 +1503,180 @@ describe("toMarkdown — a paragraph starting with a line break", () => {
       "paragraph",
     ]);
     expect(out).not.toContain("\n\\\n");
+  });
+});
+
+describe("toMarkdown — adjacent runs and links with equal formatting", () => {
+  const inlinePara = (content: ParagraphContent[]): Paragraph => ({
+    type: "paragraph",
+    content,
+  });
+  const link = (href: string, children: Run[]): Hyperlink => ({
+    type: "hyperlink",
+    href,
+    children,
+  });
+  const cellTable = (content: ParagraphContent[]): BlockContent => ({
+    type: "table",
+    rows: [
+      {
+        type: "tableRow",
+        cells: [
+          {
+            type: "tableCell",
+            formatting: { gridSpan: 2 },
+            content: [para([run("Header")])],
+          },
+        ],
+      },
+      {
+        type: "tableRow",
+        cells: [
+          { type: "tableCell", content: [inlinePara(content)] },
+          { type: "tableCell", content: [para([run("tail")])] },
+        ],
+      },
+    ],
+  });
+
+  test("joins adjacent equally formatted runs and keeps split links separate in a normal paragraph", () => {
+    expect(
+      md([
+        para([
+          run("Period", { italic: true }),
+          run(" schedule", { italic: true }),
+        ]),
+      ]),
+    ).toBe("*Period schedule*");
+    expect(
+      md([para([run("Bold", { bold: true }), run(" text", { bold: true })])]),
+    ).toBe("**Bold text**");
+    expect(
+      md([
+        para([
+          run("Both", { bold: true, italic: true }),
+          run(" marks", { bold: true, italic: true }),
+        ]),
+      ]),
+    ).toBe("***Both marks***");
+    expect(
+      md([
+        para([run("Old", { strike: true }), run(" words", { strike: true })]),
+      ]),
+    ).toBe("~~Old words~~");
+    // Split links in normal paragraphs stay separate so differing inline marks
+    // (such as monospace code spans or emphasis) do not collide in Markdown.
+    expect(
+      md([
+        inlinePara([
+          link("https://example.org", [run("Exam")]),
+          link("https://example.org", [run("ple")]),
+        ]),
+      ]),
+    ).toBe("[Exam](https://example.org)[ple](https://example.org)");
+    expect(
+      md([
+        inlinePara([
+          link("u:x", [run("foo", { fontFamily: { ascii: "Consolas" } })]),
+          link("u:x", [
+            run("bar", { fontFamily: { ascii: "Consolas" }, bold: true }),
+          ]),
+        ]),
+      ]),
+    ).toBe("[`foo`](u:x)[`bar`](u:x)");
+    // Links with different targets stay separate.
+    expect(
+      md([
+        inlinePara([
+          link("https://a.example", [run("A")]),
+          link("https://b.example", [run("B")]),
+        ]),
+      ]),
+    ).toBe("[A](https://a.example)[B](https://b.example)");
+  });
+
+  test("joins adjacent equally formatted runs and split links in a table cell", () => {
+    expect(
+      md([
+        cellTable([
+          run("Period", { italic: true }),
+          run(" schedule", { italic: true }),
+        ]),
+      ]),
+    ).toContain("<td><em>Period schedule</em></td>");
+    expect(
+      md([
+        cellTable([run("Bold", { bold: true }), run(" text", { bold: true })]),
+      ]),
+    ).toContain("<td><strong>Bold text</strong></td>");
+    expect(
+      md([
+        cellTable([
+          run("Both", { bold: true, italic: true }),
+          run(" marks", { bold: true, italic: true }),
+        ]),
+      ]),
+    ).toContain("<td><em><strong>Both marks</strong></em></td>");
+    expect(
+      md([
+        cellTable([
+          run("Old", { strike: true }),
+          run(" words", { strike: true }),
+        ]),
+      ]),
+    ).toContain("<td><s>Old words</s></td>");
+    expect(
+      md([
+        cellTable([
+          link("https://example.org", [run("Exam")]),
+          link("https://example.org", [run("ple")]),
+        ]),
+      ]),
+    ).toContain('<td><a href="https://example.org">Example</a></td>');
+  });
+
+  test("does not join across a tracked change, comment mark, or field", () => {
+    // Tracked change boundary in a table cell.
+    expect(
+      md([
+        cellTable([
+          run("A", { italic: true }),
+          {
+            type: "insertion",
+            info: { id: 1, author: "A" },
+            content: [run("B", { italic: true })],
+          },
+          run("C", { italic: true }),
+        ]),
+      ]),
+    ).toContain("<td><em>A</em><ins><em>B</em></ins><em>C</em></td>");
+
+    // Comment marker boundary in a table cell.
+    expect(
+      md([
+        cellTable([
+          run("A", { italic: true }),
+          { type: "commentRangeStart", id: 1 },
+          run("B", { italic: true }),
+          { type: "commentRangeEnd", id: 1 },
+        ]),
+      ]),
+    ).toContain("<td><em>A</em><em>B</em></td>");
+
+    // Field boundary in a table cell.
+    expect(
+      md([
+        cellTable([
+          run("A", { italic: true }),
+          {
+            type: "simpleField",
+            instruction: "PAGE",
+            fieldType: "PAGE",
+            content: [run("1", { italic: true })],
+          },
+          run("B", { italic: true }),
+        ]),
+      ]),
+    ).toContain("<td><em>A</em><em>1</em><em>B</em></td>");
   });
 });
