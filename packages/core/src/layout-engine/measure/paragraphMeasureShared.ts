@@ -243,6 +243,20 @@ export const measureFieldWidth = (
     ? checkboxSide(style) * getHorizontalScaleFactor(run.horizontalScale)
     : measureTextWidth(text, style);
 
+/** The width of a field on a line, from the text the line was measured at. */
+export const measuredLineFieldWidth = (
+  run: FieldRun,
+  measured: MeasuredFieldText | undefined,
+): number => {
+  if (measured === undefined) {
+    return measureFieldWidth(run, run.fallback ?? "");
+  }
+  return measureFieldWidth(
+    run,
+    measured.type === "fixed" ? measured.text : measured.measureText,
+  );
+};
+
 /**
  * Check if a run is a math equation run
  */

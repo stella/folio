@@ -8,6 +8,7 @@
  * coordinates and returns the PM position at the click point.
  */
 
+import { lineFieldText } from "../../fields/paintedFieldText";
 import {
   onlyEndShown,
   type PreviewTextRun,
@@ -26,6 +27,7 @@ import {
 } from "../../layout-engine/measure/measureHelpers";
 import { measurePositionedRun } from "../../layout-engine/measure/measureProvider";
 import type { FontStyle } from "../../layout-engine/measure/measureTypes";
+import { measuredLineFieldWidth } from "../../layout-engine/measure/paragraphMeasureShared";
 import type {
   MeasuredLine,
   ParagraphBlock,
@@ -253,6 +255,8 @@ function findCharacterInLine({
     return { charOffset: 0, pmPosition: pmStart };
   }
 
+  const fields = lineFieldText(block, line);
+
   // Walk through runs measuring each one
   let currentX = 0;
   let currentCharOffset = 0;
@@ -311,6 +315,22 @@ function findCharacterInLine({
       }
 
       currentX = runEndX;
+      currentCharOffset += 1;
+      continue;
+    }
+
+    // A field is one piece of the document: a click lands at its nearer end.
+    if (run.kind === "field") {
+      const width = measuredLineFieldWidth(run, fields.get(run));
+      if (adjustedX <= currentX + width) {
+        return adjustedX < currentX + width / 2
+          ? { charOffset: currentCharOffset, pmPosition: positionIn(run, 0) }
+          : {
+              charOffset: currentCharOffset + 1,
+              pmPosition: run.pmEnd ?? positionIn(run, 1),
+            };
+      }
+      currentX += width;
       currentCharOffset += 1;
       continue;
     }
@@ -584,6 +604,7 @@ export function positionToX(
 
       // Calculate X by walking through runs
       const runs = sliceRunsForLine(block, line);
+      const fields = lineFieldText(block, line);
       let x = 0;
       let charsProcessed = 0;
 
@@ -607,6 +628,12 @@ export function positionToX(
             return { x: x + run.width, lineIndex };
           }
           x += run.width;
+          charsProcessed += 1;
+        } else if (run.kind === "field") {
+          if (offsetInLine <= charsProcessed) {
+            return { x, lineIndex };
+          }
+          x += measuredLineFieldWidth(run, fields.get(run));
           charsProcessed += 1;
         } else if (run.kind === "lineBreak") {
           if (offsetInLine <= charsProcessed) {

@@ -18,6 +18,7 @@ import type { EditorView } from "prosemirror-view";
 import {
   isPaintedAsOnePiece,
   positionBesideSpan,
+  spanEdges,
   spanHoldsCaret,
   spanTextOffset,
 } from "../../internal/paintedSpan";
@@ -334,11 +335,10 @@ const paintedLineEdges = (
   for (const span of Array.from(
     lineEl.querySelectorAll<HTMLElement>(PM_SPAN_SELECTOR),
   )) {
-    const spanStart = readPaintedStart(span);
-    const spanEnd = readPaintedEnd(span);
-    if (spanStart === undefined || spanEnd === undefined) continue;
-    start = Math.min(start, spanStart);
-    end = Math.max(end, spanEnd);
+    const edges = spanEdges(span);
+    if (edges === undefined) continue;
+    start = Math.min(start, edges.start);
+    end = Math.max(end, edges.end);
   }
   return Number.isFinite(start) && Number.isFinite(end) ? { start, end } : null;
 };
