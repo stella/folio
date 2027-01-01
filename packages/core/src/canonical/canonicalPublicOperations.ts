@@ -8150,10 +8150,24 @@ export class CanonicalPublicOperations {
     };
     const retiredOnto = (
       member: AdmittedOperation,
+      doc: Document,
       ranBefore: (id: string) => boolean = (id) => appliedById.has(id),
     ) => {
       const retirement = retirementBefore(member)?.operation;
-      return retirement?.type === "deleteBlock" && ranBefore(retirement.id)
+      if (
+        retirement?.type !== "deleteBlock" ||
+        !ranBefore(retirement.id) ||
+        member.operation.type !== "insertAfterBlock"
+      )
+        return undefined;
+      const locate = (id: string) =>
+        locateParagraphThroughTextBoxes(doc, story, id)?.paragraph;
+      const predecessor = locate(member.operation.blockId);
+      const target = locate(retirement.blockId);
+      return predecessor !== undefined &&
+        target !== undefined &&
+        markGoesWhenAccepted(predecessor.pPrMark) &&
+        !markGoesWhenAccepted(target.pPrMark)
         ? retirement.blockId
         : undefined;
     };
@@ -8200,7 +8214,7 @@ export class CanonicalPublicOperations {
             inputIndices.get(operation.id) ??
             panic("A batch operation lost its input index."),
           resolvedOperation,
-          retiredOnto: retiredOnto(resolvedOperation),
+          retiredOnto: retiredOnto(resolvedOperation, sourceDocument),
         }),
       });
       const splitFollower = insertionAfterSplit.get(resolvedOperation);
@@ -9095,12 +9109,13 @@ export class CanonicalPublicOperations {
         // this group in the same window.
         const ranBefore = (id: string) =>
           appliedById.has(id) || replayedIds.has(id);
-        const target = retiredOnto(first.resolvedOperation, ranBefore);
+        const retired = (item: AdmittedOperation) =>
+          retiredOnto(item, admissionDocument, ranBefore);
+        const target = retired(first.resolvedOperation);
         const anchor: InsertionAnchor =
           target !== undefined &&
           partners.every(
-            (partner) =>
-              retiredOnto(partner.resolvedOperation, ranBefore) === target,
+            (partner) => retired(partner.resolvedOperation) === target,
           )
             ? { type: "paragraph", at: { type: "after", blockId: target } }
             : replayAnchorOf(first.resolvedOperation);
