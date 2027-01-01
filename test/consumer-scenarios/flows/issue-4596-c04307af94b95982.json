@@ -1,5 +1,6 @@
 {
   "version": 1,
+  "title": "#4596: direct table deletion and insertion beside deleted table stay in request order [1e95452be66cecb7]",
   "kind": "collisions",
   "generation": "targeted",
   "fixture": "directNumbered",

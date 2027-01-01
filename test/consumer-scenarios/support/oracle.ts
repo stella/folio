@@ -1047,6 +1047,18 @@ type ModelRow = {
    */
   emptyJoinSource?: boolean;
   /**
+   * When `deletedContentIds` was supplied by the pre-state capture, whether
+   * this row holds pending-deleted content (as opposed to live non-text
+   * content such as a page break, text box, bookmark, image, or footnote mark).
+   */
+  deletedContent?: boolean;
+  /**
+   * Whether live non-text content (such as a page break, bookmark, image,
+   * text box, or footnote mark) runs through this ghost row along a pending
+   * join, without carrying live words that would make the survivor unmodelled.
+   */
+  liveContentJoins?: boolean;
+  /**
    * A block the reviewer still lists but the resolved pre-state does not
    * hold: nothing read from that pre-state describes it.
    */
@@ -1353,6 +1365,8 @@ export type JoinSources =
        * identity. Another author's deletion of it is an ordinary one.
        */
       addedAfterIds?: ReadonlySet<string>;
+      /** Paragraphs inside standalone text boxes whose host mark joins on. */
+      joiningTextBoxIds?: ReadonlySet<string>;
     }
   | {
       type: "live";
@@ -1360,6 +1374,8 @@ export type JoinSources =
       deletedContentIds?: ReadonlySet<string>;
       markInsertedIds: ReadonlySet<string>;
       goWhole: ReadonlySet<string>;
+      /** Paragraphs inside standalone text boxes whose host mark joins on. */
+      joiningTextBoxIds?: ReadonlySet<string>;
     }
   | { type: "assumed" };
 
@@ -1438,15 +1454,48 @@ const typedInline = (value: unknown): value is { type: string } =>
  * deletion, a zero-width marker, or an insertion whose content is all
  * pending removal, as words a later deletion took back are.
  */
-const removedOnAcceptance = (inline: { type: string }): boolean => {
+const rangedCommentIdsIn = (
+  inlines: readonly { type: string }[],
+): ReadonlySet<number> => {
+  const ids = new Set<number>();
+  const walk = (items: readonly unknown[]): void => {
+    for (const item of items) {
+      if (!typedInline(item)) continue;
+      if (
+        item.type === "commentRangeStart" ||
+        item.type === "commentRangeEnd"
+      ) {
+        const id: unknown = Reflect.get(item, "id");
+        if (typeof id === "number") ids.add(id);
+      } else {
+        const content: unknown = Reflect.get(item, "content");
+        if (Array.isArray(content)) walk(content);
+      }
+    }
+  };
+  walk(inlines);
+  return ids;
+};
+
+const removedOnAcceptance = (
+  inline: { type: string },
+  rangedCommentIds: ReadonlySet<number>,
+): boolean => {
   if (inline.type === "deletion" || ZERO_WIDTH_INLINES.has(inline.type))
     return true;
+  if (inline.type === "commentReference") {
+    const id: unknown = Reflect.get(inline, "id");
+    return typeof id === "number" && rangedCommentIds.has(id);
+  }
   if (inline.type !== "insertion") return false;
   const content: unknown = Reflect.get(inline, "content");
   return (
     Array.isArray(content) &&
     content.length > 0 &&
-    content.every((child) => typedInline(child) && removedOnAcceptance(child))
+    content.every(
+      (child) =>
+        typedInline(child) && removedOnAcceptance(child, rangedCommentIds),
+    )
   );
 };
 
@@ -1471,7 +1520,7 @@ const insertedBy = (inline: unknown, author: string): boolean => {
 const markedJoinSourcesOf = async (
   bytes: Uint8Array,
   author?: string,
-): Promise<JoinSources> => {
+): Promise<Extract<JoinSources, { type: "marked" }>> => {
   const ids = new Set<string>();
   const emptyIds = new Set<string>();
   const deletedContentIds = new Set<string>();
@@ -1514,10 +1563,13 @@ const markedJoinSourcesOf = async (
   };
   visitBlocks(parsed.package.document.content);
   visitParsedParagraphs(parsed, (paragraph) => {
+    const rangedCommentIds = rangedCommentIdsIn(paragraph.content);
     if (
       paragraph.paraId !== undefined &&
       paragraph.content.some(({ type }) => !ZERO_WIDTH_INLINES.has(type)) &&
-      paragraph.content.every(removedOnAcceptance)
+      paragraph.content.every((inline) =>
+        removedOnAcceptance(inline, rangedCommentIds),
+      )
     )
       deletedContentIds.add(paragraph.paraId);
     if (
@@ -1602,6 +1654,7 @@ export const modelOf = (
   let previous: string | undefined;
   // Blocks whose mark accepting removes, waiting for the block they run into.
   let joining = false;
+  let liveNonTextJoining = false;
   let joiningSources: Row[] = [];
   for (const [liveIndex, row] of live.entries()) {
     // A text box's paragraphs are listed right after the paragraph it is
@@ -1621,6 +1674,13 @@ export const modelOf = (
           ...survivor.pre,
           ...(row.table !== undefined && { table: row.table }),
         };
+        if (
+          joinSources.type !== "assumed" &&
+          joinSources.joiningTextBoxIds?.has(row.id) === true
+        ) {
+          survivor.liveContentJoins = true;
+          liveNonTextJoining = true;
+        }
         if (joining) {
           survivor.pendingJoin = true;
           const sources = joiningSources;
@@ -1643,9 +1703,12 @@ export const modelOf = (
           });
         }
       }
-      joining = false;
-      joiningSources = [];
-      previous = row.id;
+      if (!inTextBox.has(row.id)) {
+        joining = false;
+        liveNonTextJoining = false;
+        joiningSources = [];
+        previous = row.id;
+      }
       continue;
     }
     known.add(row.id);
@@ -1676,6 +1739,22 @@ export const modelOf = (
     ghost.pendingDeletion = true;
     if (isEmptyPendingDeleted(joinSources, row.id))
       ghost.emptyJoinSource = true;
+    if (
+      joinSources.type !== "assumed" &&
+      joinSources.deletedContentIds !== undefined
+    )
+      ghost.deletedContent = joinSources.deletedContentIds.has(row.id);
+    // Live non-text content (page break, bookmark, image, text box, footnote
+    // mark) runs on into the following paragraph without carrying live words.
+    if (!joinsOnAccept(joinSources, row.id)) {
+      liveNonTextJoining = false;
+    } else if (
+      ghost.emptyJoinSource !== true &&
+      ghost.deletedContent === false
+    ) {
+      liveNonTextJoining = true;
+    }
+    if (liveNonTextJoining) ghost.liveContentJoins = true;
     // Words joining a later block run on through it: what lands beside it
     // decides where they stop.
     if (joining) ghost.pendingJoin = true;
@@ -1693,6 +1772,8 @@ export const modelOf = (
         row.pendingDeletion = true;
         if (isEmptyPendingDeleted(joinSources, row.pre.id))
           row.emptyJoinSource = true;
+        if (joinSources.deletedContentIds !== undefined)
+          row.deletedContent = joinSources.deletedContentIds.has(row.pre.id);
       }
   return model;
 };
@@ -3068,7 +3149,12 @@ const textBoxRowsOf = (model: Model, row: ModelRow): ModelRow[] => {
     // The paragraph holding the drawing can have no text and be absent
     // from the rows. Its box does not belong to the preceding paragraph.
     const anchor = candidate.pre && model.textBoxAnchors?.get(candidate.pre.id);
-    if (anchor && anchor.holder !== row.pre?.id) break;
+    if (
+      anchor &&
+      anchor.holder !== row.pre?.id &&
+      !(anchor.holder === null && candidate.liveContentJoins === true)
+    )
+      break;
     rows.push(candidate);
   }
   return rows;
@@ -3163,6 +3249,29 @@ const nextInContainer = (model: Model, row: ModelRow): ModelRow | undefined => {
 };
 
 /**
+ * Whether a non-empty paragraph going whole stands strictly between `row` and
+ * `next` in `model.rows`: such a paragraph parts an empty pending-deleted
+ * paragraph from `next` unless live words run into `row`.
+ */
+const hasDeletedWordsBetween = (
+  model: Model,
+  row: ModelRow,
+  next: ModelRow,
+): boolean => {
+  const start = model.rows.indexOf(row);
+  const end = model.rows.indexOf(next);
+  if (start < 0 || end <= start + 1) return false;
+  return model.rows
+    .slice(start + 1, end)
+    .some(
+      (between) =>
+        between.pendingDeletion === true &&
+        between.emptyJoinSource !== true &&
+        between.deletedContent !== false,
+    );
+};
+
+/**
  * The paragraph a table inserted after `row` follows: the one a pending join
  * from an empty `row` leaves, when that paragraph keeps words of its own;
  * `row` itself otherwise. Other blocks the reader lists but accepting removes go
@@ -3171,7 +3280,15 @@ const nextInContainer = (model: Model, row: ModelRow): ModelRow | undefined => {
 const pastEmptyJoin = (model: Model, row: ModelRow): ModelRow => {
   if (row.emptyJoinSource !== true) return row;
   const next = nextInContainer(model, row);
-  return next !== undefined && next.text.length > 0 ? next : row;
+  if (
+    next === undefined ||
+    next.text.length === 0 ||
+    (row.pendingJoin !== true &&
+      row.liveContentJoins !== true &&
+      hasDeletedWordsBetween(model, row, next))
+  )
+    return row;
+  return next;
 };
 
 /**
@@ -3183,11 +3300,33 @@ const pastEmptyJoin = (model: Model, row: ModelRow): ModelRow => {
 const pastWordlessJoin = (model: Model, row: ModelRow): ModelRow => {
   if (
     row.emptyJoinSource !== true &&
-    !(row.pendingDeletion === true && row.pendingJoin === true)
+    !(
+      row.pendingDeletion === true &&
+      (row.pendingJoin === true || row.liveContentJoins === true)
+    )
   )
     return row;
   const next = nextInContainer(model, row);
-  return next !== undefined && next.text.length > 0 ? next : row;
+  if (
+    next === undefined ||
+    next.text.length === 0 ||
+    (row.pendingJoin !== true &&
+      row.liveContentJoins !== true &&
+      hasDeletedWordsBetween(model, row, next))
+  )
+    return row;
+  // A block already inserted between `row` and `next` by this batch stops the
+  // join there (`endsAt`), so an insertion after `row` lands right after it.
+  if (row.liveContentJoins === true) {
+    const start = model.rows.indexOf(row);
+    const end = model.rows.indexOf(next);
+    const inserted = [
+      ...model.rows.slice(start, end).flatMap((between) => between.after),
+      ...next.before,
+    ].at(-1);
+    if (inserted !== undefined) return inserted;
+  }
+  return next;
 };
 
 /**
@@ -3201,7 +3340,15 @@ const pastWordlessJoin = (model: Model, row: ModelRow): ModelRow => {
  */
 const pastEmptiedJoinBefore = (model: Model, row: ModelRow): ModelRow => {
   if (row.emptyJoinSource !== true) return row;
-  return nextInContainer(model, row) ?? row;
+  const next = nextInContainer(model, row);
+  if (
+    next === undefined ||
+    (row.pendingJoin !== true &&
+      row.liveContentJoins !== true &&
+      hasDeletedWordsBetween(model, row, next))
+  )
+    return row;
+  return next;
 };
 
 /**
@@ -3388,7 +3535,9 @@ const suggestedBeforePendingJoin = (model: Model, named: ModelRow): boolean => {
   if (model.joinSourceIds.has(named.pre.id)) return true;
   const previous = model.rows
     .slice(0, model.rows.indexOf(named))
-    .findLast((row) => row.text.length > 0);
+    .findLast(
+      (row) => row.text.length > 0 && !model.inTextBox?.has(row.pre?.id ?? ""),
+    );
   return (
     previous?.pre !== undefined && model.joinSourceIds.has(previous.pre.id)
   );
@@ -3664,12 +3813,29 @@ const gapOf = (
     const previous = model.rows[earlier];
     if (!previous || previous.pendingJoin)
       return { gap: at.before, bordering: at };
+    if (
+      previous.liveContentJoins &&
+      model.inTextBox?.has(previous.pre?.id ?? "") === true
+    ) {
+      continue;
+    }
     // A block already inserted after a disappearing row still stands in
     // the gap. A later insertion before the follower goes after that block.
     if (previous.after.length > 0 || !goesWhole(previous))
       return { gap: previous.after, bordering: previous };
     if (
-      previous.emptyJoinSource &&
+      (previous.emptyJoinSource ||
+        (previous.liveContentJoins &&
+          (previous.deletedContent !== true ||
+            model.rows
+              .slice(0, earlier)
+              .some(
+                (head) =>
+                  head.liveContentJoins === true &&
+                  head.emptyJoinSource !== true &&
+                  head.deletedContent !== true &&
+                  model.inTextBox?.has(head.pre?.id ?? "") !== true,
+              )))) &&
       sameContainer(previous.pre?.table, at.pre?.table)
     ) {
       at = previous;
@@ -6336,6 +6502,37 @@ export const liveTextBoxParagraphIds = (
   return ids;
 };
 
+/** Paragraphs inside standalone text boxes whose host paragraph mark joins on. */
+const joiningTextBoxParagraphIds = (
+  reviewer: Reviewer,
+  story: Story,
+): Set<string> => {
+  const ids = new Set<string>();
+  const snapshot = reviewer.snapshotStory(story);
+  if (snapshot === null) return ids;
+  sourceDocumentOf(snapshot).descendants((node) => {
+    if (node.type.name !== "textBox") return true;
+    if (node.attrs["_docxPlacement"] !== "standalone") return false;
+    const host = node.attrs["_docxHostParagraph"] as
+      | { pPrMark?: { kind?: string; deletion?: unknown } | null }
+      | null
+      | undefined;
+    const mark = host?.pPrMark;
+    if (
+      mark == null ||
+      (!JOINING_MARK_KINDS.has(mark.kind ?? "") && mark.deletion === undefined)
+    )
+      return false;
+    node.descendants((child) => {
+      if (child.type.name !== "paragraph") return;
+      const { paraId } = expectParagraphAttrs(child);
+      if (typeof paraId === "string") ids.add(paraId);
+    });
+    return false;
+  });
+  return ids;
+};
+
 /**
  * Capture the first marked offset and final marked paragraph of each live comment.
  * For each text-box paragraph, the live paragraph its box is drawn in and
@@ -6979,6 +7176,7 @@ export const capture = async (
         deletedContentIds: wordsDeletedIds(reviewer),
         markInsertedIds: markInsertedIds(reviewer, story),
         goWhole: blanksGoingWhole(rows, markDeletedIds(reviewer)),
+        joiningTextBoxIds: joiningTextBoxParagraphIds(reviewer, story),
       },
       numberingSource: {
         type: "live",
@@ -7051,7 +7249,10 @@ export const capture = async (
     rows: withLiveMintedIds(accepted.rows, liveRows),
     resolvedStory: accepted.story,
     liveRows,
-    joinSources: await markedJoinSourcesOf(bytes, editable.author),
+    joinSources: {
+      ...(await markedJoinSourcesOf(bytes, editable.author)),
+      joiningTextBoxIds: joiningTextBoxParagraphIds(reviewer, story),
+    },
     numberingSource: {
       type: "package",
       bytes: accepted.bytes,
@@ -7074,6 +7275,10 @@ export const capture = async (
       : {}),
     ...(resolvedStates ? { resolvedStates } : {}),
     ...context,
+    targets: {
+      ...context.targets,
+      inTextBox: liveTextBoxParagraphIds(reviewer, story),
+    },
   };
 };
 
@@ -7268,7 +7473,23 @@ export const assertRequestedOutcome = async (
         ? insertedParagraph(operation)
         : "table";
     const anchor = insertionAnchor(model, named, "after", block);
-    return anchor === named ? undefined : anchor.pre?.id;
+    if (anchor === named) return undefined;
+    // An earlier insertion before `anchor` that stays between `named` and
+    // `anchor` stops the join there (`endsAt`), so this insertion must replay
+    // after it rather than jumping ahead to after `anchor`.
+    if (
+      named.liveContentJoins === true &&
+      anchor.pre !== undefined &&
+      outcome.applied
+        .slice(0, outcome.applied.indexOf(operation))
+        .some(
+          (earlier) =>
+            earlier.type === "insertBeforeBlock" &&
+            earlier["blockId"] === anchor.pre?.id,
+        )
+    )
+      return undefined;
+    return anchor.pre?.id;
   };
   const replayOperations = sequentialGroups({
     applied: outcome.applied,
@@ -7283,6 +7504,7 @@ export const assertRequestedOutcome = async (
           rows: pre.liveRows,
           markDeleted: pre.joinSources.ids,
           wordsDeleted: pre.joinSources.deletedContentIds ?? new Set(),
+          emptyIds: pre.joinSources.emptyIds,
         }),
       }),
     ...(pre.joinSources.type === "live" && {

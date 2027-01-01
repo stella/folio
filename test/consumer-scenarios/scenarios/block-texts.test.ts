@@ -2,11 +2,16 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
+  pendingJoinTargets,
+  sequentialGroups,
+} from "../support/batch-replay-order.ts";
+import {
   openReviewer,
   plainDocument,
   type ReviewerEngine,
 } from "../support/documents.ts";
 import {
+  capture,
   compareWithModel,
   expectOperation,
   modelOf,
@@ -497,4 +502,500 @@ test("a signature table after a pending-deleted paragraph in suggested mode foll
     ...withoutWordsTable.slice(thirdPosWords + 1),
   ];
   assert.notDeepEqual(compareWithModel(withWordsModel, behindThird), []);
+});
+
+test("an emptied pending-deleted paragraph separated from the next live paragraph by deleted words does not cross it", async () => {
+  const pre: Row[] = [{ id: "C", text: "Third.", kind: "paragraph" }];
+  const live: Row[] = [
+    { id: "A", text: "", kind: "paragraph" },
+    { id: "D", text: "", kind: "paragraph" },
+    { id: "C", text: "Third.", kind: "paragraph" },
+  ];
+  const afterA = {
+    id: "after-a",
+    type: "insertAfterBlock",
+    blockId: "A",
+    text: "New.",
+  } as const;
+  const model = modelOf(pre, live, {
+    type: "marked",
+    ids: new Set(["A", "D"]),
+    emptyIds: new Set(["A"]),
+    deletedContentIds: new Set(["D"]),
+  });
+  model.mode = "tracked-changes";
+  model.listed = [afterA];
+  model.replaying = afterA.id;
+  expectOperation(model, afterA);
+
+  // Green: New. stays before C (beside A).
+  assert.deepEqual(compareWithModel(model, textsOf(["New.", "Third."])), []);
+  // Red: leaping past D and C puts New. after Third.
+  assert.notDeepEqual(compareWithModel(model, textsOf(["Third.", "New."])), []);
+
+  // Also verify against the real product: emptied A, deleted-words D, live C.
+  const reviewer = await openReviewer(await plainDocument());
+  const [first, second, third] = reviewer.getContent();
+  assert.ok(first && second && third);
+  reviewer.applyOperations(
+    [{ id: "del-a", type: "deleteBlock", blockId: first.id }],
+    {
+      snapshot: reviewer.snapshot(),
+      mode: "tracked-changes",
+      undefinedReferences: "refuse",
+    },
+  );
+  for (const ch of reviewer.getChanges()) {
+    if (ch.type === "deletion" && ch.text.length > 0) {
+      reviewer.acceptChange(ch.id);
+    }
+  }
+  reviewer.applyOperations(
+    [{ id: "del-d", type: "deleteBlock", blockId: second.id }],
+    {
+      snapshot: reviewer.snapshot(),
+      mode: "tracked-changes",
+      undefinedReferences: "refuse",
+    },
+  );
+  const res = reviewer.applyOperations(
+    [
+      {
+        id: "real-after-a",
+        type: "insertAfterBlock",
+        blockId: first.id,
+        text: "New.",
+      },
+    ],
+    {
+      snapshot: reviewer.snapshot(),
+      mode: "tracked-changes",
+      undefinedReferences: "refuse",
+    },
+  );
+  assert.deepEqual(
+    res.applied.map((entry) => entry.id),
+    ["real-after-a"],
+  );
+  const liveTexts = rowsOf(reviewer).map((entry) => entry.text);
+  assert.ok(
+    liveTexts.indexOf("New.") > 0 &&
+      liveTexts.indexOf("New.") < liveTexts.indexOf(third.text),
+  );
+});
+
+test("live non-text content (page break) before E crosses D in oracle and batch-replay-order", () => {
+  const pre: Row[] = [{ id: "L", text: "L", kind: "paragraph" }];
+  const live: Row[] = [
+    { id: "PB", text: "", kind: "paragraph" },
+    { id: "E", text: "", kind: "paragraph" },
+    { id: "D", text: "", kind: "paragraph" },
+    { id: "L", text: "L", kind: "paragraph" },
+  ];
+  const markDeleted = new Set(["PB", "E", "D"]);
+  const emptyIds = new Set(["E"]);
+  const deletedContentIds = new Set(["D"]);
+
+  const replay = (
+    ops: readonly (
+      | { id: string; type: "insertAfterBlock"; blockId: string; text: string }
+      | { id: string; type: "insertBeforeBlock"; blockId: string; text: string }
+    )[],
+  ) => {
+    const model = modelOf(pre, live, {
+      type: "marked",
+      ids: markDeleted,
+      emptyIds,
+      deletedContentIds,
+    });
+    model.mode = "tracked-changes";
+    const ordered = sequentialGroups({
+      applied: ops,
+      preRows: pre,
+      liveRows: live,
+      mode: "tracked-changes",
+      joinsInto: pendingJoinTargets({
+        rows: live,
+        markDeleted,
+        wordsDeleted: deletedContentIds,
+        emptyIds,
+      }),
+    }).flat();
+    model.listed = [...ops];
+    for (const op of ordered) {
+      model.replaying = op.id;
+      expectOperation(model, op);
+    }
+    return model;
+  };
+
+  // 1. after E -> L, n0 (n0, L is red).
+  const afterE = replay([
+    { id: "n0", type: "insertAfterBlock", blockId: "E", text: "n0" },
+  ]);
+  assert.deepEqual(compareWithModel(afterE, textsOf(["L", "n0"])), []);
+  assert.notDeepEqual(compareWithModel(afterE, textsOf(["n0", "L"])), []);
+
+  // 2. after L (n0) and after E (n1) -> L, n0, n1 (n1, L, n0 is red).
+  const afterLAndE = replay([
+    { id: "n0", type: "insertAfterBlock", blockId: "L", text: "n0" },
+    { id: "n1", type: "insertAfterBlock", blockId: "E", text: "n1" },
+  ]);
+  assert.deepEqual(
+    compareWithModel(afterLAndE, textsOf(["L", "n0", "n1"])),
+    [],
+  );
+  assert.notDeepEqual(
+    compareWithModel(afterLAndE, textsOf(["n1", "L", "n0"])),
+    [],
+  );
+
+  // 3. before L (n0) and before PB (n1) -> n0, n1, L (n1, n0, L is red).
+  const beforeLAndPb = replay([
+    { id: "n0", type: "insertBeforeBlock", blockId: "L", text: "n0" },
+    { id: "n1", type: "insertBeforeBlock", blockId: "PB", text: "n1" },
+  ]);
+  assert.deepEqual(
+    compareWithModel(beforeLAndPb, textsOf(["n0", "n1", "L"])),
+    [],
+  );
+  assert.notDeepEqual(
+    compareWithModel(beforeLAndPb, textsOf(["n1", "n0", "L"])),
+    [],
+  );
+});
+
+test("[E, page break, L]: before L crosses live page break to share the gap before E", () => {
+  const pre: Row[] = [{ id: "L", text: "L", kind: "paragraph" }];
+  const live: Row[] = [
+    { id: "E", text: "", kind: "paragraph" },
+    { id: "PB", text: "", kind: "paragraph" },
+    { id: "L", text: "L", kind: "paragraph" },
+  ];
+  const markDeleted = new Set(["E", "PB"]);
+  const emptyIds = new Set(["E"]);
+  const deletedContentIds = new Set<string>();
+  const ops = [
+    { id: "n0", type: "insertBeforeBlock", blockId: "L", text: "n0" },
+    { id: "n1", type: "insertBeforeBlock", blockId: "E", text: "n1" },
+  ] as const;
+
+  const model = modelOf(pre, live, {
+    type: "marked",
+    ids: markDeleted,
+    emptyIds,
+    deletedContentIds,
+  });
+  model.mode = "tracked-changes";
+  const ordered = sequentialGroups({
+    applied: ops,
+    preRows: pre,
+    liveRows: live,
+    mode: "tracked-changes",
+    joinsInto: pendingJoinTargets({
+      rows: live,
+      markDeleted,
+      wordsDeleted: deletedContentIds,
+      emptyIds,
+    }),
+  }).flat();
+  model.listed = [...ops];
+  for (const op of ordered) {
+    model.replaying = op.id;
+    expectOperation(model, op);
+  }
+  // Right result: n0, n1, L. Stopping before L (as 93c973ae1 did) gives n1, n0, L (red).
+  assert.deepEqual(compareWithModel(model, textsOf(["n0", "n1", "L"])), []);
+  assert.notDeepEqual(compareWithModel(model, textsOf(["n1", "n0", "L"])), []);
+});
+
+test("suggested before L in [E, box, L] and [J, box, L] crosses standalone joining text box", () => {
+  // (a1) [E, box, L]: n0 crosses box and E to land first; main/91321e1eb order is red.
+  const preE: Row[] = [
+    { id: "E", text: "", kind: "paragraph" },
+    { id: "BOX", text: "Box words.", kind: "paragraph" },
+    { id: "L", text: "L", kind: "paragraph" },
+  ];
+  const op = {
+    id: "n0",
+    type: "insertBeforeBlock",
+    blockId: "L",
+    text: "n0",
+  } as const;
+  const inTextBox = new Set(["BOX"]);
+  const modelE = modelOf(
+    preE,
+    preE,
+    {
+      type: "live",
+      markDeletedIds: new Set(["E"]),
+      deletedContentIds: new Set(),
+      markInsertedIds: new Set(),
+      goWhole: new Set(["E"]),
+      joiningTextBoxIds: new Set(["BOX"]),
+    },
+    inTextBox,
+  );
+  modelE.inTextBox = inTextBox;
+  modelE.mode = "suggested";
+  modelE.listed = [op];
+  modelE.replaying = op.id;
+  expectOperation(modelE, op);
+  assert.deepEqual(
+    compareWithModel(modelE, textsOf(["n0", "Box words.", "L"])),
+    [],
+  );
+  assert.notDeepEqual(
+    compareWithModel(modelE, textsOf(["Box words.", "n0", "L"])),
+    [],
+  );
+
+  // (a2) [J, box, L]: suggestedBeforePendingJoin skips BOX and sees J's pending join.
+  const preJ: Row[] = [
+    { id: "J", text: "J", kind: "paragraph" },
+    { id: "BOX", text: "Box words.", kind: "paragraph" },
+    { id: "L", text: "L", kind: "paragraph" },
+  ];
+  const modelJ = modelOf(
+    preJ,
+    preJ,
+    {
+      type: "live",
+      markDeletedIds: new Set(["J"]),
+      deletedContentIds: new Set(),
+      markInsertedIds: new Set(),
+      goWhole: new Set(),
+      joiningTextBoxIds: new Set(["BOX"]),
+    },
+    inTextBox,
+  );
+  modelJ.inTextBox = inTextBox;
+  modelJ.mode = "suggested";
+  modelJ.listed = [op];
+  modelJ.replaying = op.id;
+  expectOperation(modelJ, op);
+  assert.ok(modelJ.unmodelled.length > 0);
+});
+
+test("tracked [box(del), E, D, L] before L + after E places n1 right after n0 before L", () => {
+  const pre: Row[] = [
+    { id: "L", text: "L", kind: "paragraph" },
+    { id: "BOX", text: "", kind: "paragraph" },
+  ];
+  const live: Row[] = [
+    { id: "BOX", text: "", kind: "paragraph" },
+    { id: "E", text: "", kind: "paragraph" },
+    { id: "D", text: "", kind: "paragraph" },
+    { id: "L", text: "L", kind: "paragraph" },
+  ];
+  const inTextBox = new Set(["BOX"]);
+  const ops = [
+    { id: "n0", type: "insertBeforeBlock", blockId: "L", text: "n0" },
+    { id: "n1", type: "insertAfterBlock", blockId: "E", text: "n1" },
+  ] as const;
+  const model = modelOf(
+    pre,
+    live,
+    {
+      type: "marked",
+      ids: new Set(["HOST", "E", "D"]),
+      emptyIds: new Set(["E"]),
+      deletedContentIds: new Set(["BOX", "D"]),
+      joiningTextBoxIds: new Set(["BOX"]),
+    },
+    inTextBox,
+  );
+  model.inTextBox = inTextBox;
+  model.mode = "tracked-changes";
+  model.listed = [...ops];
+  model.replaying = "n0";
+  expectOperation(model, ops[0]);
+  model.replaying = "n1";
+  expectOperation(model, ops[1]);
+  assert.deepEqual(compareWithModel(model, textsOf(["n0", "n1", "L"])), []);
+  // Wrong orders turn red.
+  assert.notDeepEqual(compareWithModel(model, textsOf(["n0", "L", "n1"])), []);
+  assert.notDeepEqual(compareWithModel(model, textsOf(["n1", "n0", "L"])), []);
+});
+
+test("ranged comment ending in a deleted paragraph goes whole while a live point comment beside it stays live", async () => {
+  // Case 1: ranged comment starting in A and ending in deleted B -> B goes whole;
+  // insertAfter(B) stays before C (and the old product's placement after C is red).
+  {
+    const reviewer = await openReviewer(await plainDocument(), "canonical");
+    const [first] = rowsOf(reviewer);
+    assert.ok(first);
+    reviewer.applyOperations(
+      [
+        {
+          id: "cross-comment",
+          type: "commentOnBlock",
+          blockId: first.id,
+          quote: first.text,
+          comment: { text: "Spans A to B" },
+        },
+      ],
+      {
+        snapshot: reviewer.snapshot(),
+        mode: "direct",
+        undefinedReferences: "refuse",
+      },
+    );
+    reviewer.applyOperations(
+      [
+        {
+          id: "split-a",
+          type: "splitBlock",
+          blockId: first.id,
+          offset: Math.floor(first.text.length / 2),
+        },
+      ],
+      {
+        snapshot: reviewer.snapshot(),
+        mode: "direct",
+        undefinedReferences: "refuse",
+      },
+    );
+    const [head, tail, next] = rowsOf(reviewer);
+    assert.ok(head && tail && next);
+    reviewer.applyOperations(
+      [{ id: "del-b", type: "deleteBlock", blockId: tail.id }],
+      {
+        snapshot: reviewer.snapshot(),
+        mode: "tracked-changes",
+        undefinedReferences: "refuse",
+      },
+    );
+    const pre = await capture(reviewer, "tracked-changes");
+    assert.equal(pre.joinSources.type, "marked");
+    assert.equal(pre.joinSources.deletedContentIds.has(tail.id), true);
+
+    const op = {
+      id: "ins-after-b",
+      type: "insertAfterBlock",
+      blockId: tail.id,
+      text: "Inserted",
+    } as const;
+    const res = reviewer.applyOperations([op], {
+      snapshot: reviewer.snapshot(),
+      mode: "tracked-changes",
+      undefinedReferences: "refuse",
+    });
+    assert.deepEqual(
+      res.applied.map((entry) => entry.id),
+      ["ins-after-b"],
+    );
+    const liveTexts = rowsOf(reviewer)
+      .map((entry) => entry.text)
+      .filter((text) => text.length > 0);
+    assert.equal(
+      liveTexts.indexOf("Inserted") > liveTexts.indexOf(head.text) &&
+        liveTexts.indexOf("Inserted") < liveTexts.indexOf(next.text),
+      true,
+    );
+
+    const post = await capture(reviewer, "tracked-changes");
+    const model = modelOf(pre.rows, pre.liveRows, pre.joinSources);
+    model.mode = "tracked-changes";
+    model.listed = [op];
+    model.replaying = op.id;
+    expectOperation(model, op);
+    assert.deepEqual(compareWithModel(model, post.rows), []);
+    // Old product placed insertAfter(B) after C -> must stay red.
+    const insIdx = post.rows.findIndex((r) => r.text === "Inserted");
+    assert.ok(insIdx >= 0 && insIdx + 1 < post.rows.length);
+    const oldAfterC = [...post.rows];
+    const [insRow] = oldAfterC.splice(insIdx, 1);
+    assert.ok(insRow !== undefined);
+    oldAfterC.splice(insIdx + 1, 0, insRow);
+    assert.notDeepEqual(compareWithModel(model, oldAfterC), []);
+  }
+
+  // Case 2: ranged comment AND live point comment in the same deleted paragraph B ->
+  // the live point comment keeps B alive, so insertAfter(B) goes after C.
+  {
+    const reviewer = await openReviewer(await plainDocument(), "canonical");
+    const [first, second, third] = rowsOf(reviewer);
+    assert.ok(first && second && third);
+    reviewer.applyOperations(
+      [
+        {
+          id: "ranged-comment",
+          type: "commentOnBlock",
+          blockId: second.id,
+          quote: second.text,
+          comment: { text: "Ranged on B" },
+        },
+      ],
+      {
+        snapshot: reviewer.snapshot(),
+        mode: "tracked-changes",
+        undefinedReferences: "refuse",
+      },
+    );
+    reviewer.applyOperations(
+      [{ id: "del-b", type: "deleteBlock", blockId: second.id }],
+      {
+        snapshot: reviewer.snapshot(),
+        mode: "tracked-changes",
+        undefinedReferences: "refuse",
+      },
+    );
+    reviewer.applyOperations(
+      [
+        {
+          id: "point-comment",
+          type: "commentOnBlock",
+          blockId: second.id,
+          comment: { text: "Point on deleted B" },
+        },
+      ],
+      {
+        snapshot: reviewer.snapshot(),
+        mode: "tracked-changes",
+        undefinedReferences: "refuse",
+      },
+    );
+    const pre = await capture(reviewer, "tracked-changes");
+    assert.equal(pre.joinSources.type, "marked");
+    assert.equal(pre.joinSources.deletedContentIds.has(second.id), false);
+
+    const op = {
+      id: "ins-after-b",
+      type: "insertAfterBlock",
+      blockId: second.id,
+      text: "Inserted",
+    } as const;
+    const res = reviewer.applyOperations([op], {
+      snapshot: reviewer.snapshot(),
+      mode: "tracked-changes",
+      undefinedReferences: "refuse",
+    });
+    assert.deepEqual(
+      res.applied.map((entry) => entry.id),
+      ["ins-after-b"],
+    );
+    const liveTexts = rowsOf(reviewer)
+      .map((entry) => entry.text)
+      .filter((text) => text.length > 0);
+    assert.equal(
+      liveTexts.indexOf("Inserted") > liveTexts.indexOf(third.text),
+      true,
+    );
+
+    const post = await capture(reviewer, "tracked-changes");
+    const model = modelOf(pre.rows, pre.liveRows, pre.joinSources);
+    model.mode = "tracked-changes";
+    model.listed = [op];
+    model.replaying = op.id;
+    expectOperation(model, op);
+    assert.deepEqual(compareWithModel(model, post.rows), []);
+    const insIdx = post.rows.findIndex((r) => r.text === "Inserted");
+    assert.ok(insIdx > 0);
+    const wrongBeforeC = [...post.rows];
+    const [insRow] = wrongBeforeC.splice(insIdx, 1);
+    assert.ok(insRow !== undefined);
+    wrongBeforeC.splice(insIdx - 1, 0, insRow);
+    assert.notDeepEqual(compareWithModel(model, wrongBeforeC), []);
+  }
 });

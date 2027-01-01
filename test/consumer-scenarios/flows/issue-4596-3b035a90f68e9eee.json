@@ -1,0 +1,58 @@
+{
+  "version": 1,
+  "title": "#4596: direct deletions after split and block deletion leave expected blocks [3b035a90f68e9eee]",
+  "kind": "collisions",
+  "generation": "targeted",
+  "fixture": "comments",
+  "mode": "direct",
+  "seed": 421225180,
+  "steps": [
+    {
+      "action": "story batch",
+      "seed": 3892533215,
+      "atomic": true,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "5E88C024"
+        },
+        {
+          "type": "splitBlock",
+          "blockId": "31617F9A",
+          "offset": 1
+        }
+      ]
+    },
+    {
+      "action": "core batch",
+      "seed": 101519195,
+      "atomic": true,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "3CEFFC83"
+        },
+        {
+          "type": "deleteBlock",
+          "blockId": "412DDC7F"
+        }
+      ]
+    },
+    {
+      "action": "core batch",
+      "seed": 2158742016,
+      "atomic": false,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "483CD5EB"
+        },
+        {
+          "type": "deleteBlock",
+          "blockId": "@1"
+        }
+      ]
+    }
+  ],
+  "origin": "shrunk from reseed+splice+unpin of fe056975c9aca331"
+}
