@@ -41,7 +41,7 @@ export type UseZoomAndPageInfoArgs = {
   /**
    * Initial zoom on mount as a number (1 = 100%), or `"fit-width"` to size the
    * page to the scroll container's width and keep it fit as the container
-   * resizes. A later imperative `setZoom`/toolbar change overrides the fit.
+   * resizes. A later zoom by hand or `setZoom` ends the fit.
    */
   initialZoom: number | "fit-width";
 };
@@ -178,7 +178,7 @@ export function useZoomAndPageInfo({
     }
   }, [scrollContainerEl, zoom, handlePagesLayout, pagedEditorRef]);
 
-  const setZoomWithViewportAnchor = useCallback(
+  const applyZoomWithViewportAnchor = useCallback(
     (nextZoom: number) => {
       const currentZoom = zoomRef.current;
       const scrollContainer = scrollContainerRef.current;
@@ -194,13 +194,25 @@ export function useZoomAndPageInfo({
           })
         : null;
 
-      if (currentZoom === nextZoom) {
-        return;
-      }
       zoomRef.current = nextZoom;
       setZoom(nextZoom);
     },
     [scrollContainerRef],
+  );
+
+  // Whether the zoom still follows the container's width. A zoom from anywhere
+  // else ends that; only a new "fit-width" from the host starts it again, not
+  // a new container or document.
+  const followsWidthRef = useRef(fitToWidth);
+  useLayoutEffect(() => {
+    followsWidthRef.current = fitToWidth;
+  }, [fitToWidth]);
+  const setZoomWithViewportAnchor = useCallback(
+    (nextZoom: number) => {
+      followsWidthRef.current = false;
+      applyZoomWithViewportAnchor(nextZoom);
+    },
+    [applyZoomWithViewportAnchor],
   );
 
   useLayoutEffect(() => {
@@ -266,6 +278,9 @@ export function useZoomAndPageInfo({
     let reservedEdge = 0;
     let hasFitted = false;
     const applyFit = (pageWidth: number) => {
+      if (!followsWidthRef.current) {
+        return;
+      }
       const fit = fitWidthZoom({
         offsetWidth: scrollContainerEl.offsetWidth,
         clientWidth: scrollContainerEl.clientWidth,
@@ -281,7 +296,7 @@ export function useZoomAndPageInfo({
       // Guard against a redundant zoom set (which would re-anchor the scroll)
       // and sub-percent jitter.
       if (Math.abs(fittedZoom - zoomRef.current) > 0.005) {
-        setZoomWithViewportAnchor(fittedZoom);
+        applyZoomWithViewportAnchor(fittedZoom);
       } else {
         // A wide container can have a valid fit of 100%, the provisional
         // value. Resolve it so the fitted page can replace the loading sheet.
@@ -311,7 +326,7 @@ export function useZoomAndPageInfo({
     fitToWidth,
     scrollContainerEl,
     editorController,
-    setZoomWithViewportAnchor,
+    applyZoomWithViewportAnchor,
   ]);
 
   return {

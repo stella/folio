@@ -262,7 +262,8 @@ export type DocxEditorProps = {
   /**
    * Initial zoom level as a number (default: 1.0 = 100%), or `"fit-width"` to
    * size the page to the editor's width and keep it fit as the editor resizes.
-   * A manual zoom (toolbar or `ref.setZoom`) afterwards overrides the fit.
+   * A zoom by hand or `ref.setZoom` ends the fit; a change of this prop from a
+   * number back to `"fit-width"` starts it again.
    */
   initialZoom?: number | "fit-width";
   /** Whether Ctrl/Cmd+wheel and trackpad-pinch zoom are enabled (default: true) */
