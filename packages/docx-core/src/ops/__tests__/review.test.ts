@@ -2855,4 +2855,130 @@ describe("revision boundaries across links and tables", () => {
     }
     expect(forward).toStrictEqual(rejectFirst);
   });
+
+  test("rejecting an insertion between two runs of a link before rejecting a later deletion across it keeps one link", () => {
+    const document = documentOf(
+      paragraph("00000001", [link([textRun("ab"), textRun("b")])]),
+    );
+    const inserted = applied(document, {
+      type: DOCUMENT_OP_TYPES.INSERT_TEXT,
+      at: { ...at("00000001", 2), zeroWidthBefore: 0 },
+      text: "x",
+      runProps: "inherit",
+      revision: { id: 10, author: "C", date: "2026-03-04T05:00:02Z" },
+      newIds: { revision: [11, 12] },
+    });
+    const deleted = applied(inserted.document, {
+      type: DOCUMENT_OP_TYPES.DELETE_RANGE,
+      from: at("00000001", 1),
+      to: at("00000001", 4),
+      revision: { id: 20, author: "B", date: "2026-03-04T05:00:04Z" },
+      newIds: { revision: [21, 22, 23, 24] },
+    });
+    const atOnce = resolved(
+      deleted.document,
+      [10, 11, 12, 20, 21, 22, 23, 24],
+      REVISION_DECISIONS.REJECT,
+    );
+    const insertFirst = resolved(
+      resolved(deleted.document, [10, 11, 12], REVISION_DECISIONS.REJECT),
+      [20, 21, 22, 23, 24],
+      REVISION_DECISIONS.REJECT,
+    );
+    const deleteFirst = resolved(
+      resolved(
+        deleted.document,
+        [20, 21, 22, 23, 24],
+        REVISION_DECISIONS.REJECT,
+      ),
+      [10, 11, 12],
+      REVISION_DECISIONS.REJECT,
+    );
+    expect(insertFirst).toStrictEqual(atOnce);
+    expect(deleteFirst).toStrictEqual(atOnce);
+    const para = insertFirst.package.document.content[0];
+    expect(para?.type === "paragraph" ? para.content.length : 0).toBe(1);
+  });
+
+  test.each([
+    [
+      "inline wrapper",
+      (
+        inner: Extract<ParagraphContent, { type: "deletion" }>,
+      ): ParagraphContent => ({
+        type: "inlineWrapper",
+        kind: "bidi",
+        control: "embedding",
+        content: [inner],
+      }),
+    ],
+    [
+      "inline content control",
+      (
+        inner: Extract<ParagraphContent, { type: "deletion" }>,
+      ): ParagraphContent => ({
+        type: "inlineSdt",
+        properties: { sdtType: "richText", id: 5, tag: "c" },
+        content: [inner],
+      }),
+    ],
+  ])(
+    "rejecting an insertion holding a deletion nested inside a %s before rejecting the outer deletion keeps one link",
+    (_kind, wrap) => {
+      const outerDelete = {
+        id: 20,
+        author: "B",
+        date: "2026-03-04T05:00:04Z",
+      };
+      const document = documentOf(
+        paragraph("00000001", [
+          link([textRun("a")]),
+          {
+            type: "deletion",
+            info: outerDelete,
+            content: [link([textRun("b")])],
+            resolutionJoins: { before: 3, after: 0, remove: 0 },
+          },
+          {
+            type: "insertion",
+            info: { id: 10, author: "C", date: "2026-03-04T05:00:02Z" },
+            content: [
+              wrap({
+                type: "deletion",
+                info: { ...outerDelete, id: 21 },
+                content: [textRun("x")],
+                resolutionJoins: { before: 0, after: 0, remove: 0 },
+              }),
+            ],
+            resolutionJoins: { before: 0, after: 0, remove: 1 },
+          },
+          {
+            type: "deletion",
+            info: { ...outerDelete, id: 22 },
+            content: [link([textRun("b")])],
+            resolutionJoins: { before: 0, after: 0, remove: 0 },
+          },
+        ]),
+      );
+      const atOnce = resolved(
+        document,
+        [10, 20, 21, 22],
+        REVISION_DECISIONS.REJECT,
+      );
+      const insertFirst = resolved(
+        resolved(document, [10], REVISION_DECISIONS.REJECT),
+        [20, 21, 22],
+        REVISION_DECISIONS.REJECT,
+      );
+      const deleteFirst = resolved(
+        resolved(document, [20, 21, 22], REVISION_DECISIONS.REJECT),
+        [10],
+        REVISION_DECISIONS.REJECT,
+      );
+      expect(insertFirst).toStrictEqual(atOnce);
+      expect(deleteFirst).toStrictEqual(atOnce);
+      const para = insertFirst.package.document.content[0];
+      expect(para?.type === "paragraph" ? para.content.length : 0).toBe(1);
+    },
+  );
 });

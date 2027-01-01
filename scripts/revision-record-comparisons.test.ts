@@ -129,7 +129,7 @@ const HELPERS = new Set(["carriesStamp", "sameStamp"]);
 const HELPER_CALLS: Record<string, number> = {
   "packages/docx-core/src/ops/apply.ts": 1,
   "packages/docx-core/src/ops/noteDeletion.ts": 1,
-  "packages/docx-core/src/ops/resolve.ts": 29,
+  "packages/docx-core/src/ops/resolve.ts": 30,
   "packages/docx-core/src/ops/review.ts": 7,
   "packages/docx-core/src/ops/revisionGrouping.ts": 1,
   "packages/docx-core/src/ops/tableTracking.ts": 1,
