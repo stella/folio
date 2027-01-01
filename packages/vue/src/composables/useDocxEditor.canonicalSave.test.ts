@@ -1765,7 +1765,7 @@ test("wrong password, cancel, and file change preserve unsaved typing, selection
       view: () =>
         holder.editor?.editorView.value ?? panic("Expected editor view"),
       undo: async () => {
-        holder.editor?.undo();
+        holder.editor?.editor.undo();
         await nextTick();
       },
     });
