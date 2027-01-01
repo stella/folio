@@ -593,3 +593,28 @@ forEachAdapter(
     expect(printShadow).toBe("none");
   },
 );
+
+forEachAdapter(
+  "floating toolbar reads host --soft-surface-* live and falls back to generated defaults",
+  async (adapter, { page }) => {
+    await openOverlay(page, adapter);
+    const readTokens = () =>
+      page.evaluate((frame) => {
+        const el = document.querySelector(frame);
+        if (!el) return null;
+        const style = getComputedStyle(el);
+        return {
+          blur: style.getPropertyValue("--folio-toolbar-blur").trim(),
+          tint: style.getPropertyValue("--folio-toolbar-tint").trim(),
+        };
+      }, FRAME);
+    expect(await readTokens()).toEqual({ blur: "16px", tint: "70%" });
+    await page.addStyleTag({
+      content:
+        ":root { --soft-surface-blur: 24px; --soft-surface-tint: 85%; }",
+    });
+    expect(await readTokens()).toEqual({ blur: "24px", tint: "85%" });
+    await page.emulateMedia({ contrast: "more", forcedColors: "none" });
+    expect(await readTokens()).toEqual({ blur: "0px", tint: "100%" });
+  },
+);

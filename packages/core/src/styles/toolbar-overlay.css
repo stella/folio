@@ -8,45 +8,37 @@
 
    The values start solid and turn see-through only where the blur exists and
    is wanted: tools over unblurred text would not be readable. */
+/* BEGIN GENERATED SOFT SURFACE TOKENS — do not edit; run `bun run generate:soft-surface` */
+/* Source: @stll/ui@0.146.0 (Apache-2.0) — Vendored from @stll/ui under the Apache-2.0 License. */
 .folio-toolbar-overlay {
-  --folio-toolbar-blur: 0px;
-  --folio-toolbar-saturation: 100%;
-  --folio-toolbar-tint: 100%;
-  --folio-toolbar-edge: 100%;
-  --folio-toolbar-fade: 0px;
-  --folio-toolbar-shadow:
-    0 1px 2px rgb(0 0 0 / 0.05), 0 6px 20px rgb(0 0 0 / 0.08);
-
-  position: relative;
-  z-index: 50;
-  isolation: isolate;
-  flex: none;
-  padding: 8px;
-  margin-block-end: calc(-1 * var(--folio-toolbar-inset, 0px));
-  margin-inline-end: var(--folio-toolbar-scrollbar, 0px);
-  /* The spacing around the bar belongs to the page beneath it. */
-  pointer-events: none;
+  --folio-toolbar-blur: var(--soft-surface-blur, 0px);
+  --folio-toolbar-saturation: var(--soft-surface-saturation, 100%);
+  --folio-toolbar-tint: var(--soft-surface-tint, 100%);
+  --folio-toolbar-edge: var(--soft-surface-edge, 100%);
+  --folio-toolbar-fade: var(--soft-surface-fade, 0px);
+  --folio-toolbar-veil-tint: var(--soft-veil-tint, 75%);
+  --folio-toolbar-shadow: var(--soft-surface-shadow, 0 1px 2px rgb(0 0 0 / 0.05), 0 6px 20px rgb(0 0 0 / 0.08));
 }
 
 .dark .folio-toolbar-overlay {
-  --folio-toolbar-shadow:
-    0 1px 2px rgb(0 0 0 / 0.2), 0 6px 20px rgb(0 0 0 / 0.3);
+  --folio-toolbar-shadow: var(--soft-surface-shadow, 0 1px 2px rgb(0 0 0 / 0.2), 0 6px 20px rgb(0 0 0 / 0.3));
 }
 
 @supports (
   (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))
 ) {
   .folio-toolbar-overlay {
-    --folio-toolbar-blur: 16px;
-    --folio-toolbar-saturation: 110%;
-    --folio-toolbar-tint: 70%;
-    --folio-toolbar-edge: 60%;
-    --folio-toolbar-fade: 3px;
+    --folio-toolbar-blur: var(--soft-surface-blur, 16px);
+    --folio-toolbar-saturation: var(--soft-surface-saturation, 110%);
+    --folio-toolbar-tint: var(--soft-surface-tint, 70%);
+    --folio-toolbar-edge: var(--soft-surface-edge, 60%);
+    --folio-toolbar-fade: var(--soft-surface-fade, 3px);
+    --folio-toolbar-veil-tint: var(--soft-veil-tint, 40%);
   }
 
   .dark .folio-toolbar-overlay {
-    --folio-toolbar-tint: 74%;
-    --folio-toolbar-edge: 100%;
+    --folio-toolbar-tint: var(--soft-surface-tint, 78%);
+    --folio-toolbar-edge: var(--soft-surface-edge, 100%);
   }
 }
 
@@ -58,7 +50,21 @@
     --folio-toolbar-tint: 100%;
     --folio-toolbar-edge: 100%;
     --folio-toolbar-fade: 0px;
+    --folio-toolbar-veil-tint: 100%;
   }
+}
+/* END GENERATED SOFT SURFACE TOKENS */
+
+.folio-toolbar-overlay {
+  position: relative;
+  z-index: 50;
+  isolation: isolate;
+  flex: none;
+  padding: 8px;
+  margin-block-end: calc(-1 * var(--folio-toolbar-inset, 0px));
+  margin-inline-end: var(--folio-toolbar-scrollbar, 0px);
+  /* The spacing around the bar belongs to the page beneath it. */
+  pointer-events: none;
 }
 
 @media print {

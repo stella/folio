@@ -446,6 +446,9 @@ jobs:
       - name: Bundled fonts up to date
         run: bun run generate:folio-fonts:check
 
+      - name: Floating toolbar surface tokens up to date
+        run: bun run generate:soft-surface:check
+
       - name: i18n check
         run: bun run check:i18n
 
