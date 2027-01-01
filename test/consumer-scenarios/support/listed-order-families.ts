@@ -874,7 +874,31 @@ type ListedOrderGapOptions = {
    * direct mode rather than refusing the second merge.
    */
   markInserted?: ReadonlySet<string>;
+  /**
+   * Paragraphs whose deletion was already pending before the batch: they do
+   * not count toward the distance between two operations that span them.
+   */
+  pendingDeleted?: ReadonlySet<string>;
   difference: ListedOrderDifference;
+};
+
+/** Distance between `first` and `second`, skipping paragraphs already pending deletion before the batch. */
+const effectiveDistance = (
+  rows: readonly GapRow[],
+  first: number,
+  second: number,
+  pendingDeleted?: ReadonlySet<string>,
+): Distance => {
+  if (first === second || !pendingDeleted?.size)
+    return distanceOf(first, second);
+  const lo = Math.min(first, second);
+  const hi = Math.max(first, second);
+  let liveBetween = 0;
+  for (let i = lo + 1; i < hi; i += 1) {
+    if (!pendingDeleted.has(rows[i]?.id ?? "")) liveBetween += 1;
+  }
+  const signed = first < second ? liveBetween + 1 : -(liveBetween + 1);
+  return distanceOf(0, signed);
 };
 
 /** The pairs of `operations` known to differ as `difference` says. */
@@ -885,6 +909,7 @@ const knownPairs = ({
   inBody,
   retracted,
   markInserted,
+  pendingDeleted,
   difference,
 }: ListedOrderGapOptions): { family: string; second: string }[] => {
   const placed: { id: string; kind: ListedOrderKind; at: number }[] = [];
@@ -901,7 +926,12 @@ const knownPairs = ({
     const isRetracted = retracted.has(rows[first.at]?.id ?? "");
     return placed.slice(index + 1).flatMap((second) => {
       const apart = cellOf(rows[first.at]) !== cellOf(rows[second.at]);
-      const steps = distanceOf(first.at, second.at);
+      const steps = effectiveDistance(
+        rows,
+        first.at,
+        second.at,
+        pendingDeleted,
+      );
       const pair = `${first.kind} ${apart ? BEYOND[steps] : steps}` as const;
       const directMergeChain =
         !apart &&
