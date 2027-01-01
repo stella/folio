@@ -77,6 +77,77 @@ test("volatile SDK diagnostic hashes do not change a failure identity", () => {
   ).toBe(caseIdentity(original));
 });
 
+test("generated block ids and content hashes do not change a failure identity", () => {
+  const withDifferentGeneratedIds: EditCase = {
+    ...original,
+    operations: [
+      {
+        mode: "tracked-changes",
+        operation: {
+          type: "commentOnRange",
+          range: {
+            type: "textRange",
+            story: "main",
+            blockId: "99999999",
+            startOffset: 43,
+            endOffset: 47,
+            selectedTextHash: "differenthash",
+          },
+          comment: { text: "Payment delivery delivery." },
+        },
+      },
+    ],
+  };
+  expect(caseIdentity(withDifferentGeneratedIds)).toBe(caseIdentity(original));
+
+  const withPrecondition = (
+    blockId: string,
+    blockContentHash: string,
+  ): EditCase => ({
+    ...original,
+    signature: "outcome:replaceInBlock:text",
+    operations: [
+      {
+        mode: "direct",
+        operation: {
+          type: "replaceInBlock",
+          blockId,
+          find: "a",
+          replace: "b",
+          precondition: { blockContentHash },
+        },
+      },
+    ],
+  });
+  expect(caseIdentity(withPrecondition("11111111", "aaaa"))).toBe(
+    caseIdentity(withPrecondition("22222222", "bbbb")),
+  );
+});
+
+test("distinct operations in the same document keep distinct identities", () => {
+  const shiftedOffset: EditCase = {
+    ...original,
+    operations: [
+      {
+        mode: "tracked-changes",
+        operation: {
+          type: "commentOnRange",
+          range: {
+            type: "textRange",
+            story: "main",
+            blockId: "42503136",
+            startOffset: 44,
+            endOffset: 47,
+            selectedTextHash: "hyks5xo",
+          },
+          comment: { text: "Payment delivery delivery." },
+        },
+      },
+    ],
+  };
+  expect(caseIdentity(shiftedOffset)).not.toBe(caseIdentity(original));
+});
+
 test("a duplicate case is not hidden by the identity set", () => {
   const result = compareBaseline(
     [report([original, original])],

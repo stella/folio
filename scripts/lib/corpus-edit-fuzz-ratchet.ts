@@ -49,7 +49,30 @@ export const editBaseline = z.object({
 });
 export type EditBaseline = z.output<typeof editBaseline>;
 
-/** Pinned document hash, failure category and reduced request; diagnostics may contain volatile SDK ids. */
+const stableOperation = (
+  operation: EditCase["operations"][number]["operation"],
+): Record<string, unknown> => {
+  const result: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(operation)) {
+    if (key === "blockId" || key === "precondition") continue;
+    if (key === "range" && typeof value === "object" && value !== null) {
+      const range: Record<string, unknown> = {};
+      for (const [rangeKey, rangeValue] of Object.entries(value)) {
+        if (rangeKey === "blockId" || rangeKey === "selectedTextHash") continue;
+        range[rangeKey] = rangeValue;
+      }
+      result[key] = range;
+      continue;
+    }
+    result[key] = value;
+  }
+  return result;
+};
+
+/**
+ * Pinned document hash, failure category and reduced request without
+ * generated block ids or content hashes; diagnostics may contain volatile SDK ids.
+ */
 export const caseIdentity = ({
   sha256,
   seed,
@@ -57,8 +80,12 @@ export const caseIdentity = ({
   expected,
   operations,
 }: EditCase): string => {
+  const stableOperations = operations.map(({ mode, operation }) => ({
+    mode,
+    operation: stableOperation(operation),
+  }));
   const detail = createHash("sha256")
-    .update(JSON.stringify({ seed, expected, operations }))
+    .update(JSON.stringify({ seed, expected, operations: stableOperations }))
     .digest("hex");
   return `${sha256}::${signature}::${detail}`;
 };
