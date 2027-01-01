@@ -110,6 +110,11 @@ export type PendingJoinBoundsOptions = {
    */
   contentWritten?: ReadonlySet<number> | undefined;
   /**
+   * Where paragraphs start whose break an earlier merge in the batch removes,
+   * so pending joins read back across them as one at a time does.
+   */
+  breaksRemoved?: ReadonlySet<number> | undefined;
+  /**
    * The nearest gap before the paragraph where a batch's earlier operations
    * put one: as the batch runs it takes the words before it, so no join
    * reaches back across it.
@@ -246,6 +251,7 @@ const joinsOnFromBefore = (paragraph: PMNode): boolean =>
 export const joinedFromBefore = (
   doc: PMNode,
   position: number,
+  breaksRemoved?: ReadonlySet<number>,
 ): number | null => {
   const $place = doc.resolve(position);
   let end = position;
@@ -278,10 +284,19 @@ export const joinedFromBefore = (
     const host = textBoxHostParagraph(hostNode);
     return host !== undefined && joinsOnFromBefore(host) ? hostPos : null;
   }
-  if (before.node.type.name !== "paragraph" || !joinsOnFromBefore(before.node))
+  const atPosition = doc.nodeAt(position);
+  const removedByBatch =
+    breaksRemoved?.has(before.position) === true &&
+    atPosition?.type.name === "paragraph" &&
+    joinsOnFromBefore(atPosition);
+  if (
+    before.node.type.name !== "paragraph" ||
+    (!joinsOnFromBefore(before.node) && !removedByBatch)
+  )
     return null;
   if (
-    doc.nodeAt(position)?.type.name === "paragraph" &&
+    atPosition?.type.name === "paragraph" &&
+    !removedByBatch &&
     joinedParagraphPosition(doc, before.position) !== position
   )
     return null;
@@ -292,11 +307,11 @@ const incomingJoinIncludes = (
   options: PendingJoinBoundsOptions,
   include: (paragraph: PendingJoinBoundsOptions) => boolean,
 ): boolean => {
-  const { doc, paragraphPos, startsFrom } = options;
+  const { doc, paragraphPos, startsFrom, breaksRemoved } = options;
   for (
-    let previous = joinedFromBefore(doc, paragraphPos);
+    let previous = joinedFromBefore(doc, paragraphPos, breaksRemoved);
     reachesBackTo(previous, startsFrom);
-    previous = joinedFromBefore(doc, previous)
+    previous = joinedFromBefore(doc, previous, breaksRemoved)
   )
     if (include({ ...options, paragraphPos: previous })) return true;
   return false;
@@ -334,13 +349,13 @@ const firstJoinParagraphBefore = (
   fromPos: number,
   limitBefore: number,
 ): number => {
-  const { doc, startsFrom } = options;
+  const { doc, startsFrom, breaksRemoved } = options;
   let first = limitBefore;
   let parted = false;
   for (
-    let previous = joinedFromBefore(doc, fromPos);
+    let previous = joinedFromBefore(doc, fromPos, breaksRemoved);
     reachesBackTo(previous, startsFrom);
-    previous = joinedFromBefore(doc, previous)
+    previous = joinedFromBefore(doc, previous, breaksRemoved)
   ) {
     const candidate = { ...options, paragraphPos: previous };
     const isParagraph = doc.nodeAt(previous)?.type.name === "paragraph";
@@ -366,11 +381,11 @@ const partedBetween = (
   fromPos: number,
   toPos: number,
 ): boolean => {
-  const { doc } = options;
+  const { doc, breaksRemoved } = options;
   for (
-    let previous = joinedFromBefore(doc, toPos);
+    let previous = joinedFromBefore(doc, toPos, breaksRemoved);
     previous !== null && previous > fromPos;
-    previous = joinedFromBefore(doc, previous)
+    previous = joinedFromBefore(doc, previous, breaksRemoved)
   ) {
     if (goesWholeWithDeletedContent({ ...options, paragraphPos: previous }))
       return true;

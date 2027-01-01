@@ -1017,3 +1017,314 @@ test("deletedC: comment on last paragraph whose break stays agrees between batch
     }
   }
 });
+
+const delMark = (id: number) => ({
+  kind: "del" as const,
+  info: { id, author: "Reviewer" },
+});
+
+test("A: [E, D, L] batch merge(E, '+') + tableBefore(L) keeps '+' and matches one at a time", async () => {
+  const bytes = await createDocx({
+    package: {
+      document: {
+        content: [
+          {
+            type: "paragraph",
+            paraId: "1000000E",
+            pPrMark: delMark(1),
+            content: [],
+          },
+          {
+            type: "paragraph",
+            paraId: "1000000D",
+            pPrMark: delMark(2),
+            content: [
+              {
+                type: "deletion",
+                info: { id: 3, author: "Reviewer" },
+                content: [textRun("Deleted")],
+              },
+            ],
+          },
+          {
+            type: "paragraph",
+            paraId: "1000000C",
+            content: [textRun("Live")],
+          },
+        ],
+      },
+    },
+  });
+  const ops = [
+    {
+      id: "m1",
+      type: "mergeBlockWithNext" as const,
+      blockId: "1000000E",
+      separator: "+",
+    },
+    {
+      id: "t1",
+      type: "insertTable" as const,
+      blockId: "1000000C",
+      position: "before" as const,
+      rows: [["Cell"]],
+    },
+  ];
+  for (const mode of ["tracked-changes", "direct"] as const) {
+    const batchRev = await FolioDocxReviewer.fromBuffer(bytes.slice(0), {
+      author: "Reviewer",
+    });
+    const batchRes = batchRev.applyDocumentOperations(
+      {
+        version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+        mode,
+        operations: ops,
+      },
+      { snapshot: batchRev.snapshot(), undefinedReferences: "refuse" },
+    );
+    expect(batchRes.applied.map(({ id }) => id)).toEqual(["m1", "t1"]);
+    expect(batchRes.skipped).toEqual([]);
+    batchRev.acceptAll();
+    expect(batchRev.getContent().map(({ text }) => text)).toEqual([
+      "Cell",
+      "+Live",
+    ]);
+  }
+});
+
+test("B: [L0, E, D, L] and [L0, D, L] batch merge(L0) keeps L0's words out of following insertions and tables", async () => {
+  for (const includeEmpty of [true, false]) {
+    const bytes = await createDocx({
+      package: {
+        document: {
+          content: [
+            {
+              type: "paragraph",
+              paraId: "10000000",
+              content: [textRun("L0")],
+            },
+            ...(includeEmpty
+              ? [
+                  {
+                    type: "paragraph" as const,
+                    paraId: "1000000E",
+                    pPrMark: delMark(1),
+                    content: [],
+                  },
+                ]
+              : []),
+            {
+              type: "paragraph",
+              paraId: "1000000D",
+              pPrMark: delMark(2),
+              content: [
+                {
+                  type: "deletion",
+                  info: { id: 3, author: "Reviewer" },
+                  content: [textRun("Deleted")],
+                },
+              ],
+            },
+            {
+              type: "paragraph",
+              paraId: "1000000C",
+              content: [textRun("Live")],
+            },
+          ],
+        },
+      },
+    });
+    const afterTarget = includeEmpty ? "1000000E" : "1000000D";
+    for (const separator of [undefined, "+"] as const) {
+      const joinedText = separator === undefined ? "L0Live" : "L0+Live";
+      for (const mode of ["tracked-changes", "direct"] as const) {
+        for (const [second, expected] of [
+          [
+            {
+              id: "i1",
+              type: "insertAfterBlock" as const,
+              blockId: afterTarget,
+              text: "new",
+            },
+            [joinedText, "new"],
+          ],
+          [
+            {
+              id: "i1",
+              type: "insertBeforeBlock" as const,
+              blockId: "1000000C",
+              text: "new",
+            },
+            ["new", joinedText],
+          ],
+          [
+            {
+              id: "t1",
+              type: "insertTable" as const,
+              blockId: afterTarget,
+              position: "after" as const,
+              rows: [["Cell"]],
+            },
+            [joinedText, "Cell", ""],
+          ],
+        ] as const) {
+          const rev = await FolioDocxReviewer.fromBuffer(bytes.slice(0), {
+            author: "Reviewer",
+          });
+          const res = rev.applyDocumentOperations(
+            {
+              version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+              mode,
+              operations: [
+                {
+                  id: "m1",
+                  type: "mergeBlockWithNext",
+                  blockId: "10000000",
+                  ...(separator === undefined ? {} : { separator }),
+                },
+                second,
+              ],
+            },
+            { snapshot: rev.snapshot(), undefinedReferences: "refuse" },
+          );
+          expect(res.applied.map(({ id }) => id)).toEqual(["m1", second.id]);
+          expect(res.skipped).toEqual([]);
+          rev.acceptAll();
+          expect(rev.getContent().map(({ text }) => text)).toEqual([
+            ...expected,
+          ]);
+        }
+      }
+    }
+  }
+});
+
+test("Case 2: [E(kept), D, L] batch merge(E, '+') + tableAfter(D) keeps '+' out of the table cell and matches one at a time", async () => {
+  const bytes = await createDocx({
+    package: {
+      document: {
+        content: [
+          { type: "paragraph", paraId: "1000000E", content: [] },
+          {
+            type: "paragraph",
+            paraId: "1000000D",
+            pPrMark: delMark(2),
+            content: [
+              {
+                type: "deletion",
+                info: { id: 3, author: "Reviewer" },
+                content: [textRun("Deleted")],
+              },
+            ],
+          },
+          {
+            type: "paragraph",
+            paraId: "1000000C",
+            content: [textRun("Live")],
+          },
+        ],
+      },
+    },
+  });
+  for (const mode of ["tracked-changes", "direct"] as const) {
+    const rev = await FolioDocxReviewer.fromBuffer(bytes.slice(0), {
+      author: "Reviewer",
+    });
+    const res = rev.applyDocumentOperations(
+      {
+        version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+        mode,
+        operations: [
+          {
+            id: "m1",
+            type: "mergeBlockWithNext",
+            blockId: "1000000E",
+            separator: "+",
+          },
+          {
+            id: "t1",
+            type: "insertTable",
+            blockId: "1000000D",
+            position: "after",
+            rows: [["Cell"]],
+          },
+        ],
+      },
+      { snapshot: rev.snapshot(), undefinedReferences: "refuse" },
+    );
+    expect(res.applied.map(({ id }) => id)).toEqual(["m1", "t1"]);
+    expect(res.skipped).toEqual([]);
+    rev.acceptAll();
+    expect(rev.getContent().map(({ text }) => text)).toEqual([
+      "+Live",
+      "Cell",
+      "",
+    ]);
+  }
+});
+
+test("[E, w(delWords, kept), L] batch merge(w, '+') + tableAfter(E) honestly refuses the table as removedContent", async () => {
+  const bytes = await createDocx({
+    package: {
+      document: {
+        content: [
+          {
+            type: "paragraph",
+            paraId: "1000000E",
+            pPrMark: delMark(1),
+            content: [],
+          },
+          {
+            type: "paragraph",
+            paraId: "10000002",
+            content: [
+              {
+                type: "deletion",
+                info: { id: 2, author: "Reviewer" },
+                content: [textRun("Deleted")],
+              },
+            ],
+          },
+          {
+            type: "paragraph",
+            paraId: "1000000C",
+            content: [textRun("Live")],
+          },
+        ],
+      },
+    },
+  });
+  for (const mode of ["tracked-changes", "direct"] as const) {
+    const rev = await FolioDocxReviewer.fromBuffer(bytes.slice(0), {
+      author: "Reviewer",
+    });
+    const res = rev.applyDocumentOperations(
+      {
+        version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+        mode,
+        operations: [
+          {
+            id: "m1",
+            type: "mergeBlockWithNext",
+            blockId: "10000002",
+            separator: "+",
+          },
+          {
+            id: "t1",
+            type: "insertTable",
+            blockId: "1000000E",
+            position: "after",
+            rows: [["Cell"]],
+          },
+        ],
+      },
+      { snapshot: rev.snapshot(), undefinedReferences: "refuse" },
+    );
+    expect(res.applied.map(({ id }) => id)).toEqual(["m1"]);
+    expect(res.skipped.map(({ id, reason }) => ({ id, reason }))).toEqual([
+      { id: "t1", reason: "removedContent" },
+    ]);
+    rev.acceptAll();
+    expect(rev.getContent().map(({ text }) => text)).toEqual(["+Live"]);
+  }
+});
