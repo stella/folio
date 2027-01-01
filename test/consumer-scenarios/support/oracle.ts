@@ -1301,6 +1301,25 @@ export type JoinSources =
 
 const ASSUMED_JOIN_SOURCES: JoinSources = { type: "assumed" };
 
+/**
+ * Whether `id` is an empty paragraph whose mark is pending deletion (no
+ * deleted words left to part an insertion gap), in both `marked`
+ * (tracked-changes) and `live` (suggested) join sources.
+ */
+const isEmptyPendingDeleted = (
+  joinSources: JoinSources,
+  id: string,
+): boolean => {
+  if (joinSources.type === "marked") return joinSources.emptyIds.has(id);
+  if (joinSources.type === "live")
+    return (
+      joinSources.deletedContentIds !== undefined &&
+      joinSources.goWhole.has(id) &&
+      !joinSources.deletedContentIds.has(id)
+    );
+  return false;
+};
+
 /** The live paragraphs whose mark accepting removes. */
 const joinSourceIdsOf = (sources: JoinSources): ReadonlySet<string> => {
   switch (sources.type) {
@@ -1591,7 +1610,7 @@ export const modelOf = (
       continue;
     }
     ghost.pendingDeletion = true;
-    if (joinSources.type === "marked" && joinSources.emptyIds.has(row.id))
+    if (isEmptyPendingDeleted(joinSources, row.id))
       ghost.emptyJoinSource = true;
     // Words joining a later block run on through it: what lands beside it
     // decides where they stop.
@@ -1606,8 +1625,11 @@ export const modelOf = (
   }
   if (joinSources.type === "live")
     for (const row of model.rows)
-      if (row.pre !== undefined && joinSources.goWhole.has(row.pre.id))
+      if (row.pre !== undefined && joinSources.goWhole.has(row.pre.id)) {
         row.pendingDeletion = true;
+        if (isEmptyPendingDeleted(joinSources, row.pre.id))
+          row.emptyJoinSource = true;
+      }
   return model;
 };
 

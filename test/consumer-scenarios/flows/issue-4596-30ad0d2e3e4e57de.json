@@ -1,0 +1,41 @@
+{
+  "version": 1,
+  "title": "#4596: empty pending-deleted paragraph shares one gap in suggested mode [30ad0d2e3e4e57de]",
+  "kind": "random",
+  "generation": "targeted",
+  "fixture": "directNumbered",
+  "mode": "suggested",
+  "seed": 1683636232,
+  "steps": [
+    {
+      "action": "suggest_changes",
+      "seed": 2187589508,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "3CEFFC83"
+        }
+      ]
+    },
+    {
+      "action": "accept one",
+      "seed": 3096238375
+    },
+    {
+      "action": "suggest_changes",
+      "seed": 3955214124,
+      "operations": [
+        {
+          "type": "insertBeforeBlock",
+          "blockId": "31617F9A",
+          "text": "Agreement"
+        },
+        {
+          "type": "insertAfterBlock",
+          "blockId": "412DDC7F",
+          "text": "Agreement supplier payment clause party."
+        }
+      ]
+    }
+  ]
+}
