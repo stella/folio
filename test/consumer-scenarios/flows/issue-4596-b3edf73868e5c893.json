@@ -1,0 +1,55 @@
+{
+  "version": 1,
+  "title": "#4596: empty pending-deleted paragraph separated from live paragraph by deleted words does not cross it [b3edf73868e5c893]",
+  "kind": "random",
+  "generation": "targeted",
+  "fixture": "comments",
+  "mode": "tracked-changes",
+  "seed": 1215929827,
+  "steps": [
+    {
+      "action": "story batch",
+      "seed": 1,
+      "atomic": true,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "412DDC7F"
+        }
+      ]
+    },
+    {
+      "action": "accept one",
+      "seed": 2
+    },
+    {
+      "action": "story batch",
+      "seed": 3,
+      "atomic": true,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "3CEFFC83"
+        }
+      ]
+    },
+    {
+      "action": "story batch",
+      "seed": 4,
+      "atomic": true,
+      "operations": [
+        {
+          "type": "insertBeforeBlock",
+          "blockId": "31617F9A",
+          "text": "Invoice."
+        },
+        {
+          "type": "insertBeforeBlock",
+          "blockId": "3CEFFC83",
+          "text": "Payment."
+        }
+      ]
+    }
+  ],
+  "origin": "issue-4596-b3edf73868e5c893"
+}

@@ -222,13 +222,21 @@ const placement = (
   // the gap a block put before that one lands in.
   if (before && (text !== "" || joined?.keepsWords === true)) {
     let first = index;
+    let parted = false;
     for (let at = index - 1; at >= 0; at -= 1) {
       const row = preRows[at];
       if (row === undefined) break;
       const source = joinsInto.get(row.id);
       if (source === undefined || !sameContainerRows(row, preRows[index]))
         break;
-      if (source.source === PENDING_JOIN_SOURCES.JOINS_IN) first = at;
+      if (row.text !== "" || source.keepsLiveContent === true) {
+        parted = false;
+        first = at;
+      } else if (source.source === PENDING_JOIN_SOURCES.JOINS_IN) {
+        if (!parted) first = at;
+      } else if (source.source === PENDING_JOIN_SOURCES.GOES_WHOLE) {
+        parted = true;
+      }
     }
     if (first !== index) return [first, 0, 0];
   }
@@ -292,6 +300,8 @@ export type PendingJoinTarget = {
   keepsWords: boolean;
   holdsStruckWords: boolean;
   source: PendingJoinSource;
+  /** Whether this paragraph holds live non-text content (e.g. page break). */
+  keepsLiveContent?: boolean;
 };
 
 type PendingJoinTargetsOptions = {
@@ -300,6 +310,8 @@ type PendingJoinTargetsOptions = {
   markDeleted: ReadonlySet<string>;
   /** The paragraphs holding words pending deletion (`wordsDeletedIds`). */
   wordsDeleted: ReadonlySet<string>;
+  /** Empty paragraphs whose marks are pending deletion (no live non-text content). */
+  emptyIds?: ReadonlySet<string>;
 };
 
 /**
@@ -314,6 +326,7 @@ export const pendingJoinTargets = ({
   rows,
   markDeleted,
   wordsDeleted,
+  emptyIds,
 }: PendingJoinTargetsOptions): Map<string, PendingJoinTarget> => {
   const targets = new Map<string, PendingJoinTarget>();
   let wordsRunOn = false;
@@ -330,13 +343,33 @@ export const pendingJoinTargets = ({
       source = wordsRunOn
         ? PENDING_JOIN_SOURCES.RUNS_ON
         : PENDING_JOIN_SOURCES.GOES_WHOLE;
-    if (row.text !== "") wordsRunOn = true;
+    const keepsLiveContent =
+      row.text === "" &&
+      !wordsDeleted.has(row.id) &&
+      emptyIds !== undefined &&
+      !emptyIds.has(row.id);
+    const emptyWithoutLiveRun =
+      row.text === "" &&
+      !wordsDeleted.has(row.id) &&
+      !keepsLiveContent &&
+      !wordsRunOn;
+    if (row.text !== "" || keepsLiveContent) wordsRunOn = true;
     let at = index + 1;
+    let crossedDeletedWords = false;
     while (
       markDeleted.has(rows[at]?.id ?? "") &&
       sameContainerRows(row, rows[at])
-    )
+    ) {
+      const intermediate = rows[at];
+      if (
+        intermediate !== undefined &&
+        intermediate.text === "" &&
+        wordsDeleted.has(intermediate.id)
+      )
+        crossedDeletedWords = true;
       at += 1;
+    }
+    if (emptyWithoutLiveRun && crossedDeletedWords) continue;
     const survivor = rows[at];
     if (sameContainerRows(row, survivor))
       targets.set(row.id, {
@@ -344,6 +377,7 @@ export const pendingJoinTargets = ({
         keepsWords: survivor.text.length > 0,
         holdsStruckWords: wordsDeleted.has(survivor.id),
         source,
+        ...(keepsLiveContent ? { keepsLiveContent: true } : {}),
       });
   }
   return targets;

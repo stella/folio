@@ -12,7 +12,7 @@ import {
   blockWithItsTextBoxesBefore,
   endOfParagraphWithItsTextBoxes,
 } from "../prosemirror/anchoredTextBoxes";
-import { expectParagraphAttrs } from "../prosemirror/attrs";
+import { expectParagraphAttrs, expectTextBoxAttrs } from "../prosemirror/attrs";
 import { joinedParagraphPosition } from "../prosemirror/commands/paragraphBookmarkJoin";
 import { isBlockBoundaryNode } from "../prosemirror/keptRangeBoundaries";
 import { paragraphLeftAfter } from "../prosemirror/paragraphPropertyCarry";
@@ -22,6 +22,7 @@ import {
   paragraphGoes,
   runInCellPending,
 } from "../prosemirror/tableRunIn";
+import { textBoxHostParagraph } from "../prosemirror/textBoxHostParagraph";
 import { isZeroWidthAnchor } from "../prosemirror/zeroWidthAnchors";
 import { buildCleanBlockText } from "./clean-text";
 import type { NoteReferenceLabels } from "./note-references";
@@ -103,6 +104,17 @@ export type PendingJoinBoundsOptions = {
    */
   wordsWritten?: ReadonlySet<number> | undefined;
   /**
+   * Where paragraphs start that an earlier operation in the batch adds live
+   * non-text content to (such as a point comment), so a pending join reads
+   * them as keeping content (`keepsContent`).
+   */
+  contentWritten?: ReadonlySet<number> | undefined;
+  /**
+   * Where paragraphs start whose break an earlier merge in the batch removes,
+   * so pending joins read back across them as one at a time does.
+   */
+  breaksRemoved?: ReadonlySet<number> | undefined;
+  /**
    * The nearest gap before the paragraph where a batch's earlier operations
    * put one: as the batch runs it takes the words before it, so no join
    * reaches back across it.
@@ -161,13 +173,44 @@ const keepsWords = ({
 };
 
 /**
- * Whether accepting runs the paragraph into the one its pending join leaves:
- * it keeps words, or it is empty. One whose words are all pending deletion
- * goes whole instead.
+ * Whether accepting keeps content from the paragraph at `paragraphPos`:
+ * live words, words written by an earlier operation of the batch, or live
+ * non-text content (such as a page break, text box, bookmark, image, or
+ * footnote reference mark) that `paragraphGoes(..., "accept")` preserves.
  */
-const joinsIn = (options: PendingJoinBoundsOptions): boolean =>
-  options.doc.nodeAt(options.paragraphPos)?.content.size === 0 ||
-  keepsWords(options);
+const keepsContent = (options: PendingJoinBoundsOptions): boolean => {
+  const paragraph = options.doc.nodeAt(options.paragraphPos);
+  if (paragraph?.type.name === "textBox")
+    return (
+      expectTextBoxAttrs(paragraph)._docxTrackedChange?.type !== "deletion"
+    );
+  if (paragraph?.type.name !== "paragraph") return false;
+  if (options.wordsWritten?.has(options.paragraphPos) === true) return true;
+  if (keepsWords(options)) return true;
+  // `paragraphGoes` returns false whenever the paragraph's own break stays
+  // (`!markGoesWhenAccepted`), even if all of its words are pending deletion.
+  // Only check non-text live content when the paragraph's break goes.
+  return (
+    markGoesWhenAccepted(paragraph.attrs["pPrMark"]) &&
+    (options.contentWritten?.has(options.paragraphPos) === true ||
+      (paragraph.content.size > 0 && !paragraphGoes(paragraph, "accept")))
+  );
+};
+
+/**
+ * Whether the paragraph at `paragraphPos` holds only deleted content and goes
+ * whole on acceptance (`paragraphGoes(..., "accept")`), parting an insertion
+ * gap unless live content runs across it.
+ */
+const goesWholeWithDeletedContent = (
+  options: PendingJoinBoundsOptions,
+): boolean => {
+  const paragraph = options.doc.nodeAt(options.paragraphPos);
+  if (paragraph?.type.name !== "paragraph") return false;
+  if (options.wordsWritten?.has(options.paragraphPos) === true) return false;
+  if (options.contentWritten?.has(options.paragraphPos) === true) return false;
+  return paragraph.content.size > 0 && paragraphGoes(paragraph, "accept");
+};
 
 /**
  * Whether a join read back from after a paragraph runs on across its mark: a
@@ -208,6 +251,7 @@ const joinsOnFromBefore = (paragraph: PMNode): boolean =>
 export const joinedFromBefore = (
   doc: PMNode,
   position: number,
+  breaksRemoved?: ReadonlySet<number>,
 ): number | null => {
   const $place = doc.resolve(position);
   let end = position;
@@ -217,10 +261,42 @@ export const joinedFromBefore = (
     index -= 1;
   }
   const before = blockWithItsTextBoxesBefore(doc.resolve(end));
-  if (before?.node.type.name !== "paragraph" || !joinsOnFromBefore(before.node))
+  if (!before) return null;
+  if (before.node.type.name === "textBox") {
+    const attrs = expectTextBoxAttrs(before.node);
+    if (attrs._docxPlacement !== "standalone") return null;
+    // A multi-box standalone group stores `_docxHostParagraph` on its first box.
+    let hostNode = before.node;
+    let hostPos = before.position;
+    if (attrs._docxGroupId !== undefined) {
+      const $before = doc.resolve(before.position);
+      for (let i = $before.index() - 1; i >= 0; i -= 1) {
+        const sibling = $before.parent.child(i);
+        if (
+          sibling.type.name !== "textBox" ||
+          expectTextBoxAttrs(sibling)._docxGroupId !== attrs._docxGroupId
+        )
+          break;
+        hostNode = sibling;
+        hostPos -= sibling.nodeSize;
+      }
+    }
+    const host = textBoxHostParagraph(hostNode);
+    return host !== undefined && joinsOnFromBefore(host) ? hostPos : null;
+  }
+  const atPosition = doc.nodeAt(position);
+  const removedByBatch =
+    breaksRemoved?.has(before.position) === true &&
+    atPosition?.type.name === "paragraph" &&
+    (joinsOnFromBefore(atPosition) || breaksRemoved.has(position));
+  if (
+    before.node.type.name !== "paragraph" ||
+    (!joinsOnFromBefore(before.node) && !removedByBatch)
+  )
     return null;
   if (
-    doc.nodeAt(position)?.type.name === "paragraph" &&
+    atPosition?.type.name === "paragraph" &&
+    !removedByBatch &&
     joinedParagraphPosition(doc, before.position) !== position
   )
     return null;
@@ -228,22 +304,16 @@ export const joinedFromBefore = (
 };
 
 const incomingJoinIncludes = (
-  {
-    doc,
-    paragraphPos,
-    noteReferences,
-    wordsWritten,
-    startsFrom,
-  }: PendingJoinBoundsOptions,
+  options: PendingJoinBoundsOptions,
   include: (paragraph: PendingJoinBoundsOptions) => boolean,
 ): boolean => {
+  const { doc, paragraphPos, startsFrom, breaksRemoved } = options;
   for (
-    let previous = joinedFromBefore(doc, paragraphPos);
+    let previous = joinedFromBefore(doc, paragraphPos, breaksRemoved);
     reachesBackTo(previous, startsFrom);
-    previous = joinedFromBefore(doc, previous)
+    previous = joinedFromBefore(doc, previous, breaksRemoved)
   )
-    if (include({ doc, paragraphPos: previous, noteReferences, wordsWritten }))
-      return true;
+    if (include({ ...options, paragraphPos: previous })) return true;
   return false;
 };
 
@@ -258,7 +328,70 @@ export const joinRunsWordsInto = (options: PendingJoinBoundsOptions): boolean =>
 /** Empty paragraphs join too. Paragraphs taken whole leave no join to order against. */
 export const joinRunsParagraphsInto = (
   options: PendingJoinBoundsOptions,
-): boolean => incomingJoinIncludes(options, joinsIn);
+): boolean =>
+  firstJoinParagraphBefore(
+    options,
+    options.paragraphPos,
+    options.paragraphPos,
+  ) < options.paragraphPos;
+
+/**
+ * The earliest paragraph a pending join reaches back to from `fromPos` (bounded
+ * by `startsFrom` and `limitBefore`). A paragraph that still holds deleted words
+ * and goes whole (`goesWholeWithDeletedContent`, using `paragraphGoes`) parts
+ * the walk: empty paragraphs beyond it do not pull the place across on their
+ * own. Once a paragraph that keeps live content (`keepsContent`) is found
+ * beyond it, that paragraph moves the place and empty paragraphs directly
+ * before it count too.
+ */
+const firstJoinParagraphBefore = (
+  options: PendingJoinBoundsOptions,
+  fromPos: number,
+  limitBefore: number,
+): number => {
+  const { doc, startsFrom, breaksRemoved } = options;
+  let first = limitBefore;
+  let parted = false;
+  for (
+    let previous = joinedFromBefore(doc, fromPos, breaksRemoved);
+    reachesBackTo(previous, startsFrom);
+    previous = joinedFromBefore(doc, previous, breaksRemoved)
+  ) {
+    const candidate = { ...options, paragraphPos: previous };
+    const isParagraph = doc.nodeAt(previous)?.type.name === "paragraph";
+    if (keepsContent(candidate)) {
+      parted = false;
+      if (isParagraph && previous < first) first = previous;
+    } else if (!goesWholeWithDeletedContent(candidate)) {
+      if (!parted && isParagraph && previous < first) first = previous;
+    } else {
+      parted = true;
+    }
+  }
+  return first;
+};
+
+/**
+ * Whether a paragraph that holds only deleted content and goes whole
+ * (`goesWholeWithDeletedContent`) stands strictly between `fromPos` and `toPos`
+ * along the pending join chain.
+ */
+const partedBetween = (
+  options: PendingJoinBoundsOptions,
+  fromPos: number,
+  toPos: number,
+): boolean => {
+  const { doc, breaksRemoved } = options;
+  for (
+    let previous = joinedFromBefore(doc, toPos, breaksRemoved);
+    previous !== null && previous > fromPos;
+    previous = joinedFromBefore(doc, previous, breaksRemoved)
+  ) {
+    if (goesWholeWithDeletedContent({ ...options, paragraphPos: previous }))
+      return true;
+  }
+  return false;
+};
 
 /**
  * The first paragraph a pending join runs into the table at `tablePos`, its
@@ -286,15 +419,12 @@ export const firstParagraphJoiningTable = ({
     })
   )
     return null;
-  let first: number | null = null;
-  for (
-    let previous = joinedFromBefore(doc, tablePos);
-    previous !== null;
-    previous = joinedFromBefore(doc, previous)
-  )
-    if (joinsIn({ doc, paragraphPos: previous, noteReferences, wordsWritten }))
-      first = previous;
-  return first;
+  const first = firstJoinParagraphBefore(
+    { doc, paragraphPos: tablePos, noteReferences, wordsWritten },
+    tablePos,
+    tablePos,
+  );
+  return first < tablePos ? first : null;
 };
 
 /** The first and the last paragraph of a pending join, by node position. */
@@ -322,23 +452,18 @@ export type PendingJoinParagraphs = { first: number; last: number };
 export const pendingJoinParagraphs = (
   options: PendingJoinBoundsOptions,
 ): PendingJoinParagraphs => {
-  const {
-    doc,
-    paragraphPos,
-    noteReferences,
-    wordsWritten,
-    startsFrom,
-    endsAt,
-  } = options;
+  const { doc, paragraphPos, noteReferences, wordsWritten, endsAt } = options;
   const paragraph = doc.nodeAt(paragraphPos);
   let after = paragraphPos;
   // Where the join is read back from: the paragraph it leaves, or the gap
   // where it runs into a paragraph an earlier operation put there.
   let backFrom = paragraphPos;
+  const hasLiveContent =
+    keepsContent(options) || incomingJoinIncludes(options, keepsContent);
   if (
     paragraph?.type.name === "paragraph" &&
     markGoesWhenAccepted(paragraph.attrs["pPrMark"]) &&
-    (joinsIn(options) || joinRunsWordsInto(options))
+    (hasLiveContent || !goesWholeWithDeletedContent(options))
   ) {
     const survivor = paragraphLeftAfter({ doc, paragraphPos });
     // The join reaches a gap up to the paragraph it leaves, or past it where
@@ -347,12 +472,23 @@ export const pendingJoinParagraphs = (
     const reach = markGoesWhenAccepted(doc.nodeAt(last)?.attrs["pPrMark"])
       ? endOfParagraphWithItsTextBoxes(doc, last)
       : last;
-    if (endsAt !== undefined && endsAt > paragraphPos && endsAt <= reach) {
+    if (
+      endsAt !== undefined &&
+      endsAt > paragraphPos &&
+      endsAt <= reach &&
+      (hasLiveContent || !partedBetween(options, paragraphPos, endsAt))
+    ) {
       after = lastParagraphBefore(doc, paragraphPos, endsAt);
       backFrom = endsAt;
     } else if (
       survivor !== null &&
-      keepsWords({ doc, paragraphPos: survivor, noteReferences, wordsWritten })
+      keepsWords({
+        doc,
+        paragraphPos: survivor,
+        noteReferences,
+        wordsWritten,
+      }) &&
+      (hasLiveContent || !partedBetween(options, paragraphPos, survivor))
     ) {
       after = survivor;
       backFrom = survivor;
@@ -363,18 +499,9 @@ export const pendingJoinParagraphs = (
   let before = paragraphPos;
   if (
     paragraph?.type.name === "paragraph" &&
-    (backFrom !== paragraphPos || keepsWords(options))
+    (backFrom !== paragraphPos || keepsContent(options))
   ) {
-    for (
-      let previous = joinedFromBefore(doc, backFrom);
-      reachesBackTo(previous, startsFrom);
-      previous = joinedFromBefore(doc, previous)
-    )
-      if (
-        previous < before &&
-        joinsIn({ doc, paragraphPos: previous, noteReferences, wordsWritten })
-      )
-        before = previous;
+    before = firstJoinParagraphBefore(options, backFrom, before);
   }
   return { first: before, last: after };
 };

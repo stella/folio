@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "title": "#4596: suggested insertions after penultimate paragraph stay in request order beside closing deletion [1362663eae61600b]",
+  "kind": "random",
+  "generation": "targeted",
+  "fixture": "comments",
+  "mode": "suggested",
+  "seed": 1766053470,
+  "steps": [
+    {
+      "action": "story batch",
+      "seed": 3150030904,
+      "atomic": true,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "483CD5EB"
+        },
+        {
+          "type": "insertAfterBlock",
+          "blockId": "5E88C024",
+          "text": "Period"
+        },
+        {
+          "type": "insertAfterBlock",
+          "blockId": "5E88C024",
+          "text": "Supplier"
+        }
+      ]
+    }
+  ],
+  "origin": "shrunk from random flow seed 1766053470"
+}
