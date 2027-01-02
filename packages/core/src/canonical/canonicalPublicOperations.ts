@@ -1942,6 +1942,27 @@ const outermostPutIsTable = (
   return outermost !== undefined && placesTable(outermost);
 };
 
+/** Whether a comment's reference stands in `nodes` once every change is accepted. */
+const holdsSurvivingCommentReference = (nodes: Paragraph["content"]): boolean =>
+  nodes.some((node) => {
+    switch (node.type) {
+      case "commentReference":
+        return true;
+      case "inlineWrapper":
+      case "inlineSdt":
+      case "insertion":
+      case "moveTo":
+      case "simpleField":
+        return holdsSurvivingCommentReference(node.content);
+      case "hyperlink":
+        return holdsSurvivingCommentReference(node.children);
+      case "complexField":
+        return holdsSurvivingCommentReference(node.fieldResult);
+      default:
+        return false;
+    }
+  });
+
 type DeletedParagraphPlacementOptions = {
   /** The batch's insertions beside the paragraph, in input order. */
   beside: readonly (BlockInsertion | TableInsertion)[];
@@ -10094,9 +10115,16 @@ export class CanonicalPublicOperations {
       // and break (`keepsSectionBreakBeforeBlock`), which the block deletion
       // would take there: the range takes the mark before it, past the
       // boundaries between, which stay where they stand while it is pending.
+      // Before the end of the container, one before it that keeps nothing once
+      // accepted leaves this paragraph its own properties, as the direct
+      // deletion does, unless a comment's reference still stands there.
       if (
         retiring !== previous ||
-        (boundariesBefore && !keepsSectionBreakBeforeBlock)
+        (boundariesBefore && !keepsSectionBreakBeforeBlock) ||
+        (after === null &&
+          !keepsSectionBreakBeforeBlock &&
+          !paragraphContentOf(previous.node, "accepted") &&
+          !holdsSurvivingCommentReference(previous.source.content))
       )
         return tracking({
           intents: [

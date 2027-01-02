@@ -1280,6 +1280,54 @@ test("a suggested deletion of a final paragraph whose content a pending deletion
   ]);
 });
 
+const EMPTY_CONTAINERS = {
+  link: { type: "hyperlink", href: "https://example.org", children: [] },
+  wrapper: {
+    type: "inlineWrapper",
+    kind: "bidi",
+    control: "embedding",
+    content: [],
+  },
+} as const satisfies Record<string, ParagraphContent>;
+
+test.each(
+  Object.entries(EMPTY_CONTAINERS).flatMap(([held, container]) =>
+    [false, true].map((pending) => ({ held, container, pending })),
+  ),
+)(
+  "a deletion of a final paragraph holding only an empty $held records the break before it alone (already pending deletion: $pending)",
+  ({ container, pending }) => {
+    const before: Paragraph = {
+      ...paragraph("00000001", ""),
+      ...(pending
+        ? {
+            pPrMark: {
+              kind: "del",
+              info: { id: 5, author: "Other", date: "2026-01-02T03:04:05Z" },
+            } as const,
+          }
+        : {}),
+    };
+    const document = documentOf([
+      before,
+      { type: "paragraph", paraId: "00000002", content: [container] },
+    ]);
+    const tracked = applyDocumentOp(document, deletion(["00000002"]));
+    if (pending) {
+      expect(tracked.isErr() && tracked.error.reason).toBe(
+        DOCUMENT_OP_REFUSAL_REASONS.NO_CHANGE,
+      );
+      return;
+    }
+    if (tracked.isErr()) throw tracked.error;
+    // The one record is the break's: no hidden one wraps the container.
+    expect(tracked.value.revisions).toHaveLength(1);
+    const [broken, last] = tracked.value.document.package.document.content;
+    expect(broken).toMatchObject({ pPrMark: { kind: "del" } });
+    expect(last).toMatchObject({ content: [container] });
+  },
+);
+
 test("a tracked deletion of another author's inserted paragraph records its deletion beside the insertion", () => {
   const inserted: Paragraph = {
     ...paragraph("00000001", "Added."),
