@@ -124,9 +124,25 @@ export async function openPrintFrame(
   }
   let isReady = false;
   let deadline: ReturnType<typeof setTimeout> | undefined;
+  // Printing takes the focus into the frame; it goes back unless somebody
+  // moved on meanwhile.
+  let focusedBefore: Element | null = null;
+  const returnFocus = () => {
+    const { activeElement } = owner;
+    if (
+      (!activeElement ||
+        activeElement === owner.body ||
+        activeElement === frame) &&
+      focusedBefore instanceof HTMLElement &&
+      focusedBefore.isConnected
+    )
+      focusedBefore.focus({ preventScroll: true });
+    focusedBefore = null;
+  };
   const close = () => {
     clearTimeout(deadline);
     frame.remove();
+    returnFocus();
   };
   try {
     // CSS-connected faces follow their stylesheets. FontFaceSet.add rejects
@@ -237,6 +253,7 @@ export async function openPrintFrame(
         new Promise((resolve) => {
           const unseen = setTimeout(() => {
             frame.inert = true;
+            returnFocus();
             resolve("not-seen-to-open");
           }, PRINT_START_TIMEOUT_MS);
           view.addEventListener(
@@ -251,6 +268,7 @@ export async function openPrintFrame(
           clearTimeout(deadline);
           deadline = setTimeout(close, PRINT_TIMEOUT_MS);
           frame.inert = false;
+          focusedBefore = owner.activeElement;
           try {
             view.focus();
             view.print();
