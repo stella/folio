@@ -504,8 +504,21 @@ forEachAdapter(
   },
 );
 
+/** A key scrolls its line into view first and paints the caret a frame later. */
+const waitForStillCaret = async (page: Page) => {
+  let last = "";
+  await expect(async () => {
+    const box = await page.locator(CARET).boundingBox();
+    const now = JSON.stringify([await scrollTop(page), box]);
+    const still = box !== null && now === last;
+    last = now;
+    expect(still).toBe(true);
+  }).toPass({ intervals: [100], timeout: 5_000 });
+};
+
 /** Scroll so the painted caret sits behind the floating toolbar. */
 const tuckCaretUnderToolbar = async (page: Page) => {
+  await waitForStillCaret(page);
   await page.evaluate(
     ([caretSelector, frameSelector]) => {
       const root = document.querySelector("[data-folio-scroll]");
