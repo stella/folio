@@ -352,10 +352,10 @@ const withPreviewEnds = (runs: Run[]): Run[] => {
   if (first === last) return runs;
   return runs.map((run, index) => {
     if (run.kind !== "text") return run;
-    let templatePreviewEnd: PreviewTextRun["templatePreviewEnd"] = "none";
-    if (index === first) templatePreviewEnd = "start";
-    if (index === last) templatePreviewEnd = "end";
-    const shown: PreviewTextRun = { ...run, templatePreviewEnd };
+    let shownEnd: PreviewTextRun["shownEnd"] = "none";
+    if (index === first) shownEnd = "start";
+    if (index === last) shownEnd = "end";
+    const shown: PreviewTextRun = { ...run, shownEnd };
     return shown;
   });
 };

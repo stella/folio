@@ -265,7 +265,7 @@ const buildContainer = (lines: readonly LineSpec[]): HTMLElement => {
     visibleEl.dataset["pmEnd"] = String(
       spec.value?.pmEnd ?? spec.pmStart + visible.length,
     );
-    if (spec.value) visibleEl.dataset["templatePreviewEnd"] = spec.value.shows;
+    if (spec.value) visibleEl.dataset["shownEnd"] = spec.value.shows;
     visibleEl.appendText(visible);
     lineEl.append(visibleEl);
     if (spec.hasMiddlePiece) {
@@ -279,7 +279,7 @@ const buildContainer = (lines: readonly LineSpec[]): HTMLElement => {
         height: LINE_HEIGHT,
       });
       Object.assign(middleEl.dataset, visibleEl.dataset, {
-        templatePreviewEnd: "none",
+        shownEnd: "none",
       });
       middleEl.appendText("m");
       lineEl.append(middleEl);
@@ -593,6 +593,48 @@ describe("handleVisualLineKeyDown: Home and End", () => {
           head: position,
         });
       }
+    }
+  });
+
+  test("ArrowDown and ArrowUp pass through a value on several lines", () => {
+    const [VALUE_START, VALUE_END] = [5, 14];
+    const value = (
+      text: string,
+      shows: "start" | "end" | "none",
+    ): LineSpec => ({
+      text,
+      pmStart: VALUE_START,
+      left: CONTENT_LEFT,
+      value: { pmEnd: VALUE_END, shows },
+    });
+    const container = buildContainer([
+      { text: "one ", pmStart: 1, left: CONTENT_LEFT },
+      value("first", "start"),
+      value("middle", "none"),
+      value("last", "end"),
+      { text: "four", pmStart: VALUE_END, left: CONTENT_LEFT },
+    ]);
+    const walk = (key: "ArrowDown" | "ArrowUp", from: number): number[] => {
+      const view = createView();
+      const state = createVisualLineState();
+      placeCaret(view, from);
+      return Array.from({ length: 4 }, () => {
+        handleVisualLineKeyDown(state, view, arrow(key), {
+          container,
+          finishLayout,
+        });
+        return view.state.selection.head;
+      });
+    };
+    for (const from of [2, VALUE_START]) {
+      const heads = walk("ArrowDown", from);
+      expect(heads).toEqual(heads.toSorted((a, b) => a - b));
+      expect(heads.at(-1)).toBeGreaterThan(VALUE_END);
+    }
+    for (const from of [16, VALUE_END]) {
+      const heads = walk("ArrowUp", from);
+      expect(heads).toEqual(heads.toSorted((a, b) => b - a));
+      expect(heads.at(-1)).toBeLessThan(VALUE_START);
     }
   });
 

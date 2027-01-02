@@ -96,6 +96,7 @@ import {
   footnoteBlockExtents,
   footnoteWindowShows,
 } from "@stll/folio-core/layout-engine/footnoteContinuation";
+import { joinFieldPiece } from "@stll/folio-core/layout-engine/measure/fieldResultText";
 import {
   getMeasureProvider,
   setMeasureProvider,
@@ -995,7 +996,7 @@ const windowParts = (
 };
 
 /**
- * Records each field run's text as the line holding it was measured, pairing
+ * Records each field run's text as the lines holding it were measured, pairing
  * a cell's or text box's blocks with their measures by index, as the builder
  * pairs them.
  */
@@ -1008,8 +1009,11 @@ const collectFieldTexts = (
     case "paragraph":
       if (measure?.kind === "paragraph") {
         for (const line of measure.lines) {
-          for (const [run, text] of lineFieldText(block, line)) {
-            into.set(run, text);
+          for (const [run, shown] of lineFieldText(block, line)) {
+            // A story painted on several pages is read for each of them.
+            const goesOn = shown.type === "fixed" && shown.piece?.from;
+            const before = goesOn ? into.get(run) : undefined;
+            into.set(run, joinFieldPiece(before, shown));
           }
         }
       }

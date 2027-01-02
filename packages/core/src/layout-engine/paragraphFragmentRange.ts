@@ -1,5 +1,11 @@
 import { textRunPositionAt } from "../internal/textRunSlice";
-import type { ParagraphBlock, ParagraphMeasure, Run } from "./types";
+import type {
+  MeasuredLine,
+  ParagraphBlock,
+  ParagraphFragment,
+  ParagraphMeasure,
+  Run,
+} from "./types";
 
 function clampCharOffset(value: number | undefined, length: number): number {
   if (value == null || !Number.isFinite(value)) {
@@ -37,12 +43,45 @@ function runBoundaryPmPos(
   return run.pmStart;
 }
 
+/** What these lines show of the fields they share with lines around them. */
+const sharedFieldText = (
+  { lines }: ParagraphMeasure,
+  fromLine: number,
+  toLine: number,
+): Pick<ParagraphFragment, "openingFieldText" | "closingFieldText"> => {
+  const pieceAt = (line: MeasuredLine | undefined, runIndex = -1) => {
+    const shown = line?.fieldText?.get(runIndex);
+    return shown?.type === "fixed" && shown.piece?.shownEnd !== undefined
+      ? shown
+      : undefined;
+  };
+  const textOf = (runIndex: number | undefined): string =>
+    lines
+      .slice(fromLine, toLine)
+      .map((line) => pieceAt(line, runIndex)?.text ?? "")
+      .join("");
+  const first = lines[fromLine]?.fromRun;
+  const last = lines[toLine - 1]?.toRun;
+  if (pieceAt(lines[fromLine - 1], first)) {
+    const openingFieldText = textOf(first);
+    return first === last || !pieceAt(lines[toLine], last)
+      ? { openingFieldText }
+      : { openingFieldText, closingFieldText: textOf(last) };
+  }
+  return pieceAt(lines[toLine], last) ? { closingFieldText: textOf(last) } : {};
+};
+
+type ParagraphFragmentRange = Pick<
+  ParagraphFragment,
+  "pmStart" | "pmEnd" | "openingFieldText" | "closingFieldText"
+>;
+
 export function getParagraphFragmentPmRange(
   block: ParagraphBlock,
   measure: ParagraphMeasure,
   fromLine: number,
   toLine: number,
-): { pmStart?: number; pmEnd?: number } {
+): ParagraphFragmentRange {
   if (measure.lines.length === 0 || fromLine >= toLine) {
     const res: { pmStart?: number; pmEnd?: number } = {};
     if (block.pmStart !== undefined) {
@@ -79,7 +118,11 @@ export function getParagraphFragmentPmRange(
     pmEnd = pmStart + 1;
   }
 
-  const result: { pmStart?: number; pmEnd?: number } = {};
+  const result: ParagraphFragmentRange = sharedFieldText(
+    measure,
+    fromLine,
+    toLine,
+  );
   if (pmStart !== undefined) {
     result.pmStart = pmStart;
   }

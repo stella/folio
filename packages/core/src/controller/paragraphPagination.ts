@@ -318,8 +318,13 @@ export function reuseParagraphPages({
     for (const fragment of page.fragments) {
       if (fragment.kind === "paragraph" && fragment.blockId === block.id) {
         found = true;
+        const {
+          openingFieldText: _opening,
+          closingFieldText: _closing,
+          ...placed
+        } = fragment;
         fragments.push({
-          ...fragment,
+          ...placed,
           ...getParagraphFragmentPmRange(
             block,
             measured,

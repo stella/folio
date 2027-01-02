@@ -1326,10 +1326,25 @@ export type MeasuredLine = {
  * its line lands on. A `perPage` field is a header or footer page number, page
  * formula or running style reference, painted on many pages: it paints its own
  * page's value and is measured at `measureText`, the widest any page shows.
+ *
+ * `piece` marks a `fixed` text laid out as a run of text, which breaks across
+ * lines: it says what the line shows of it. Without one the field is a box.
  */
 export type MeasuredFieldText =
-  | { readonly type: "fixed"; readonly text: string }
+  | {
+      readonly type: "fixed";
+      readonly text: string;
+      readonly piece?: {
+        /** Where the piece starts in the field's whole text. */
+        readonly from: number;
+        /** Absent on a line that shows the whole text. */
+        readonly shownEnd?: ShownEnd;
+      };
+    }
   | { readonly type: "perPage"; readonly measureText: string };
+
+/** The end of a value a piece of it shows, where several pieces show one value. */
+export type ShownEnd = "start" | "end" | "none";
 
 /** Field run `pmStart` -> its text, as one story's measurement is given it. */
 export type FieldTextValues = ReadonlyMap<number, MeasuredFieldText>;
@@ -1491,6 +1506,10 @@ export type ParagraphFragment = FragmentBase & {
   continuesFromPrev?: boolean;
   /** True if this continues onto the next page. */
   continuesOnNext?: boolean;
+  /** What this shows of a field that it starts inside, its range's first. */
+  openingFieldText?: string;
+  /** What this shows of a field that goes on after it, its range's last. */
+  closingFieldText?: string;
 };
 
 /**

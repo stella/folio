@@ -9,7 +9,9 @@
  */
 
 import { lineFieldText } from "../../fields/paintedFieldText";
+import { lineHoldsCaret } from "../../internal/lineCaret";
 import {
+  isValueRun,
   onlyEndShown,
   type PreviewTextRun,
   sliceTextRun,
@@ -19,6 +21,7 @@ import {
   measuredLineContentOffset,
 } from "../../layout-engine/lineFlow";
 import { automaticRunGap } from "../../layout-engine/measure/automaticTextSpacing";
+import { fieldAsText } from "../../layout-engine/measure/fieldResultText";
 import {
   buildRunFontStyle,
   DEFAULT_FONT_FAMILY,
@@ -112,7 +115,7 @@ function sliceRunsForLine(block: ParagraphBlock, line: MeasuredLine): Run[] {
 
     // Handle non-text runs as atomic units
     if (run.kind !== "text") {
-      result.push(run);
+      result.push(fieldAsText(run, line.fieldText?.get(runIndex)));
       continue;
     }
 
@@ -128,6 +131,10 @@ function sliceRunsForLine(block: ParagraphBlock, line: MeasuredLine): Run[] {
   return result;
 }
 
+/** How many character slots a run takes on its line: a field is one, whatever it shows. */
+const slotsOf = (run: PreviewTextRun): number =>
+  run.field === undefined ? run.text.length : 1;
+
 const measureRunBefore = (run: TextRun, next: Run | undefined) =>
   measurePositionedRun({
     text: run.text,
@@ -142,14 +149,14 @@ const valueEndAt = (
   localX: number,
 ): "start" | "end" => {
   const marker = runs[index]?.pmStart;
-  const shown: PreviewTextRun["templatePreviewEnd"][] = [];
+  const shown: PreviewTextRun["shownEnd"][] = [];
   let x = localX;
   let width = 0;
   for (const [at, run] of runs.entries()) {
-    if (run.kind !== "text" || run.templatePreview === undefined) continue;
+    if (run.kind !== "text" || !isValueRun(run)) continue;
     if (run.pmStart !== marker) continue;
-    const { templatePreviewEnd }: PreviewTextRun = run;
-    shown.push(templatePreviewEnd);
+    const { shownEnd }: PreviewTextRun = run;
+    shown.push(shownEnd);
     const measured = measureRunBefore(run, runs[at + 1]);
     width += measured.width;
     if (at < index) x += measured.width;
@@ -247,7 +254,7 @@ function findCharacterInLine({
   const runs = sliceRunsForLine(block, line);
   const showsValueAt = (index: number): boolean => {
     const run = runs.at(index);
-    return run?.kind === "text" && run.templatePreview !== undefined;
+    return run?.kind === "text" && isValueRun(run);
   };
 
   // Before the content is its start; a value says itself which end it shows.
@@ -369,18 +376,23 @@ function findCharacterInLine({
           findCharAtX(localX, measurement.charWidths),
         );
         const charOffset = currentCharOffset + charInRun;
-        if (run.templatePreview !== undefined && run.pmEnd !== undefined) {
+        if (isValueRun(run)) {
           const end = valueEndAt(runs, runIndex, localX);
+          const length = slotsOf(run);
           return {
-            charOffset,
-            pmPosition: end === "start" ? positionIn(run, 0) : run.pmEnd,
+            charOffset:
+              end === "start" ? currentCharOffset : currentCharOffset + length,
+            pmPosition:
+              end === "start"
+                ? positionIn(run, 0)
+                : (run.pmEnd ?? positionIn(run, length)),
           };
         }
         return { charOffset, pmPosition: positionIn(run, charInRun) };
       }
 
       currentX = runEndX;
-      currentCharOffset += text.length;
+      currentCharOffset += slotsOf(run);
     }
   }
 
@@ -596,9 +608,8 @@ export function positionToX(
     }
 
     const lineStartOffset = linePmStart - blockPmStart;
-    const lineEndOffset = linePmEnd - blockPmStart;
 
-    if (positionOffset >= lineStartOffset && positionOffset <= lineEndOffset) {
+    if (lineHoldsCaret(block, line, pmPosition)) {
       // Position is within this line
       const offsetInLine = positionOffset - lineStartOffset;
 
@@ -611,7 +622,23 @@ export function positionToX(
       for (let runIndex = 0; runIndex < runs.length; runIndex += 1) {
         const run = runs[runIndex];
         if (run === undefined) continue;
-        if (run.kind === "tab") {
+        if (run.kind === "field" || (run.kind === "text" && isValueRun(run))) {
+          // What it shows has no characters of its own: a position is at its
+          // start, or past as much of it as the line shows.
+          const start =
+            run.pmStart === undefined
+              ? charsProcessed
+              : run.pmStart - linePmStart;
+          if (offsetInLine <= start) {
+            return { x, lineIndex };
+          }
+          x +=
+            run.kind === "field"
+              ? measuredLineFieldWidth(run, fields.get(run))
+              : measureRunBefore(run, runs[runIndex + 1]).width;
+          charsProcessed =
+            run.pmEnd === undefined ? start + 1 : run.pmEnd - linePmStart;
+        } else if (run.kind === "tab") {
           if (offsetInLine <= charsProcessed + 1) {
             if (offsetInLine <= charsProcessed) {
               return { x, lineIndex };
@@ -628,12 +655,6 @@ export function positionToX(
             return { x: x + run.width, lineIndex };
           }
           x += run.width;
-          charsProcessed += 1;
-        } else if (run.kind === "field") {
-          if (offsetInLine <= charsProcessed) {
-            return { x, lineIndex };
-          }
-          x += measuredLineFieldWidth(run, fields.get(run));
           charsProcessed += 1;
         } else if (run.kind === "lineBreak") {
           if (offsetInLine <= charsProcessed) {

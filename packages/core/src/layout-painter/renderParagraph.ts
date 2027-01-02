@@ -24,6 +24,7 @@ import {
   hasComplexScriptFormatting,
   resolveComplexScriptFormatting,
 } from "../layout-engine/measure/complexScriptFormatting";
+import { fieldAsText } from "../layout-engine/measure/fieldResultText";
 import { getHyperlinkInstanceIndex } from "../layout-engine/measure/hyperlinkInstance";
 import { givesLineHeight } from "../layout-engine/measure/lineFitting";
 import {
@@ -929,8 +930,12 @@ function renderTextRun(
     if (run.templatePreview === "highlighted") {
       span.classList.add(`${TEMPLATE_PREVIEW_RUN_CLASS}--highlighted`);
     }
-    if (run.templatePreviewEnd !== undefined)
-      span.dataset["templatePreviewEnd"] = run.templatePreviewEnd;
+  }
+  if (run.shownEnd !== undefined) {
+    span.dataset["shownEnd"] = run.shownEnd;
+    if (run.field !== undefined) {
+      span.dataset["decorationTextOffset"] = String(run.field.from);
+    }
   }
 
   applyRunStyles(span, run);
@@ -2033,8 +2038,8 @@ export function sliceRunsForLine(
 
       result.push(sliceTextRun(run, startChar, endChar));
     } else {
-      // Non-text runs are included as-is
-      result.push(run);
+      // Other runs are whole; a field laid out as text shows its piece as text.
+      result.push(fieldAsText(run, line.fieldText?.get(runIndex)));
     }
   }
 
@@ -2345,7 +2350,9 @@ export const startsAfterSoftWrap = (
   block: ParagraphBlock,
   line: MeasuredLine,
 ): boolean => {
-  if (line.fromChar > 0) {
+  const opening = line.fieldText?.get(line.fromRun);
+  const fieldFrom = opening?.type === "fixed" ? opening.piece?.from : undefined;
+  if ((fieldFrom ?? line.fromChar) > 0) {
     return true;
   }
   if (line.fromRun === 0) {
@@ -3827,11 +3834,19 @@ export function renderLine(
   }
 
   if (line.discretionaryHyphen) {
-    const sourceRun = block.runs[line.discretionaryHyphen.runIndex];
+    const { runIndex } = line.discretionaryHyphen;
+    const cutRun = block.runs[runIndex];
+    const sourceRun =
+      cutRun && fieldAsText(cutRun, line.fieldText?.get(runIndex));
     if (sourceRun && isTextRun(sourceRun)) {
-      const hyphenRun = { ...sourceRun, text: "-" };
-      Reflect.deleteProperty(hyphenRun, "pmStart");
-      Reflect.deleteProperty(hyphenRun, "pmEnd");
+      // The hyphen stands for no place in the document.
+      const {
+        pmStart: _pmStart,
+        pmEnd: _pmEnd,
+        shownEnd: _shownEnd,
+        ...format
+      }: PreviewTextRun = sourceRun;
+      const hyphenRun: PreviewTextRun = { ...format, text: "-" };
       const hyphenEl = renderTextRun(hyphenRun, doc);
       hyphenEl.dataset["discretionaryHyphen"] = "true";
       lineEl.append(hyphenEl);
@@ -4166,7 +4181,9 @@ export function renderParagraphFragment(
   const renderedInlineImageKeys =
     options.renderedInlineImageKeys ?? new Set<string>();
   const leftToRightDisplayedUrlHyperlinks = isRtl
-    ? collectLeftToRightDisplayedUrlHyperlinks(block.runs)
+    ? collectLeftToRightDisplayedUrlHyperlinks(
+        measure.lines.flatMap((line) => sliceRunsForLine(block, line)),
+      )
     : undefined;
 
   for (let i = 0; i < lines.length; i++) {

@@ -18,7 +18,7 @@
  */
 
 import { lineFieldText, paintedFieldText } from "../../fields/paintedFieldText";
-import { sliceTextRun } from "../../internal/textRunSlice";
+import { type PreviewTextRun, sliceTextRun } from "../../internal/textRunSlice";
 import { automaticRunGap } from "../../layout-engine/measure/automaticTextSpacing";
 import {
   getListMarkerInlineWidth,
@@ -545,20 +545,33 @@ const resolveJustification = ({
  * document it came from can be routed into it instead.
  */
 const modelRangeOf = (
-  run: TextRun,
+  run: PreviewTextRun,
   context: BuildContext,
-): DisplayGlyphRun["pmRange"] =>
-  run.pmStart === undefined || run.pmEnd === undefined
-    ? undefined
-    : { start: run.pmStart, end: run.pmEnd, story: context.story };
+): Pick<DisplayGlyphRun, "pmRange" | "decorationRange"> => {
+  if (run.pmStart === undefined || run.pmEnd === undefined) return {};
+  const range = { start: run.pmStart, end: run.pmEnd, story: context.story };
+  if (run.field === undefined) return { pmRange: range };
+  // A field is one place in the document. What is found in its cached result
+  // is marked in it, where the piece shows that result at the same offset.
+  const { run: field, from } = run.field;
+  const cached = field.fallback ?? "";
+  const reachesEnd = run.shownEnd === undefined || run.shownEnd === "end";
+  return field.partlyHiddenResult === undefined &&
+    cached.startsWith(run.text, from) &&
+    (!reachesEnd || from + run.text.length === cached.length)
+    ? { decorationRange: { ...range, textOffset: from } }
+    : {};
+};
 
 type DirectionPiece = LevelPiece & {
   readonly direction: DisplayGlyphRun["direction"];
 };
 
 /** A stretch of a text run, with the model range its characters hold. */
-const textRunPiece = (run: TextRun, { start, end }: LevelPiece): TextRun =>
-  sliceTextRun(run, start, end);
+const textRunPiece = (
+  run: TextRun,
+  { start, end }: LevelPiece,
+): PreviewTextRun => sliceTextRun(run, start, end);
 
 type EmitGlyphRunOptions = {
   readonly sink: LineSink;
@@ -1313,7 +1326,7 @@ const paintLine = ({
               ? automaticRunGap(run, runs[index + 1])
               : 0,
           });
-          const pmRange = modelRangeOf(pieceRun, context);
+          const modelRange = modelRangeOf(pieceRun, context);
           const collapsedEdge = collapsedEdgeOf(
             run,
             style,
@@ -1332,7 +1345,7 @@ const paintLine = ({
               lineHeightPx: line.lineHeight,
               characterFillBand: line.characterFillBand,
               direction: piece.direction,
-              ...(pmRange === undefined ? {} : { pmRange }),
+              ...modelRange,
               ...(collapsedEdge === undefined ? {} : { collapsedEdge }),
             });
           });

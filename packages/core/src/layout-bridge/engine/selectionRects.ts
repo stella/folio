@@ -12,6 +12,7 @@ import { lineHoldsCaret } from "../../internal/lineCaret";
 import { textRunPositionAt } from "../../internal/textRunSlice";
 import { measuredLineContentOffset } from "../../layout-engine/lineFlow";
 import { automaticRunGap } from "../../layout-engine/measure/automaticTextSpacing";
+import { fieldAsText } from "../../layout-engine/measure/fieldResultText";
 import { measureMathRun } from "../../layout-engine/measure/mathRunMetrics";
 import {
   buildRunFontStyle,
@@ -34,6 +35,7 @@ import type {
   ParagraphBlock,
   ParagraphFragment,
   ParagraphMeasure,
+  Run,
   TabRun,
   TextRun,
 } from "../../layout-engine/types";
@@ -244,6 +246,15 @@ function charOffsetToX(
   // Walk through runs measuring up to the character offset
   let x = 0;
   let charsProcessed = 0;
+  /** A run as the line shows it, or undefined past its end. */
+  const shownAt = (index: number): Run | undefined => {
+    const run = block.runs[index];
+    const isOnLine =
+      index < line.toRun || (index === line.toRun && line.toChar > 0);
+    return run && isOnLine
+      ? fieldAsText(run, line.fieldText?.get(index))
+      : undefined;
+  };
 
   for (
     let runIndex = line.fromRun;
@@ -296,7 +307,8 @@ function charOffsetToX(
       const inlineWidth =
         run.kind === "math"
           ? measureMathRun(run).width
-          : measuredLineFieldWidth(run, line.fieldText?.get(runIndex));
+          : measuredLineFieldWidth(run, line.fieldText?.get(runIndex)) +
+            automaticRunGap(shownAt(runIndex), shownAt(runIndex + 1));
       if (charsProcessed + 1 >= charOffset) {
         if (charOffset <= charsProcessed) {
           return x;
@@ -317,15 +329,10 @@ function charOffsetToX(
       const start = isFirstRun ? line.fromChar : 0;
       const end = isLastRun ? line.toChar : text.length;
       const lineText = text.slice(start, end);
-      const next =
-        runIndex < line.toRun &&
-        !(runIndex + 1 === line.toRun && line.toChar === 0)
-          ? block.runs[runIndex + 1]
-          : undefined;
       const measurement = measurePositionedRun({
         text: lineText,
         style: runToFontStyle(run),
-        trailingAutomaticSpacingPx: automaticRunGap(run, next),
+        trailingAutomaticSpacingPx: automaticRunGap(run, shownAt(runIndex + 1)),
       });
 
       if (charsProcessed + lineText.length >= charOffset) {
