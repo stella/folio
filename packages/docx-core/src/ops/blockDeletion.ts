@@ -2069,13 +2069,14 @@ export const deleteBlocks = ({
           form.reason,
           "The selected paragraph content cannot be tracked.",
         );
-      // A paragraph holding only empty containers, whose mark is already
-      // pending deletion, has nothing left to record: a deletion of the empty
-      // containers alone would be a change no reviewer sees.
+      // A paragraph holding only empty containers, whose mark this deletion
+      // does not take (already pending deletion, or ending its container),
+      // has nothing to record: a deletion of the empty containers alone would
+      // be a change no reviewer sees.
       const nothingToRecord =
         form.kind === "deleted" &&
         !form.recordsContent &&
-        keepsDeletedMark(paragraph);
+        (keepsDeletedMark(paragraph) || !losesMark(paragraph));
       if (form.kind === "deleted" && !nothingToRecord)
         next = {
           ...paragraph,
