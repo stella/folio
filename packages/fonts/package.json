@@ -63,7 +63,7 @@
     "@fontsource/montserrat": "5.3.1",
     "@fontsource/noto-sans-arabic": "5.3.1",
     "@fontsource/noto-sans-math": "5.3.1",
-    "@fontsource/noto-sans-symbols-2": "5.3.1",
+    "@fontsource/noto-sans-symbols-2": "6.0.0",
     "@fontsource/source-sans-3": "5.3.2",
     "@fontsource/tinos": "5.3.1",
     "@types/node": "^26.6.12",
