@@ -162,15 +162,18 @@ forEachAdapter(
         page,
         '[data-find-match-index][data-current="true"]',
       );
-      const band = await visibleBand(page);
-      const matchCenter = await page
-        .locator('[data-find-match-index][data-current="true"]')
-        .evaluate((el) => {
-          const r = el.getBoundingClientRect();
-          return (r.top + r.bottom) / 2;
-        });
-      const visibleCenter = (band.top + band.bottom) / 2;
-      expect(Math.abs(matchCenter - visibleCenter)).toBeLessThanOrEqual(20);
+      // The mark moves a frame before the page follows it.
+      await expect(async () => {
+        const band = await visibleBand(page);
+        const matchCenter = await page
+          .locator('[data-find-match-index][data-current="true"]')
+          .evaluate((el) => {
+            const r = el.getBoundingClientRect();
+            return (r.top + r.bottom) / 2;
+          });
+        const visibleCenter = (band.top + band.bottom) / 2;
+        expect(Math.abs(matchCenter - visibleCenter)).toBeLessThanOrEqual(20);
+      }).toPass({ timeout: 5_000 });
     };
     for (let step = 0; step < 12; step++) await query.press("Enter");
     await expectCentredInVisibleBand();
