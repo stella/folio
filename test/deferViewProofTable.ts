@@ -54,6 +54,11 @@ export type DeferViewDocxEditorRef = {
   scrollToParaId: (paraId: string) => boolean;
   openPrintPreview: () => void;
   print: () => void;
+  preparePrint: (choice: {
+    view: "no-markup";
+    comments: boolean;
+  }) => Promise<{ dispose: () => void } | null>;
+  getReviewState: () => unknown;
   openFind: () => void;
   openReplace: () => void;
   loadDocument: (doc: Document) => void;
@@ -360,6 +365,21 @@ export const DOCX_EDITOR_REF_GAP_PROBES = {
       ref.print();
       return "ok";
     },
+  },
+  preparePrint: {
+    expectMounted: false,
+    run: async ({ ref }) => {
+      const prepared = await ref.preparePrint({
+        view: "no-markup",
+        comments: false,
+      });
+      prepared?.dispose();
+      return prepared !== null;
+    },
+  },
+  getReviewState: {
+    expectMounted: false,
+    run: ({ ref }) => ref.getReviewState(),
   },
   openFind: {
     expectMounted: true,

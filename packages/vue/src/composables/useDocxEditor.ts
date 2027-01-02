@@ -1626,14 +1626,18 @@ export function useDocxEditor(
     });
   }
 
-  /** The session's own document in a canonical session, never copied. */
+  /**
+   * The session's own document in a canonical session, never copied, and
+   * without a word still being composed.
+   */
   function readDocumentModel(): ReadonlyDocument | null {
-    return manager.readCanonicalDocument();
+    return manager.readCommittedDocument();
   }
 
   const preparePrint: PreparePrint = async (choice) => {
     const core = await import("@stll/folio-core/controller/preparePrint");
     return core.preparePrint(choice, (compute) => {
+      changeNotifiers.finishComposition();
       openingLayout.finish();
       scheduler.flush();
       const state = readLayoutState();
@@ -1642,7 +1646,7 @@ export function useDocxEditor(
   };
 
   function readDocument(): ReadonlyDocument | null {
-    return readDocumentModel();
+    return manager.readCanonicalDocument();
   }
 
   function getDocument(): Document | null {

@@ -19,7 +19,10 @@ import { releasePages } from "../layout-painter/renderPage";
 import type { DisplayMode } from "../managers/EditorModeManager";
 import { LayoutSelectionGate } from "../paged-layout/LayoutSelectionGate";
 import type { ReadonlyDocument } from "../types/documentModel";
-import { waitForInitialLayoutFonts } from "./fontReadiness";
+import {
+  readFontSetSignature,
+  waitForInitialLayoutFonts,
+} from "./fontReadiness";
 import { runLayoutPipelineWithPainter } from "./layoutPipelineExecution";
 import { createLayoutSession } from "./layoutSession";
 
@@ -99,9 +102,11 @@ const layOutForPrint = async (source: PrintSource, choice: PrintChoice) => {
   document.body.append(holder);
   try {
     const layout = source.layOut(pages, choice);
+    const measuredFontSet = readFontSetSignature();
     const snapshot = layout && (await capturePrintPages(pages, layout.pages));
     holder.remove();
-    return snapshot ? await openPrintFrame(snapshot) : null;
+    const frame = snapshot && (await openPrintFrame(snapshot));
+    return frame ? { frame, measuredFontSet } : null;
   } finally {
     holder.remove();
     // Only now: the frame loads pictures these pages own.
@@ -118,9 +123,16 @@ const build = async (
   const opened = readSource(run);
   if (!opened?.layout) return null;
   await waitForInitialLayoutFonts(opened.document, opened.state.doc);
-  const source = readSource(run);
-  const frame = source && (await layOutForPrint(source, choice));
-  return frame && { frame, source };
+  const layOut = async () => {
+    const source = readSource(run);
+    const laidOut = source && (await layOutForPrint(source, choice));
+    return laidOut && { ...laidOut, source };
+  };
+  const first = await layOut();
+  if (!first || first.measuredFontSet === readFontSetSignature()) return first;
+  // The frame waited for a face these lines were broken without.
+  first.frame.close();
+  return layOut();
 };
 
 export const preparePrint = async (

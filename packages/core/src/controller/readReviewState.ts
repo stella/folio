@@ -20,7 +20,8 @@ export const readReviewState = (
 ): ReviewState => {
   const document = readModel(model);
   const { package: parts } = document;
-  // A change inside a comment's own text shows in no view of the pages.
+  // A change inside a comment's own text shows in no view of the pages. Nor does
+  // a record inside `w:numPr`, kept as written for the file, which has no `info`.
   const { comments: _comments, ...body } = parts.document;
   const stories = [
     body,

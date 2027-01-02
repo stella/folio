@@ -1,5 +1,7 @@
 import { expect, type Page } from "@playwright/test";
+import { readFile } from "node:fs/promises";
 
+import messages from "../../packages/core/src/i18n/messages/en.json" with { type: "json" };
 import { reactPort, vuePort } from "../parity/canonicalInteractionAssertions";
 import { test } from "../parity/canonicalTest";
 import {
@@ -25,18 +27,31 @@ const HOSTS = [
 type Host = (typeof HOSTS)[number];
 
 const PRINT_FRAME = 'iframe[aria-hidden="true"]';
+const PRINT_FAILED = messages.folio.printRedirect;
+// Wider than the face the browser falls back to.
+const LATE_FONT = new URL(
+  "../../packages/fonts/vendor/caladea/files/caladea-latin-700-normal.woff2",
+  import.meta.url,
+);
 
 declare global {
   // Set by the page, read by the tests below.
-  var __prints: { count: number; refuse: boolean };
+  var __prints: {
+    count: number;
+    /** Print frames added, where a test counts them. */
+    frames: number;
+    refuse: boolean;
+    fail: boolean;
+  };
 }
 
 /** Count the browser's prints instead of opening its dialog. */
 const countPrints = (page: Page) =>
   page.addInitScript(() => {
-    globalThis.__prints = { count: 0, refuse: false };
+    globalThis.__prints = { count: 0, frames: 0, refuse: false, fail: false };
     globalThis.print = () => {
       const { __prints: prints } = globalThis.parent as typeof globalThis;
+      if (prints.fail) throw new TypeError("Printing is not available");
       if (prints.refuse) return;
       prints.count += 1;
       globalThis.dispatchEvent(new Event("beforeprint"));
@@ -75,6 +90,13 @@ const prepare = async (page: Page, choice: Choice) => {
       handle.evaluate((prepared) =>
         Promise.all([prepared?.print(), prepared?.print()]),
       ),
+    /** Prints opened in the task of the press, as the browser counts a click. */
+    printsInPress: () =>
+      handle.evaluate((prepared) => {
+        const before = globalThis.__prints.count;
+        void prepared?.print();
+        return globalThis.__prints.count - before;
+      }),
     dispose: () => handle.evaluate((prepared) => prepared?.dispose()),
   };
 };
@@ -318,6 +340,164 @@ for (const host of HOSTS) {
     await expect(
       paper(page).locator(".layout-page-header").first(),
     ).toContainText("Z");
+  });
+
+  test(`a print the browser refuses tells the reader [${host.name}]`, async ({
+    page,
+  }) => {
+    await open(page, host, REVIEWED);
+    await page.evaluate(() => {
+      // Each print frame takes its own function from the script above.
+      globalThis.__prints.fail = true;
+    });
+    await page.evaluate(() =>
+      globalThis.__folioPlayground?.getEditorRef()?.print(),
+    );
+    await expect(page.getByText(PRINT_FAILED)).toBeVisible();
+  });
+
+  test(`a font that loads late prints with the line breaks it gives [${host.name}]`, async ({
+    page,
+  }) => {
+    const font = await readFile(LATE_FONT);
+    let release = () => {};
+    const released = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.route("**/late.woff2", async (route) => {
+      await released;
+      await route.fulfill({ body: font, contentType: "font/woff2" });
+    });
+    await open(page, host, {
+      body: [
+        paragraph(text("START")),
+        paragraph(
+          text(
+            "Widths of this face decide the breaks. ".repeat(12),
+            '<w:rFonts w:ascii="Late Face" w:hAnsi="Late Face"/>',
+          ),
+        ),
+      ].join(""),
+    });
+    await page.evaluate(() => {
+      document.fonts.add(new FontFace("Late Face", "url(/late.woff2)"));
+      globalThis.__prints.frames = 0;
+      new MutationObserver((records) => {
+        for (const { addedNodes } of records)
+          for (const node of addedNodes)
+            if (node.nodeName === "IFRAME") globalThis.__prints.frames += 1;
+      }).observe(document.body, { childList: true });
+    });
+    const readLines = (lines: Element[]) =>
+      lines.map((line) => line.textContent);
+    const screen = page.locator(".paged-editor__pages .layout-line");
+    const early = await screen.evaluateAll(readLines);
+    const preparing = prepare(page, { view: "no-markup", comments: false });
+    // Laid out by now, and waiting in the frame for the same face.
+    await page.locator(PRINT_FRAME).waitFor({ state: "attached" });
+    release();
+    const prepared = await preparing;
+    await expect.poll(() => screen.evaluateAll(readLines)).not.toEqual(early);
+    expect(
+      await paper(page).locator(".layout-line").evaluateAll(readLines),
+    ).toEqual(await screen.evaluateAll(readLines));
+    // Laid out again while preparing, so the press itself has nothing to wait for.
+    expect(await prepared.printsInPress()).toBe(1);
+    expect(await page.evaluate(() => globalThis.__prints.frames)).toBe(2);
+    await prepared.dispose();
+  });
+
+  test(`a font that never arrives holds no print [${host.name}]`, async ({
+    page,
+  }) => {
+    await page.route("**/late.woff2", () => {
+      // Never answered.
+    });
+    await open(page, host, {
+      body: paragraph(
+        text("START", '<w:rFonts w:ascii="Late Face" w:hAnsi="Late Face"/>'),
+      ),
+    });
+    await page.evaluate(() => {
+      document.fonts.add(new FontFace("Late Face", "url(/late.woff2)"));
+    });
+    const prepared = await prepare(page, {
+      view: "no-markup",
+      comments: false,
+    });
+    await expect(paper(page).locator(".layout-page").first()).toContainText(
+      "START",
+    );
+    expect(await prepared.printsInPress()).toBe(1);
+  });
+
+  for (const story of ["body", "header"] as const)
+    test(`a print takes a word being composed in the ${story} into the document first [${host.name}]`, async ({
+      page,
+    }) => {
+      await open(page, host, REVIEWED);
+      if (story === "header") {
+        await page.locator(".layout-page-header").first().dblclick();
+        await expect(page.locator(".hf-inline-editor")).toBeVisible();
+      } else {
+        await page
+          .locator(".layout-page .layout-paragraph", { hasText: "START" })
+          .click();
+      }
+      const prepared = await prepare(page, {
+        view: "no-markup",
+        comments: false,
+      });
+      const cdp = await page.context().newCDPSession(page);
+      await cdp.send("Input.imeSetComposition", {
+        text: "WORD",
+        selectionStart: 4,
+        selectionEnd: 4,
+      });
+      await expect
+        .poll(() => page.evaluate(() => document.activeElement?.textContent))
+        .toContain("WORD");
+      // As a click anywhere does: paper and document hold the same text.
+      expect(await prepared.print()).toBe("opened");
+      await expect(paper(page).locator(".layout-page").first()).toContainText(
+        "WORD",
+      );
+      const saved = await page.evaluate(() =>
+        JSON.stringify(
+          globalThis.__folioPlayground?.getEditorRef()?.getDocument()?.package,
+          (_key, value: unknown) => (value instanceof Map ? [...value] : value),
+        ),
+      );
+      expect(saved).toContain("WORD");
+    });
+
+  test(`the review state answers while a word is being composed [${host.name}]`, async ({
+    page,
+  }) => {
+    await open(page, host, REVIEWED);
+    await page
+      .locator(".layout-page .layout-paragraph", { hasText: "START" })
+      .click();
+    const before = await reviewState(page);
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send("Input.imeSetComposition", {
+      text: "word",
+      selectionStart: 4,
+      selectionEnd: 4,
+    });
+    await expect
+      .poll(() =>
+        page.evaluate(() => globalThis.__folioCanonical?.nativeComposing()),
+      )
+      .toBe(true);
+    expect(await reviewState(page)).toEqual(before);
+    // Asking ended nothing.
+    expect(
+      await page.evaluate(() => globalThis.__folioCanonical?.nativeComposing()),
+    ).toBe(true);
+    await cdp.send("Input.insertText", { text: "word" });
+    await expect(page.locator(".layout-page").first()).toContainText("word");
+    expect(await reviewState(page)).toEqual(before);
   });
 
   test(`the review state counts every story [${host.name}]`, async ({

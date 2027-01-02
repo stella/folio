@@ -2708,6 +2708,11 @@ class CanonicalSession {
     );
   }
 
+  /** The document without a word still being composed, which `document` refuses to leave out. */
+  get committedDocument(): ReadonlyDocument {
+    return this.currentDocument;
+  }
+
   /** Render only the committed comment projection while provisional IME blocks document snapshots. */
   getCommittedComments(): Comment[] {
     return structuredClone(survivingComments(this.currentDocument));

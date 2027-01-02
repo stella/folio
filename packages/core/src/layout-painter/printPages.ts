@@ -89,6 +89,9 @@ export type PrintFrame = {
 };
 
 const PRINT_START_TIMEOUT_MS = 3000;
+// A face that does not arrive holds no print: the pages are measured without
+// it, and by now the browser draws its text in the fallback face.
+const PRINT_FONT_TIMEOUT_MS = 3000;
 const PRINT_TIMEOUT_MS = 5 * 60 * 1000;
 
 /** {@link snapshotPrintPages} once the pages it renders are painted in full. */
@@ -202,7 +205,12 @@ export async function openPrintFrame(
       target.body.getBoundingClientRect();
       const [images] = await Promise.all([
         printImagesReady(target),
-        target.fonts.ready,
+        Promise.race([
+          target.fonts.ready,
+          new Promise((resolve) => {
+            setTimeout(resolve, PRINT_FONT_TIMEOUT_MS);
+          }),
+        ]),
       ]);
       return images;
     };
@@ -243,8 +251,14 @@ export async function openPrintFrame(
           clearTimeout(deadline);
           deadline = setTimeout(close, PRINT_TIMEOUT_MS);
           frame.inert = false;
-          view.focus();
-          view.print();
+          try {
+            view.focus();
+            view.print();
+          } catch (error) {
+            clearTimeout(unseen);
+            close();
+            throw error;
+          }
         }),
     };
   } finally {
@@ -259,6 +273,6 @@ export async function printDocumentPages(
 ): Promise<boolean> {
   const snapshot = await capturePrintPages(pages, layout);
   const frame = snapshot && (await openPrintFrame(snapshot));
-  void frame?.print();
+  await frame?.print();
   return frame !== null;
 }

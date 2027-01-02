@@ -6316,12 +6316,13 @@ export const PagedEditor: React.ForwardRefExoticComponent<
               return folioEditor;
             },
             readDocumentModel() {
-              return hiddenPMRef.current?.readCanonicalDocument() ?? null;
+              return hiddenPMRef.current?.readCommittedDocument() ?? null;
             },
             async preparePrint(choice) {
               const { preparePrint } =
                 await import("@stll/folio-core/controller/preparePrint");
               return preparePrint(choice, (compute) => {
+                changeNotifiers.finishComposition();
                 finishLayout();
                 const state = readLayoutState();
                 if (state) runLayoutPipelineRef.current(state, {}, compute);

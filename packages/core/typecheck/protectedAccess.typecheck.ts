@@ -73,6 +73,7 @@ export const sessionAccess = {
   sourceMintedParaIds: "read",
   lockAdmission: "read",
   fork: "save",
+  committedDocument: "read",
   getCommittedComments: "read",
   editingMode: "read",
   setMode: "edit",

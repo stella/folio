@@ -649,8 +649,8 @@ export type DocxEditorRef = {
   /**
    * Lay the document out in the chosen view and make it ready to print, while
    * the editor keeps its own view. Call the result's `print` from the reader's
-   * press. Never calls `onPrint`. Resolves to null when the pages, or a font or
-   * picture they need, could not be made ready.
+   * press. Never calls `onPrint`. Resolves to null when the pages, or a style
+   * or picture they need, could not be made ready.
    */
   preparePrint: PreparePrint;
   /**
