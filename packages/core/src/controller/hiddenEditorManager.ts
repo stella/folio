@@ -2381,7 +2381,7 @@ export const createHiddenEditorManager = (
         if (
           !event.ctrlKey &&
           !event.metaKey &&
-          !/^(Escape|Tab|Shift|Alt|Control|Meta)$/u.test(event.key)
+          !/^(?:Escape|Tab|Shift|Alt)$/u.test(event.key)
         )
           armOverlayCaretReveal(pmView.dom);
         // Menu navigation must precede Enter's canonical paragraph split.

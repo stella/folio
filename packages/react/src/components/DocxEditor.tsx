@@ -91,10 +91,7 @@ import {
 } from "@stll/folio-core/controller/hostActions";
 import { browserClock } from "@stll/folio-core/controller/layoutScheduler";
 import type { NoteStoryKey } from "@stll/folio-core/controller/noteEditorManager";
-import {
-  observeToolbarOverlay,
-  TOOLBAR_INSET,
-} from "@stll/folio-core/controller/observeToolbarOverlay";
+import { observeToolbarOverlay } from "@stll/folio-core/controller/observeToolbarOverlay";
 import { readReviewState } from "@stll/folio-core/controller/readReviewState";
 import {
   bindRefWithViewPolicy,
@@ -347,13 +344,6 @@ const VerticalRuler = lazy(() =>
     default: Ruler,
   })),
 );
-/** Under a floating toolbar the editor paints one canvas behind everything. */
-const CANVAS_BELOW_STYLE = { backgroundColor: "transparent" } as const;
-
-const VEIL_STYLE: CSSProperties & Record<"--folio-toolbar-ruler", string> = {
-  "--folio-toolbar-ruler": `${HORIZONTAL_RULER_HEIGHT_PX}px`,
-};
-
 const horizontalRulerPlaceholder = (
   <div aria-hidden="true" style={{ height: HORIZONTAL_RULER_HEIGHT_PX }} />
 );
@@ -5244,9 +5234,6 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
       minWidth: 0, // Allow flex item to shrink below content width on narrow viewports
       overflow: "auto", // Sole scroll container — PagedEditor sizes to content
       position: "relative",
-      ...(isToolbarOverlay
-        ? { paddingTop: TOOLBAR_INSET, scrollPaddingTop: TOOLBAR_INSET }
-        : {}),
     };
 
     // The toolbar renders the built-in selects and popovers: load them with
@@ -5326,7 +5313,9 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
                 {/* Wrapper for toolbar + scroll container + outline overlay */}
                 <div
                   className={
-                    isToolbarOverlay ? "folio-toolbar-overlay-host" : undefined
+                    isToolbarOverlay
+                      ? `folio-toolbar-overlay-host${rulerVisible && !readOnly ? " folio-toolbar-overlay-host--ruler" : ""}`
+                      : undefined
                   }
                   style={{
                     position: "relative",
@@ -5339,17 +5328,6 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
                 >
                   {/* Toolbar - above the scroll container so scrollbar doesn't extend behind it */}
                   {/* Hide toolbar only when readOnly prop is explicitly set (not from viewing mode) */}
-                  {isToolbarOverlay && (
-                    <div
-                      aria-hidden="true"
-                      className={
-                        rulerVisible && !readOnly
-                          ? "folio-toolbar-overlay-veil folio-toolbar-overlay-veil--ruler"
-                          : "folio-toolbar-overlay-veil"
-                      }
-                      style={VEIL_STYLE}
-                    />
-                  )}
                   {showToolbar && !readOnlyProp && (
                     <div
                       ref={toolbarFrameRef}
@@ -5489,16 +5467,11 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
                       {rulerVisible && !readOnly && (
                         <div
                           data-testid="folio-horizontal-ruler"
-                          className={
-                            isToolbarOverlay
-                              ? "folio-toolbar-overlay-ruler"
-                              : undefined
-                          }
+                          className="folio-ruler-shell"
                           style={{
                             position: "sticky",
                             top: 0,
-                            // Under the toolbar it lies on the veil.
-                            zIndex: isToolbarOverlay ? 42 : 20,
+                            zIndex: 20,
                             display: "flex",
                             justifyContent: "center",
                             flexShrink: 0,
@@ -5512,9 +5485,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
                                 zoom +
                               40 +
                               panelLayout.commentsGutter,
-                            ...(isToolbarOverlay
-                              ? {}
-                              : { background: "var(--doc-canvas-surface)" }),
+                            background: "var(--doc-canvas-surface)",
                             transition: "padding 0.2s ease",
                           }}
                         >
@@ -5591,9 +5562,6 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
                             </div>
                           )}
                           <PagedEditor
-                            {...(isToolbarOverlay
-                              ? { style: CANVAS_BELOW_STYLE }
-                              : {})}
                             accessibleName={accessibleName}
                             ref={attachPagedEditor}
                             document={history.state}

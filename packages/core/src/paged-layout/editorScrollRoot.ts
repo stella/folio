@@ -8,64 +8,39 @@ export const getEditorScrollRoot = (
 ): HTMLElement | null =>
   element?.closest<HTMLElement>(EDITOR_SCROLL_ROOT_SELECTOR) ?? null;
 
-const measuredScrollInsets = new WeakMap<HTMLElement, number>();
-const overlayHostToScroll = new WeakMap<HTMLElement, HTMLElement>();
-const armedOverlayCaretReveal = new WeakSet<HTMLElement>();
+const OVERLAY_HOST_SELECTOR = ".folio-toolbar-overlay-host";
 
-/** Record the floating chrome height measured for a scroll root (null clears). */
+const measuredScrollInsets = new WeakMap<HTMLElement, number>();
+/** The overlay host that took the last local input, until its caret is painted. */
+let armedOverlayHost: Element | null = null;
+
+/** Record the floating chrome height measured for a scroll root. */
 export const setEditorScrollInset = (
   root: HTMLElement,
-  inset: number | null,
-  host?: HTMLElement,
+  inset: number,
 ): void => {
-  if (inset === null) {
-    measuredScrollInsets.delete(root);
-    armedOverlayCaretReveal.delete(root);
-    if (host) overlayHostToScroll.delete(host);
-  } else {
-    measuredScrollInsets.set(root, Math.max(0, inset));
-    if (host) overlayHostToScroll.set(host, root);
-  }
+  measuredScrollInsets.set(root, inset);
 };
 
-/** Arm a one-shot overlay caret reveal for the scroll root owning `target`. */
-export const armOverlayCaretReveal = (target: HTMLElement | null): void => {
-  for (let node = target; node; node = node.parentElement) {
-    const root =
-      overlayHostToScroll.get(node) ??
-      (measuredScrollInsets.has(node) ? node : null);
-    if (root) {
-      armedOverlayCaretReveal.add(root);
-      return;
-    }
-  }
-};
-
-const parseScrollPaddingTop = (raw: string, clientHeight: number): number => {
-  const trimmed = raw.trim();
-  const n = Number.parseFloat(trimmed);
-  if (!Number.isFinite(n) || n <= 0) return 0;
-  if (trimmed.endsWith("%")) return (n / 100) * clientHeight;
-  return trimmed.endsWith("px") ? n : 0;
+/** Arm a one-shot caret reveal for the floating toolbar over `target`'s editor. */
+export const armOverlayCaretReveal = (target: HTMLElement): void => {
+  armedOverlayHost = target.closest(OVERLAY_HOST_SELECTOR);
 };
 
 /**
- * Height at the root's top edge that floating chrome covers, in root pixels.
- * Uses the measured overlay inset (no per-scroll style read); in row mode
- * returns 0 so host scroll-padding is ignored.
+ * Height at the root's top edge that floating chrome covers, in root pixels;
+ * 0 in a row layout. Measured when the chrome resizes, so reading it here costs
+ * no style read.
  */
-export const getEditorScrollInset = (root: HTMLElement): number => {
-  const maxInset = Math.max(0, root.clientHeight);
-  const measured = measuredScrollInsets.get(root);
-  if (measured !== undefined) return Math.min(measured, maxInset);
-  if (!root.hasAttribute("data-folio-toolbar-overlay")) return 0;
-  return Math.min(
-    parseScrollPaddingTop(
-      getComputedStyle(root).scrollPaddingTop,
-      root.clientHeight,
-    ),
-    maxInset,
-  );
+export const getEditorScrollInset = (root: HTMLElement): number =>
+  Math.min(measuredScrollInsets.get(root) ?? 0, root.clientHeight);
+
+/** The scroll root of `element`, if floating chrome covers a part of it. */
+export const getCoveredScrollRoot = (
+  element: HTMLElement | null,
+): HTMLElement | null => {
+  const root = getEditorScrollRoot(element);
+  return root && getEditorScrollInset(root) > 0 ? root : null;
 };
 
 /**
@@ -79,7 +54,7 @@ export const getEditorViewport = (
   const inset = getEditorScrollInset(root);
   return {
     top: root.scrollTop + inset,
-    height: Math.max(0, root.clientHeight - inset),
+    height: root.clientHeight - inset,
   };
 };
 
@@ -88,7 +63,7 @@ export const getEditorVisibleBounds = (
   root: HTMLElement,
 ): { top: number; bottom: number } => {
   const { top, bottom } = root.getBoundingClientRect();
-  return { top: Math.min(bottom, top + getEditorScrollInset(root)), bottom };
+  return { top: top + getEditorScrollInset(root), bottom };
 };
 
 /** Resolve the root even when a caller holds a painted descendant or viewport. */
@@ -137,22 +112,9 @@ const nearestScrollOffset = ({
 }: NearestScrollOffsetOptions): number => {
   const above = targetStart < viewportStart;
   const below = targetEnd > viewportEnd;
-  if (above && below) return 0;
-  const targetSize = targetEnd - targetStart;
-  const viewportSize = viewportEnd - viewportStart;
-  if (
-    (above && targetSize <= viewportSize) ||
-    (below && targetSize > viewportSize)
-  ) {
-    return targetStart - viewportStart;
-  }
-  if (
-    (below && targetSize <= viewportSize) ||
-    (above && targetSize > viewportSize)
-  ) {
-    return targetEnd - viewportEnd;
-  }
-  return 0;
+  if (above === below) return 0;
+  const fits = targetEnd - targetStart <= viewportEnd - viewportStart;
+  return above === fits ? targetStart - viewportStart : targetEnd - viewportEnd;
 };
 
 /**
@@ -215,10 +177,7 @@ export const scrollEditorElementIntoView = (
       top = targetBottom - root.clientHeight + margin;
       break;
     case "nearest": {
-      const effectiveMargin = Math.min(
-        margin,
-        Math.max(0, (root.clientHeight - inset) / 2),
-      );
+      const effectiveMargin = Math.min(margin, (root.clientHeight - inset) / 2);
       top =
         root.scrollTop +
         nearestScrollOffset({
@@ -261,20 +220,19 @@ export const scrollEditorElementIntoView = (
  */
 export const revealCaretBelowOverlay = (
   element: HTMLElement | null,
-  caret: { left: number; top: number; height: number },
-): boolean => {
+  { left, top, height }: { left: number; top: number; height: number },
+): void => {
   const root = getEditorScrollRoot(element);
-  if (!root || !armedOverlayCaretReveal.delete(root)) return false;
-  const inset = getEditorScrollInset(root);
-  if (inset <= 0) return false;
+  if (!root || !armedOverlayHost?.contains(root)) return;
+  armedOverlayHost = null;
   const visibleTop = root.getBoundingClientRect().top + root.clientTop;
-  const bottom = caret.top + caret.height;
-  if (bottom <= visibleTop || caret.top >= visibleTop + inset) return false;
+  const bottom = top + height;
+  if (bottom <= visibleTop || top >= visibleTop + getEditorScrollInset(root))
+    return;
   scrollEditorElementIntoView(root, {
     block: "nearest",
     margin: 40,
     behavior: "instant",
-    rect: { left: caret.left, top: caret.top, right: caret.left + 1, bottom },
+    rect: { left, top, right: left + 1, bottom },
   });
-  return true;
 };

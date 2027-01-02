@@ -10,9 +10,13 @@
    is wanted: tools over unblurred text would not be readable. */
 /* BEGIN GENERATED SOFT SURFACE TOKENS — do not edit; run `bun run generate:soft-surface` */
 /* Source: @stll/ui@0.146.0 (Apache-2.0) — Vendored from @stll/ui under the Apache-2.0 License. */
+.folio-toolbar-overlay-host {
+  --folio-toolbar-ruler: 22px;
+}
+
 .folio-toolbar-overlay,
-.folio-toolbar-overlay-veil,
-.folio-toolbar-overlay-ruler {
+.folio-toolbar-overlay-host,
+.folio-toolbar-overlay-host .folio-ruler-shell {
   --folio-toolbar-blur: var(--soft-surface-blur, 0px);
   --folio-toolbar-saturation: var(--soft-surface-saturation, 100%);
   --folio-toolbar-tint: var(--soft-surface-tint, 100%);
@@ -27,7 +31,7 @@
 }
 
 .dark .folio-toolbar-overlay,
-.dark .folio-toolbar-overlay-ruler {
+.dark .folio-toolbar-overlay-host .folio-ruler-shell {
   --folio-toolbar-shadow: var(
     --soft-surface-shadow,
     0 1px 2px rgb(0 0 0 / 0.2),
@@ -39,7 +43,7 @@
   (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))
 ) {
   .folio-toolbar-overlay,
-  .folio-toolbar-overlay-veil {
+  .folio-toolbar-overlay-host {
     --folio-toolbar-blur: var(--soft-surface-blur, 16px);
     --folio-toolbar-saturation: var(--soft-surface-saturation, 110%);
     --folio-toolbar-tint: var(--soft-surface-tint, 70%);
@@ -56,7 +60,7 @@
 
 @media print, (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
   .folio-toolbar-overlay,
-  .folio-toolbar-overlay-veil,
+  .folio-toolbar-overlay-host,
   .dark .folio-toolbar-overlay {
     --folio-toolbar-blur: 0px;
     --folio-toolbar-saturation: 100%;
@@ -89,6 +93,16 @@
   background: var(--folio-toolbar-canvas);
 }
 
+/* The document takes the toolbar's height back, and paints no canvas itself. */
+.folio-toolbar-overlay-host [data-folio-panel-tier] > [data-folio-scroll] {
+  padding-block-start: var(--folio-toolbar-inset, 0px);
+  scroll-padding-block-start: var(--folio-toolbar-inset, 0px);
+}
+
+.folio-toolbar-overlay-host .paged-editor {
+  background-color: transparent !important;
+}
+
 .folio-toolbar-overlay-host
   :is(.folio-outline, .docx-horizontal-ruler, .docx-vertical-ruler) {
   --doc-text-muted: var(--folio-toolbar-muted);
@@ -109,9 +123,9 @@
 
 @media print {
   .folio-toolbar-overlay,
-  .folio-toolbar-overlay-ruler,
+  .folio-toolbar-overlay-host .folio-ruler-shell,
   .dark .folio-toolbar-overlay,
-  .dark .folio-toolbar-overlay-ruler {
+  .dark .folio-toolbar-overlay-host .folio-ruler-shell {
     --folio-toolbar-shadow: none;
   }
 }
@@ -167,20 +181,14 @@
 
 /* One soft zone over whatever scrolls by: from the top of the frame down behind
    the bar, and behind the ruler where there is one. Only what stands on it, the
-   bar, the ruler and the outline, is painted above. It takes no room, and stands
-   beside the frame so the ruler can lie between the two. */
-.folio-toolbar-overlay-veil {
-  position: relative;
-  z-index: 41;
-  flex: none;
-  height: 0;
-  pointer-events: none;
-}
-
-.folio-toolbar-overlay-veil::before,
-.folio-toolbar-overlay-veil::after {
+   bar, the ruler and the outline, is painted above. It takes no room, and
+   belongs to the host so the ruler can lie between it and the frame. */
+.folio-toolbar-overlay-host::before,
+.folio-toolbar-overlay-host::after {
   content: "";
   position: absolute;
+  z-index: 41;
+  pointer-events: none;
   inset-block-start: 0;
   inset-inline: 0 var(--folio-toolbar-scrollbar, 0px);
   height: calc(
@@ -198,12 +206,12 @@
   );
 }
 
-.folio-toolbar-overlay-veil::before {
+.folio-toolbar-overlay-host::before {
   -webkit-backdrop-filter: blur(var(--folio-toolbar-blur));
   backdrop-filter: blur(var(--folio-toolbar-blur));
 }
 
-.folio-toolbar-overlay-veil::after {
+.folio-toolbar-overlay-host::after {
   background: var(--folio-toolbar-canvas);
   opacity: var(--folio-toolbar-veil-tint);
 }
@@ -211,7 +219,7 @@
 /* ── Ruler ────────────────────────────────────────────────────────────
    A slim surface as wide as the page, lying on the soft zone, which goes on
    full below it and then lets the page out as it does below the bar. */
-.folio-toolbar-overlay-veil--ruler {
+.folio-toolbar-overlay-host--ruler {
   --folio-toolbar-veil-end: calc(0.6 * var(--folio-toolbar-radius));
   --folio-toolbar-below: calc(
     var(--folio-toolbar-ruler) + 2 * var(--folio-toolbar-ruler-spacing) +
@@ -219,12 +227,17 @@
   );
 }
 
-.folio-toolbar-overlay-ruler .docx-horizontal-ruler {
+.folio-toolbar-overlay-host .folio-ruler-shell {
+  z-index: 42 !important;
+  background: none !important;
+}
+
+.folio-toolbar-overlay-host .folio-ruler-shell .docx-horizontal-ruler {
   isolation: isolate;
 }
 
 /* The surface is a layer of the ruler: its box is what the markers measure. */
-.folio-toolbar-overlay-ruler .docx-horizontal-ruler::before {
+.folio-toolbar-overlay-host .folio-ruler-shell .docx-horizontal-ruler::before {
   content: "";
   position: absolute;
   inset: calc(-1 * var(--folio-toolbar-ruler-spacing)) 0;
@@ -237,12 +250,12 @@
 }
 
 /* The ticks at the page's edges would run into the round corners. */
-.folio-toolbar-overlay-ruler .docx-horizontal-ruler__ticks {
+.folio-toolbar-overlay-host .folio-ruler-shell .docx-horizontal-ruler__ticks {
   clip-path: inset(0 2px);
 }
 
 /* Above the ruler the bar would cover it. */
-.folio-toolbar-overlay-ruler .docx-horizontal-ruler__tooltip {
+.folio-toolbar-overlay-host .folio-ruler-shell .docx-horizontal-ruler__tooltip {
   top: calc(100% + 6px) !important;
   color: var(--doc-page, white) !important;
 }
@@ -364,12 +377,12 @@
     mask-image: none;
   }
 
-  .folio-toolbar-overlay-veil::before {
+  .folio-toolbar-overlay-host::before {
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
   }
 
-  .folio-toolbar-overlay-veil::after {
+  .folio-toolbar-overlay-host::after {
     background: Canvas;
     opacity: 1;
   }

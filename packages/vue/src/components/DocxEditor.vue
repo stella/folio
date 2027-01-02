@@ -34,6 +34,8 @@
         dark: isDark,
         'paged-editor--readonly': readOnly,
         'folio-toolbar-overlay-host': isToolbarOverlay,
+        'folio-toolbar-overlay-host--ruler':
+          isToolbarOverlay && rulerVisible && !readOnly,
       },
     ]"
     :style="style"
@@ -43,17 +45,6 @@
     <LocaleLoading
       v-if="!localeReady"
       class="docx-editor-vue__locale-loading"
-    />
-    <div
-      v-if="isToolbarOverlay"
-      aria-hidden="true"
-      :class="[
-        'folio-toolbar-overlay-veil',
-        {
-          'folio-toolbar-overlay-veil--ruler': rulerVisible && !readOnly,
-        },
-      ]"
-      :style="{ '--folio-toolbar-ruler': `${HORIZONTAL_RULER_HEIGHT_PX}px` }"
     />
     <div
       ref="toolbarShellRef"
@@ -243,10 +234,7 @@
       />
       <div
         ref="editorScrollRef"
-        :class="[
-          'docx-editor-vue__editor-scroll',
-          { 'docx-editor-vue__editor-scroll--under-toolbar': isToolbarOverlay },
-        ]"
+        class="docx-editor-vue__editor-scroll"
         data-folio-scroll=""
         @scroll.passive="handleEditorScroll"
       >
@@ -256,10 +244,7 @@
              placement; gated on `rulerVisible && !readOnly`. -->
           <div
             v-if="rulerVisible && !readOnly"
-            :class="[
-              'docx-editor-vue__ruler-h',
-              { 'folio-toolbar-overlay-ruler': isToolbarOverlay },
-            ]"
+            class="docx-editor-vue__ruler-h folio-ruler-shell"
             data-testid="folio-horizontal-ruler"
             :style="rulerStyle"
           >
@@ -2333,10 +2318,6 @@ defineExpose(exposed);
   ) {
   order: -1;
 }
-.docx-editor-vue__editor-scroll--under-toolbar {
-  padding-block-start: var(--folio-toolbar-inset, 0px);
-  scroll-padding-block-start: var(--folio-toolbar-inset, 0px);
-}
 .docx-editor-vue__hidden-pm-wrapper {
   position: fixed;
   left: -9999px;
@@ -2536,11 +2517,6 @@ defineExpose(exposed);
   flex-shrink: 0;
   padding-block: 4px;
   background-color: var(--doc-canvas-surface, var(--doc-page, white));
-}
-/* Under the toolbar it lies on the veil. */
-.docx-editor-vue__ruler-h.folio-toolbar-overlay-ruler {
-  z-index: 42;
-  background: none;
 }
 /* Vertical ruler — far-left gutter of the editor area; deliberately does not
    track page centering (word-processor gutter convention). */

@@ -804,22 +804,22 @@ forEachAdapter(
   async (adapter, { page }) => {
     await openOverlay(page, adapter);
     await scrollTo(page, 3000);
-    const veil = page.locator(".folio-toolbar-overlay-veil");
-    await expect(veil).toHaveCount(1);
-    await expect(veil).toHaveAttribute("aria-hidden", "true");
+    const host = page.locator(".folio-toolbar-overlay-host");
+    await expect(host).toHaveCount(1);
     const state = await page.evaluate((frame) => {
       const bar = document.querySelector(frame);
-      const veilEl = document.querySelector(".folio-toolbar-overlay-veil");
+      const veilHost = bar?.closest(".folio-toolbar-overlay-host");
       const ruler = document.querySelector(
         '[data-testid="folio-horizontal-ruler"]',
       );
       const root = document.querySelector("[data-folio-scroll]");
-      if (!bar || !veilEl || !ruler || !root) return null;
+      if (!bar || !veilHost || !ruler || !root) return null;
       const barRect = bar.getBoundingClientRect();
       const rulerRect = ruler.getBoundingClientRect();
-      const { top } = veilEl.getBoundingClientRect();
-      const blur = getComputedStyle(veilEl, "::before");
-      const tint = getComputedStyle(veilEl, "::after");
+      const blur = getComputedStyle(veilHost, "::before");
+      const tint = getComputedStyle(veilHost, "::after");
+      const top =
+        veilHost.getBoundingClientRect().top + Number.parseFloat(blur.top);
       const middle = (barRect.left + barRect.right) / 2;
       const passesThrough = (y: number) =>
         root.contains(document.elementFromPoint(middle, y));
@@ -829,7 +829,7 @@ forEachAdapter(
         endsBelowRuler:
           top + Number.parseFloat(blur.height) - rulerRect.bottom > 0,
         sameReach: blur.height === tint.height,
-        pointerEvents: getComputedStyle(veilEl).pointerEvents,
+        pointerEvents: [blur.pointerEvents, tint.pointerEvents],
         topGutterPassesThrough: passesThrough(barRect.top + 3),
         gapPassesThrough: passesThrough(rulerRect.top - 3),
       };
@@ -838,7 +838,7 @@ forEachAdapter(
       startsWithFrame: true,
       endsBelowRuler: true,
       sameReach: true,
-      pointerEvents: "none",
+      pointerEvents: ["none", "none"],
       topGutterPassesThrough: true,
       gapPassesThrough: true,
     });
@@ -855,7 +855,7 @@ forEachAdapter(
     expect(paints.size).toBe(1);
     await page.emulateMedia({ forcedColors: "none" });
     await setPlacement(page, "row");
-    await expect(veil).toHaveCount(0);
+    await expect(host).toHaveCount(0);
   },
 );
 

@@ -36,8 +36,7 @@ import {
   totalTextLength,
 } from "../../layout-bridge/dom/textStreamDom";
 import {
-  getEditorScrollInset,
-  getEditorScrollRoot,
+  getCoveredScrollRoot,
   getEditorViewport,
   scrollEditorBy,
   scrollEditorElementIntoView,
@@ -403,11 +402,16 @@ const handleLineEdgeKey = ({
           pmPos: selection.head,
           setup: step.setup,
         };
-  const root = getEditorScrollRoot(container);
-  if (root && getEditorScrollInset(root) > 0) {
-    scrollIntoViewIfNeeded(line);
-  }
+  if (getCoveredScrollRoot(container)) scrollIntoViewIfNeeded(line);
   return true;
+};
+
+/** The line whose top is nearest to `y`; `lines` run down the pages. */
+const nearestLineIndex = (lines: HTMLElement[], y: number): number => {
+  const offsets = lines.map((line) => line.getBoundingClientRect().top - y);
+  const below = offsets.findIndex((offset) => offset >= 0);
+  if (below <= 0) return below === 0 ? 0 : lines.length - 1;
+  return -offsets[below - 1]! < offsets[below]! ? below - 1 : below;
 };
 
 /** The pages a key is resolved against. */
@@ -437,22 +441,15 @@ export function handleVisualLineKeyDown(
 ): boolean {
   const lineEdge = event.key === "Home" || event.key === "End";
   const pageKey = event.key === "PageUp" || event.key === "PageDown";
-  if (
-    event.key !== "ArrowUp" &&
-    event.key !== "ArrowDown" &&
-    !lineEdge &&
-    !pageKey
-  )
-    return false;
-  if (event.ctrlKey || event.metaKey || ((lineEdge || pageKey) && event.altKey))
+  const arrowKey = event.key === "ArrowUp" || event.key === "ArrowDown";
+  if (!arrowKey && !lineEdge && !pageKey) return false;
+  if (event.ctrlKey || event.metaKey || (!arrowKey && event.altKey))
     return false;
   if (!isNavigationKey(event)) return false;
   if (getTemplateSlashMenu(view.state).active) return false;
   if (!container) return false;
-  if (pageKey) {
-    const root = getEditorScrollRoot(container);
-    if (!root || getEditorScrollInset(root) <= 0) return false;
-  }
+  const pagedRoot = pageKey ? getCoveredScrollRoot(container) : null;
+  if (pageKey && !pagedRoot) return false;
   finishLayout();
 
   const allLines = Array.from(
@@ -469,34 +466,13 @@ export function handleVisualLineKeyDown(
   let targetIndex =
     event.key === "ArrowUp" ? step.lineIndex - 1 : step.lineIndex + 1;
   let pageDelta = 0;
-  if (pageKey) {
-    const root = getEditorScrollRoot(container);
-    const currentLine = allLines[step.lineIndex];
-    if (!root || !currentLine) return false;
-    const { height: visibleHeight } = getEditorViewport(root);
-    if (visibleHeight <= 0) return false;
-    const currentRect = currentLine.getBoundingClientRect();
-    const stepPx = Math.max(
-      1,
-      visibleHeight - Math.max(currentRect.height, 16),
-    );
-    pageDelta = event.key === "PageDown" ? stepPx : -stepPx;
-    const targetY = currentRect.top + pageDelta;
-    let lo = 0;
-    let hi = allLines.length - 1;
-    while (lo < hi) {
-      const mid = (lo + hi) >> 1;
-      if (allLines[mid]!.getBoundingClientRect().top < targetY) lo = mid + 1;
-      else hi = mid;
-    }
-    const prevTop =
-      lo > 0 ? allLines[lo - 1]!.getBoundingClientRect().top : null;
-    const currTop = allLines[lo]!.getBoundingClientRect().top;
-    targetIndex =
-      prevTop !== null &&
-      Math.abs(prevTop - targetY) < Math.abs(currTop - targetY)
-        ? lo - 1
-        : lo;
+  if (pagedRoot) {
+    const { height: visibleHeight } = getEditorViewport(pagedRoot);
+    const currentRect = allLines[step.lineIndex]?.getBoundingClientRect();
+    if (!currentRect || visibleHeight <= 0) return false;
+    pageDelta = Math.max(1, visibleHeight - Math.max(currentRect.height, 16));
+    if (event.key === "PageUp") pageDelta = -pageDelta;
+    targetIndex = nearestLineIndex(allLines, currentRect.top + pageDelta);
   }
   const targetLine = allLines[targetIndex];
   if (!targetLine) {

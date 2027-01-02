@@ -7,8 +7,6 @@ import { setEditorScrollInset } from "../paged-layout/editorScrollRoot";
 export type ToolbarPlacement = "row" | "overlay";
 
 /** Height the toolbar covers. Unset until measured, so the row layout holds. */
-export const TOOLBAR_INSET = "var(--folio-toolbar-inset, 0px)";
-
 const INSET_PROPERTY = "--folio-toolbar-inset";
 /** Width of a scrollbar that takes room, which the toolbar leaves free. */
 const SCROLLBAR_PROPERTY = "--folio-toolbar-scrollbar";
@@ -32,26 +30,23 @@ export function observeToolbarOverlay({
   host,
   scrollContainer,
 }: ToolbarOverlayOptions): () => void {
+  /** An empty value removes the property. */
+  const write = (inset: string, scrollbar: string) => {
+    host.style.setProperty(INSET_PROPERTY, inset);
+    host.style.setProperty(SCROLLBAR_PROPERTY, scrollbar);
+  };
   const measure = () => {
-    const styles = getComputedStyle(scrollContainer);
-    const borders =
-      (Number.parseFloat(styles.borderLeftWidth) || 0) +
-      (Number.parseFloat(styles.borderRightWidth) || 0);
-    const scrollbar = Math.max(
-      0,
-      scrollContainer.offsetWidth - scrollContainer.clientWidth - borders,
-    );
+    // Both adapters' scroll containers have no border.
+    const scrollbar = scrollContainer.offsetWidth - scrollContainer.clientWidth;
     const inset = frame.offsetHeight;
-    host.style.setProperty(INSET_PROPERTY, `${inset}px`);
-    host.style.setProperty(SCROLLBAR_PROPERTY, `${scrollbar}px`);
-    setEditorScrollInset(scrollContainer, inset, host);
+    write(`${inset}px`, `${scrollbar}px`);
+    setEditorScrollInset(scrollContainer, inset);
   };
   measure();
-  let pending: number | undefined;
+  let pending = 0;
   const observer = new ResizeObserver(() => {
-    if (pending !== undefined) return;
-    pending = requestAnimationFrame(() => {
-      pending = undefined;
+    pending ||= requestAnimationFrame(() => {
+      pending = 0;
       measure();
     });
   });
@@ -59,9 +54,8 @@ export function observeToolbarOverlay({
   observer.observe(scrollContainer);
   return () => {
     observer.disconnect();
-    if (pending !== undefined) cancelAnimationFrame(pending);
-    host.style.removeProperty(INSET_PROPERTY);
-    host.style.removeProperty(SCROLLBAR_PROPERTY);
-    setEditorScrollInset(scrollContainer, null, host);
+    cancelAnimationFrame(pending);
+    write("", "");
+    setEditorScrollInset(scrollContainer, 0);
   };
 }

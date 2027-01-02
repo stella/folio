@@ -93,8 +93,7 @@ describe("editor scroll root ownership", () => {
     for (const block of ["start", "center", "end", "nearest"] as const) {
       for (const offset of [-500, 0, 70, 700]) {
         const { root, target } = fixture();
-        root.setAttribute("data-folio-toolbar-overlay", "");
-        root.style.scrollPaddingTop = `${inset}px`;
+        setEditorScrollInset(root, inset);
         root.scrollTop = 1000;
         const visibleTop = 102;
         target.getBoundingClientRect = () =>
@@ -124,8 +123,7 @@ describe("editor scroll root ownership", () => {
       Object.defineProperty(root, "clientHeight", {
         value: visibleHeight + covered,
       });
-      root.setAttribute("data-folio-toolbar-overlay", "");
-      root.style.scrollPaddingTop = `${covered}px`;
+      setEditorScrollInset(root, covered);
       root.scrollTop = 2000;
       target.getBoundingClientRect = () =>
         new DOMRect(0, 102 + covered + offset, 400, size);
@@ -150,8 +148,7 @@ describe("editor scroll root ownership", () => {
   test("the visible bounds start below the covered part", () => {
     const { root } = fixture();
     expect(getEditorVisibleBounds(root)).toEqual({ top: 100, bottom: 404 });
-    root.setAttribute("data-folio-toolbar-overlay", "");
-    root.style.scrollPaddingTop = "60px";
+    setEditorScrollInset(root, 60);
     expect(getEditorVisibleBounds(root)).toEqual({ top: 160, bottom: 404 });
   });
 
@@ -215,8 +212,7 @@ describe("editor scroll root ownership", () => {
       configurable: true,
     });
     root.getBoundingClientRect = () => new DOMRect(0, 100, 800, 44);
-    root.setAttribute("data-folio-toolbar-overlay", "");
-    root.style.scrollPaddingTop = "64px";
+    setEditorScrollInset(root, 64);
     expect(getEditorViewport(root).height).toBeGreaterThanOrEqual(0);
     const bounds = getEditorVisibleBounds(root);
     expect(bounds.top).toBeLessThanOrEqual(bounds.bottom);
@@ -225,7 +221,7 @@ describe("editor scroll root ownership", () => {
       value: 100,
       configurable: true,
     });
-    root.style.scrollPaddingTop = "60px";
+    setEditorScrollInset(root, 60);
     root.scrollTop = 500;
     target.getBoundingClientRect = () => new DOMRect(0, 122, 400, 20);
     scrollEditorElementIntoView(target, {
@@ -235,17 +231,6 @@ describe("editor scroll root ownership", () => {
     });
     const landedTop = 20 - (root.scrollTop - 500);
     expect(landedTop).toBeGreaterThanOrEqual(60);
-  });
-
-  test("resolves percentage scroll-padding-top against clientHeight", () => {
-    const { root } = fixture();
-    Object.defineProperty(root, "clientHeight", {
-      value: 800,
-      configurable: true,
-    });
-    root.setAttribute("data-folio-toolbar-overlay", "");
-    root.style.scrollPaddingTop = "10%";
-    expect(getEditorScrollInset(root)).toBe(80);
   });
 
   test("row mode ignores host scroll-padding-top and avoids getComputedStyle", () => {
@@ -271,25 +256,24 @@ describe("editor scroll root ownership", () => {
 
   test("revealCaretBelowOverlay reveals on first armed call and ignores unarmed remote edits", () => {
     const { host, root, target } = fixture();
-    setEditorScrollInset(root, 60, host);
+    host.className = "folio-toolbar-overlay-host";
+    setEditorScrollInset(root, 60);
     root.scrollTop = 500;
+    const reveal = () => {
+      revealCaretBelowOverlay(target, { left: 100, top: 120, height: 18 });
+      return root.scrollTop;
+    };
     // Without local arming (e.g. remote colleague edit or manual scroll): no jump.
-    expect(
-      revealCaretBelowOverlay(target, { left: 100, top: 120, height: 18 }),
-    ).toBe(false);
-    expect(root.scrollTop).toBe(500);
+    expect(reveal()).toBe(500);
     // First armed call reveals a caret sitting behind the bar immediately.
     armOverlayCaretReveal(host);
-    expect(
-      revealCaretBelowOverlay(target, { left: 100, top: 120, height: 18 }),
-    ).toBe(true);
-    expect(root.scrollTop).toBeLessThan(500);
+    const settled = reveal();
+    expect(settled).toBeLessThan(500);
     // One-shot: a subsequent unarmed update does not jump again.
-    const settled = root.scrollTop;
-    expect(
-      revealCaretBelowOverlay(target, { left: 100, top: 120, height: 18 }),
-    ).toBe(false);
-    expect(root.scrollTop).toBe(settled);
-    setEditorScrollInset(root, null, host);
+    expect(reveal()).toBe(settled);
+    // Nothing to keep clear of once the toolbar stands in a row again.
+    setEditorScrollInset(root, 0);
+    armOverlayCaretReveal(target);
+    expect(reveal()).toBe(settled);
   });
 });

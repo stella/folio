@@ -3062,20 +3062,20 @@ export const PagedEditor: React.ForwardRefExoticComponent<
                 '[data-testid="selection-overlay"]',
               );
             const overlayRect = overlay?.getBoundingClientRect();
+            const visibleCaret = overlayRect
+              ? {
+                  left: overlayRect.left + place.x * zoom,
+                  top: overlayRect.top + place.y * zoom,
+                }
+              : null;
             syncImeCaretAnchor({
               hiddenHost: hiddenPMRef.current?.getHostElement(),
               editorView: hiddenPMRef.current?.getView(),
-              visibleCaret: overlayRect
-                ? {
-                    left: overlayRect.left + place.x * zoom,
-                    top: overlayRect.top + place.y * zoom,
-                  }
-                : null,
+              visibleCaret,
             });
-            if (overlayRect) {
+            if (visibleCaret) {
               revealCaretBelowOverlay(pagesContainerRef.current, {
-                left: overlayRect.left + place.x * zoom,
-                top: overlayRect.top + place.y * zoom,
+                ...visibleCaret,
                 height:
                   (domCaret.type === "shown" ? domCaret.caret.height : 16) *
                   zoom,

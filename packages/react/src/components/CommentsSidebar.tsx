@@ -24,7 +24,6 @@ import { useLocale, useTranslations } from "use-intl";
 import { commentThreads } from "@stll/folio-core/docx/commentThreads";
 import {
   getEditorScrollInset,
-  getEditorViewport,
   scrollEditorTo,
 } from "@stll/folio-core/paged-layout/editorScrollRoot";
 import { PANEL_METRICS } from "@stll/folio-core/panel-layout";
@@ -360,7 +359,7 @@ export const CommentsSidebar: React.FC<CommentsSidebarProps> = ({
       PANEL_METRICS.drawerWidth,
       scrollEl.clientWidth - 16,
     );
-    const height = getEditorViewport(scrollEl).height;
+    const height = scrollEl.clientHeight - inset;
     const scrollScale = scrollEl.offsetWidth
       ? scrollRect.width / scrollEl.offsetWidth
       : parentScale;
@@ -821,14 +820,11 @@ export const CommentsSidebar: React.FC<CommentsSidebarProps> = ({
     if (anchorY === undefined || origin === null) {
       return;
     }
-    const viewport = getEditorViewport(scrollEl);
+    const inset = getEditorScrollInset(scrollEl);
     scrollEditorTo(scrollEl, {
       top: Math.max(
         0,
-        anchorY +
-          origin -
-          (viewport.top - scrollEl.scrollTop) -
-          viewport.height / 3,
+        anchorY + origin - inset - (scrollEl.clientHeight - inset) / 3,
       ),
       behavior: "instant",
     });

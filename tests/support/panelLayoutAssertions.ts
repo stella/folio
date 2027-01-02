@@ -295,8 +295,8 @@ export const expectOpaque = async (
  * ruler has an opaque surface of its own, which must cover the whole ruler.
  */
 const expectRulerOpaque = async (band: Locator): Promise<void> => {
-  const floats = await band.evaluate((element) =>
-    element.classList.contains("folio-toolbar-overlay-ruler"),
+  const floats = await band.evaluate(
+    (element) => element.closest(".folio-toolbar-overlay-host") !== null,
   );
   if (!floats) {
     await expectOpaque(band, "the ruler");

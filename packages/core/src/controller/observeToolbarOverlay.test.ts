@@ -11,7 +11,7 @@ beforeAll(() => {
 afterAll(() => releaseDom());
 
 describe("observeToolbarOverlay", () => {
-  test("excludes horizontal borders from the measured scrollbar width and caches inset", () => {
+  test("measures the scrollbar and the height the toolbar covers until it stops", () => {
     const host = document.createElement("div");
     const frame = document.createElement("div");
     const scrollContainer = document.createElement("div");
@@ -21,12 +21,10 @@ describe("observeToolbarOverlay", () => {
       offsetHeight: { value: 56, configurable: true },
     });
     Object.defineProperties(scrollContainer, {
-      offsetWidth: { value: 818, configurable: true },
+      offsetWidth: { value: 814, configurable: true },
       clientWidth: { value: 800, configurable: true },
       clientHeight: { value: 700, configurable: true },
     });
-    scrollContainer.style.borderLeftWidth = "2px";
-    scrollContainer.style.borderRightWidth = "2px";
     const stop = observeToolbarOverlay({ frame, host, scrollContainer });
     try {
       expect(host.style.getPropertyValue("--folio-toolbar-inset")).toBe("56px");
