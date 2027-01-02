@@ -14,6 +14,7 @@ import {
   openPrintFrame,
   type PrintFrame,
 } from "../layout-painter/printPages";
+import { releasePages } from "../layout-painter/renderPage";
 import type { DisplayMode } from "../managers/EditorModeManager";
 import { LayoutSelectionGate } from "../paged-layout/LayoutSelectionGate";
 import type { ReadonlyDocument } from "../types/documentModel";
@@ -98,9 +99,13 @@ const layOutForPrint = async (source: PrintSource, choice: PrintChoice) => {
   document.body.append(holder);
   try {
     const layout = source.layOut(pages, choice);
-    return layout ? await capturePrintPages(pages, layout.pages) : null;
+    const snapshot = layout && (await capturePrintPages(pages, layout.pages));
+    holder.remove();
+    return snapshot ? await openPrintFrame(snapshot) : null;
   } finally {
     holder.remove();
+    // Only now: the frame loads pictures these pages own.
+    releasePages(pages);
   }
 };
 
@@ -114,8 +119,7 @@ const build = async (
   if (!opened?.layout) return null;
   await waitForInitialLayoutFonts(opened.document, opened.state.doc);
   const source = readSource(run);
-  const snapshot = source && (await layOutForPrint(source, choice));
-  const frame = snapshot && (await openPrintFrame(snapshot));
+  const frame = source && (await layOutForPrint(source, choice));
   return frame && { frame, source };
 };
 
@@ -142,6 +146,7 @@ export const preparePrint = async (
   };
   return {
     print: () => {
+      if (isDisposed) return Promise.resolve(false);
       printing ??= printNow().finally(() => {
         printing = undefined;
       });

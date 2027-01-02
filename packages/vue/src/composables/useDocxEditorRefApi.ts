@@ -175,6 +175,8 @@ export type UseDocxEditorRefApiOptions = {
   getDocument: () => Document | null;
   /** The session's own document in a canonical session, without a copy; otherwise null. */
   readDocumentModel: () => ReadonlyDocument | null;
+  /** The document on screen, also where no canonical session holds it. */
+  modelDocument: Readonly<Ref<ReadonlyDocument | null>>;
   preparePrint: DocxEditorRef["preparePrint"];
   getActiveView: () => EditorView | null;
   getActiveCanonicalStory?: () => OpStory;
@@ -507,7 +509,7 @@ export function useDocxEditorRefApi(opts: UseDocxEditorRefApiOptions): {
     print,
     preparePrint: opts.preparePrint,
     getReviewState: () => {
-      const model = opts.readDocumentModel();
+      const model = opts.readDocumentModel() ?? opts.modelDocument.value;
       return (
         model && readReviewState(model, opts.markupView?.value ?? "all-markup")
       );

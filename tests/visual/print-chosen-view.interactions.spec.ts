@@ -102,7 +102,7 @@ const inPlace = (place: (typeof PLACES)[number]) =>
   });
 const REVIEWED = {
   stories: true,
-  comment: "Remark",
+  comment: text("Remark"),
   contents: {
     header: inPlace("HEADER"),
     footer: inPlace("FOOTER"),
@@ -218,6 +218,7 @@ for (const host of HOSTS) {
       globalThis.__prints.refuse = true;
     });
     expect(await prepared.print()).toBe(false);
+    await expect(page.locator(PRINT_FRAME)).toHaveAttribute("inert");
     await page.evaluate(() => {
       globalThis.__prints.refuse = false;
     });
@@ -295,6 +296,30 @@ for (const host of HOSTS) {
     await expect(page.locator(PRINT_FRAME)).toHaveCount(1);
   });
 
+  test(`a press right behind a header edit prints the edit [${host.name}]`, async ({
+    page,
+  }) => {
+    await open(page, host, REVIEWED);
+    await page.locator(".layout-page-header").first().dblclick();
+    await expect(page.locator(".hf-inline-editor")).toBeVisible();
+    await page.evaluate(async () => {
+      const ref = globalThis.__folioPlayground?.getEditorRef();
+      const prepared = await ref?.preparePrint({
+        view: "no-markup",
+        comments: false,
+      });
+      // Behind the editor's own handler, and before it lays the letter out.
+      globalThis.addEventListener("beforeinput", () => void prepared?.print(), {
+        once: true,
+      });
+    });
+    await page.keyboard.press("Z");
+    await expect.poll(() => printCount(page)).toBe(1);
+    await expect(
+      paper(page).locator(".layout-page-header").first(),
+    ).toContainText("Z");
+  });
+
   test(`the review state counts every story [${host.name}]`, async ({
     page,
   }) => {
@@ -330,7 +355,7 @@ for (const host of HOSTS) {
       expect((await reviewState(page))?.changes, story).toBe(true);
     }
     await open(page, host, {
-      comment: "Remark",
+      comment: changed("Remark"),
       body: [paragraph(text("START")), paragraph(commented("passage"))].join(
         "",
       ),

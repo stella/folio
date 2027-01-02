@@ -9,7 +9,7 @@ export type ReviewState = {
   view: DisplayMode;
   /** Whether a tracked change stands in the body, a header, a footer or a note. */
   changes: boolean;
-  /** Whether a comment stands beside a passage that is still there. */
+  /** Whether the document still holds a comment. */
   comments: boolean;
 };
 
@@ -20,8 +20,10 @@ export const readReviewState = (
 ): ReviewState => {
   const document = readModel(model);
   const { package: parts } = document;
+  // A change inside a comment's own text shows in no view of the pages.
+  const { comments: _comments, ...body } = parts.document;
   const stories = [
-    parts.document,
+    body,
     parts.headers,
     parts.footers,
     parts.footnotes,

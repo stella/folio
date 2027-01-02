@@ -89,7 +89,7 @@ export const packageBytes = async ({
   if (comment !== undefined)
     parts.push([
       "comments",
-      `<w:comments xmlns:w="${W}"><w:comment w:id="0" ${STAMP} w:initials="R">${paragraph(text(comment))}</w:comment></w:comments>`,
+      `<w:comments xmlns:w="${W}"><w:comment w:id="0" ${STAMP} w:initials="R">${paragraph(comment)}</w:comment></w:comments>`,
     ]);
   for (const [name, xml] of parts) zip.set(`word/${name}.xml`, xml);
   const add = async (path: string, entries: string, end: string) => {

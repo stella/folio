@@ -221,10 +221,10 @@ export async function openPrintFrame(
       isOpen: () => frame.isConnected,
       print: () =>
         new Promise((resolve) => {
-          const refused = setTimeout(
-            () => resolve(false),
-            PRINT_START_TIMEOUT_MS,
-          );
+          const refused = setTimeout(() => {
+            frame.inert = true;
+            resolve(false);
+          }, PRINT_START_TIMEOUT_MS);
           view.addEventListener(
             "beforeprint",
             () => {

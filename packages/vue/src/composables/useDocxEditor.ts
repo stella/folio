@@ -1634,6 +1634,8 @@ export function useDocxEditor(
   const preparePrint: PreparePrint = async (choice) => {
     const core = await import("@stll/folio-core/controller/preparePrint");
     return core.preparePrint(choice, (compute) => {
+      openingLayout.finish();
+      scheduler.flush();
       const state = readLayoutState();
       if (state) runLayoutPipeline(state, {}, compute);
     });

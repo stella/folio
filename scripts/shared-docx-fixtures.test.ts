@@ -63,7 +63,7 @@ const fixtureCases = [
       Uint8Array.from(
         await packageBytes({
           stories,
-          comment: "Remark",
+          comment: changed("Remark"),
           body: [
             paragraph(commented("passage")),
             table([[paragraph(changed("cell"))]]),

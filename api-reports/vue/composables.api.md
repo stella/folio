@@ -48,6 +48,7 @@ import { NoteStoryKey } from '@stll/folio-core/controller/noteEditorManager';
 import { PageRendererName } from '@stll/folio-core/display-list/editor/pageRenderer';
 import { ParsedClipboardContent } from '@stll/folio-core/utils/clipboard';
 import { Plugin as Plugin_2 } from 'prosemirror-state';
+import { PreparePrint } from '@stll/folio-core/controller/preparePrint';
 import { ReadonlyDocument } from '@stll/folio-core/types/documentModel';
 import { Ref } from 'vue';
 import { ReplaceAllSummary } from '@stll/folio-core/utils/findReplace';
@@ -198,6 +199,7 @@ export type UseDocxEditorReturn = {
     layout: Ref<Layout | null>;
     modelDocument: Readonly<Ref<ReadonlyDocument | null>>;
     readDocumentModel: () => ReadonlyDocument | null;
+    preparePrint: PreparePrint;
     sourceBuffer: Readonly<Ref<ArrayBuffer | null>>;
     hiddenEditorWidth: Ref<number>;
     blocks: Ref<FlowBlock[]>;

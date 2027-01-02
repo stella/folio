@@ -6322,6 +6322,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
               const { preparePrint } =
                 await import("@stll/folio-core/controller/preparePrint");
               return preparePrint(choice, (compute) => {
+                finishLayout();
                 const state = readLayoutState();
                 if (state) runLayoutPipelineRef.current(state, {}, compute);
               });

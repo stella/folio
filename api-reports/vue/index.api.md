@@ -152,6 +152,9 @@ import { Plugin as Plugin_2 } from 'prosemirror-state';
 import { PositionalText } from '@stll/folio-core/ai-suggestions/text-positions';
 import { preloadFolioMessages } from '@stll/folio-core/i18n/messages';
 import { preloadHyphenationDictionaries } from '@stll/folio-core/hyphenation';
+import { PreparedPrint } from '@stll/folio-core/controller/preparePrint';
+import { PreparePrint } from '@stll/folio-core/controller/preparePrint';
+import { PrintChoice } from '@stll/folio-core/controller/preparePrint';
 import { PublicProps } from 'vue';
 import { ReadonlyDocument } from '@stll/folio-core/types/documentModel';
 import { Ref } from 'vue';
@@ -163,6 +166,7 @@ import { resetTemplateSlashQuery } from '@stll/folio-core/prosemirror/plugins/te
 import { ResolvedAnchor } from '@stll/folio-core/ai-suggestions/conflict';
 import { resolveSuggestionAnchor } from '@stll/folio-core/ai-suggestions/conflict';
 import { ReviewDisplayMode } from '@stll/folio-core/managers/reviewDisplayMode';
+import { ReviewState } from '@stll/folio-core/controller/readReviewState';
 import { scanDirectives } from '@stll/folio-core/prosemirror/plugins/templateDirectives';
 import { scrollFolioPositionIntoView } from '@stll/folio-core/paged-layout/scrollToPmPosition';
 import { ScrollToParaIdOptions } from '@stll/folio-core/paged-layout/paragraphFlash';
@@ -486,6 +490,8 @@ export type DocxEditorRef = {
     scrollToParaId: (paraId: string, options?: ScrollToParaIdOptions) => boolean;
     openPrintPreview: () => void;
     print: () => void;
+    preparePrint: PreparePrint;
+    getReviewState: () => ReviewState | null;
     openFind: () => void;
     find: (searchText: string, options?: Partial<FindOptions>) => FindResult | null;
     findNext: () => FindMatch | null;
@@ -815,6 +821,10 @@ export { preloadFolioMessages }
 
 export { preloadHyphenationDictionaries }
 
+export { PreparedPrint }
+
+export { PrintChoice }
+
 // @public
 export const provideColorMode: (colorMode?: MaybeRefOrGetter<ColorMode>) => void;
 
@@ -841,6 +851,8 @@ export { ResolvedAnchor }
 export { resolveSuggestionAnchor }
 
 export { ReviewDisplayMode }
+
+export { ReviewState }
 
 export { scanDirectives }
 

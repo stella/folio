@@ -3761,7 +3761,9 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
         preparePrint: async (choice) =>
           (await pagedEditorRef.current?.preparePrint(choice)) ?? null,
         getReviewState: () => {
-          const model = pagedEditorRef.current?.readDocumentModel();
+          const model =
+            pagedEditorRef.current?.readDocumentModel() ??
+            historyStateRef.current;
           return model ? readReviewState(model, displayMode) : null;
         },
         openFind: () => {

@@ -2177,6 +2177,7 @@ const { exposed } = useDocxEditorRefApi({
   },
   focus: () => activeEditorView.value?.focus(),
   readDocumentModel,
+  modelDocument,
   preparePrint,
   getDocument,
   getActiveView: () => activeEditorView.value,
