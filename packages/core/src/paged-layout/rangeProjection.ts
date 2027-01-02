@@ -112,6 +112,36 @@ const domRectsForRange = ({
   return rects;
 };
 
+/** The painted elements of `selector` on the given pages, in container space. */
+export const measurePaintedBoxes = (
+  pagesContainer: HTMLElement,
+  selector: string,
+  pages: ReadonlySet<number>,
+): SelectionRect[] => {
+  const scale = paintedScale(pagesContainer);
+  const overlay = pagesContainer.parentElement?.querySelector(
+    '[data-testid="selection-overlay"]',
+  );
+  if (!overlay || scale === undefined) {
+    return [];
+  }
+  const overlayRect = overlay.getBoundingClientRect();
+  const boxes: SelectionRect[] = [];
+  for (const element of pagesContainer.querySelectorAll(selector)) {
+    const pageIndex = pageIndexOf(element);
+    if (!pages.has(pageIndex)) continue;
+    const rect = element.getBoundingClientRect();
+    boxes.push({
+      x: (rect.left - overlayRect.left) / scale,
+      y: (rect.top - overlayRect.top) / scale,
+      width: rect.width / scale,
+      height: rect.height / scale,
+      pageIndex,
+    });
+  }
+  return boxes;
+};
+
 /**
  * Stable text-column left edge in container space: the minimum painted run-span
  * left on the first page. Gutter widgets (e.g. the block-directive rail) anchor

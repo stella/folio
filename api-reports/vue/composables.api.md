@@ -201,6 +201,7 @@ export type UseDocxEditorReturn = {
     readDocumentModel: () => ReadonlyDocument | null;
     preparePrint: PreparePrint;
     sourceBuffer: Readonly<Ref<ArrayBuffer | null>>;
+    loadSequence: Readonly<Ref<number>>;
     hiddenEditorWidth: Ref<number>;
     blocks: Ref<FlowBlock[]>;
     measures: Ref<Measure[]>;

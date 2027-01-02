@@ -5,6 +5,7 @@ import {
   PAGED_SCROLL_NAVIGATION_CASES,
   SCROLL_NAVIGATION_CASES,
   SCROLL_TARGET_PARA_ID,
+  SCROLL_TARGET_TEXT,
 } from "../../packages/playground/src/scrollParityBridge";
 import { buildScrollRootDocument } from "../support/scrollRootDocument";
 import {
@@ -55,9 +56,14 @@ for (const handle of ["document", "paged"] as const) {
 const openScrollFixture = async (
   page: Page,
   adapter: AdapterFixture,
-  { readyScroll = false, fillerPages = 0 } = {},
+  {
+    readyScroll = false,
+    ...target
+  }: { readyScroll?: boolean } & Parameters<
+    typeof buildScrollRootDocument
+  >[0] = {},
 ) => {
-  const bytes = await buildScrollRootDocument({ fillerPages });
+  const bytes = await buildScrollRootDocument(target);
   await page.route("**/fixtures/scroll-root.docx", (route) =>
     route.fulfill({
       contentType:
@@ -264,3 +270,140 @@ test("host scroll in Vue ready event survives the next paint [vue]", async ({
       ?.scrollTop,
   ).toBe(500);
 });
+
+// Until a far page is drawn, the places on it are only estimated.
+forEachAdapter(
+  "a passage highlighted on a far page sits on its drawn text",
+  async (adapter, { page }) => {
+    await openScrollFixture(page, adapter, {
+      fillerPages: 40,
+      numbered: true,
+    });
+    await page.evaluate(() =>
+      window.__folioScrollParity?.navigate("highlightPassage"),
+    );
+    await expect(async () => {
+      const places = await page.evaluate((text) => {
+        const run = [
+          ...document.querySelectorAll<HTMLElement>(".layout-run"),
+        ].find((element) => element.textContent === text);
+        const box = (element: Element | undefined) => {
+          if (!element) return null;
+          const { left, right, top } = element.getBoundingClientRect();
+          return [left, right, top].map((edge) => Math.round(edge));
+        };
+        return {
+          text: box(run),
+          highlights: [
+            ...document.querySelectorAll(".folio-passage-highlight"),
+          ].map(box),
+        };
+      }, SCROLL_TARGET_TEXT);
+      expect(places.text).not.toBeNull();
+      expect(places.highlights).toHaveLength(1);
+      const highlight = places.highlights.at(0) ?? [];
+      for (const [index, edge] of (places.text ?? []).entries()) {
+        expect(Math.abs(edge - (highlight[index] ?? 0))).toBeLessThanOrEqual(1);
+      }
+    }).toPass({ timeout: 5_000 });
+  },
+);
+
+for (const { loaded, fillerPages } of [
+  { loaded: "a shorter document", fillerPages: 0 },
+  { loaded: "the same document", fillerPages: 40 },
+]) {
+  forEachAdapter(
+    `a highlighted passage goes when ${loaded} is loaded`,
+    async (adapter, { page }) => {
+      const errors: string[] = [];
+      page.on("pageerror", (error) => errors.push(error.message));
+      await openScrollFixture(page, adapter, { fillerPages: 40 });
+      await page.evaluate(() =>
+        window.__folioScrollParity?.navigate("highlightPassage"),
+      );
+      const highlight = page.locator(".folio-passage-highlight");
+      await expect(highlight).toHaveCount(1);
+      const next = [...(await buildScrollRootDocument({ fillerPages }))];
+      await page.evaluate(
+        (bytes) => window.__folioScrollParity?.loadFlowDocument(bytes),
+        next,
+      );
+      await expect(highlight).toHaveCount(0);
+      await expect
+        .poll(() => page.evaluate(() => window.__folioParity?.getTotalPages()))
+        .toBe(4 + fillerPages);
+      expect(errors).toEqual([]);
+    },
+  );
+}
+
+forEachAdapter(
+  "a passage highlighted before the first layout goes with its document",
+  async (adapter, { page }) => {
+    await openScrollFixture(page, adapter);
+    const source = [...(await buildScrollRootDocument())];
+    const highlighted = await page.evaluate(async (bytes) => {
+      const bridge = window.__folioScrollParity;
+      const { fonts } = document;
+      const load = fonts.load.bind(fonts);
+      // The document stays without a layout while its fonts load.
+      fonts.load = () => new Promise(() => {});
+      await bridge?.loadFlowDocument(bytes);
+      const found = bridge?.navigate("highlightPassage");
+      fonts.load = load;
+      await bridge?.loadFlowDocument(bytes);
+      return found;
+    }, source);
+    expect(highlighted).toBe(true);
+    await expect
+      .poll(() => page.evaluate(() => window.__folioParity?.getTotalPages()))
+      .toBe(4);
+    // A highlight left over is placed in the frames after the layout.
+    await page.evaluate(
+      () =>
+        new Promise<void>((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+        ),
+    );
+    await expect(page.locator(".folio-passage-highlight")).toHaveCount(0);
+  },
+);
+
+forEachAdapter(
+  "a highlighted paragraph leaves the picture beside it free",
+  async (adapter, { page }) => {
+    await openScrollFixture(page, adapter, { beside: "picture" });
+    await page.evaluate(() =>
+      window.__folioScrollParity?.navigate("highlightPassage"),
+    );
+    await expect(async () => {
+      const { picture, highlights } = await page.evaluate(() => {
+        const box = (element: Element) => {
+          const { left, right, top, bottom } = element.getBoundingClientRect();
+          return { left, right, top, bottom };
+        };
+        return {
+          picture: [
+            ...document.querySelectorAll(".layout-page-floating-image"),
+          ].map(box),
+          highlights: [
+            ...document.querySelectorAll(".folio-passage-highlight"),
+          ].map(box),
+        };
+      });
+      expect(picture).toHaveLength(1);
+      expect(highlights.length).toBeGreaterThan(1);
+      for (const highlight of highlights) {
+        for (const { left, right, top, bottom } of picture) {
+          const isApart =
+            highlight.right <= left + 1 ||
+            highlight.left >= right - 1 ||
+            highlight.bottom <= top + 1 ||
+            highlight.top >= bottom - 1;
+          expect(isApart).toBe(true);
+        }
+      }
+    }).toPass({ timeout: 5_000 });
+  },
+);

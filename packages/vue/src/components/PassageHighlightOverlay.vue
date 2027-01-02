@@ -6,7 +6,7 @@
   find-in-document hit, an agent tool). The highlighted range is resolved in the
   hidden ProseMirror editor and pushed in imperatively via the ref API; this
   overlay projects it onto container-relative rectangles (via core's
-  `projectRangesToRects`) and stacks one span per line rectangle.
+  `projectPassage`) and stacks one span per box.
 
   Port of the React `PassageHighlightOverlay`. The projection returns page-space
   rects, and this overlay sits inside the scaled wrapper of the pages.
@@ -38,6 +38,7 @@
 </template>
 
 <script setup lang="ts">
+import type { Node as PMNode } from "prosemirror-model";
 import { onBeforeUnmount, ref, watch } from "vue";
 
 import { createLatestRequestGate } from "@stll/folio-core/controller/latestRequestGate";
@@ -46,7 +47,8 @@ import type {
   Layout,
   Measure,
 } from "@stll/folio-core/layout-engine/types";
-import { projectRangesToRects } from "@stll/folio-core/paged-layout/rangeProjection";
+import { onPaintedLayoutChange } from "@stll/folio-core/paged-layout/blockGeometry";
+import { projectPassage } from "@stll/folio-core/paged-layout/passageBoxes";
 
 /** Projected rectangle in page space. */
 type OverlayRect = { left: number; top: number; width: number; height: number };
@@ -55,6 +57,7 @@ const props = defineProps<{
   /** PM range to highlight, or null to paint nothing. */
   range: { from: number; to: number } | null;
   getPagesContainer: () => HTMLElement | null;
+  getDoc: () => PMNode | null;
   zoom: number;
   layout: Layout | null;
   blocks: FlowBlock[];
@@ -76,6 +79,23 @@ function scheduleProject(): void {
   });
 }
 
+// Until a page far from the view is drawn, the places on it are estimated.
+let followed: { container: HTMLElement; stop: () => void } | null = null;
+function followPages(container: HTMLElement): void {
+  if (followed?.container === container) {
+    return;
+  }
+  followed?.stop();
+  followed = {
+    container,
+    stop: onPaintedLayoutChange(container, () => {
+      if (props.range !== null) {
+        scheduleProject();
+      }
+    }),
+  };
+}
+
 async function project(): Promise<void> {
   const isCurrentRequest = requestGate.begin();
   const range = props.range;
@@ -84,7 +104,8 @@ async function project(): Promise<void> {
     rects.value = [];
     return;
   }
-  const projected = await projectRangesToRects([range], {
+  followPages(pagesContainer);
+  const boxes = await projectPassage(props.getDoc(), range, {
     pagesContainer,
     layout: props.layout,
     blocks: props.blocks,
@@ -93,7 +114,7 @@ async function project(): Promise<void> {
   if (!isCurrentRequest()) {
     return;
   }
-  rects.value = (projected.at(0)?.rects ?? []).map((rect) => ({
+  rects.value = boxes.map((rect) => ({
     left: rect.x,
     top: rect.y,
     width: rect.width,
@@ -108,6 +129,7 @@ watch(
 );
 
 onBeforeUnmount(() => {
+  followed?.stop();
   requestGate.invalidate();
   if (rafId !== null) {
     cancelAnimationFrame(rafId);

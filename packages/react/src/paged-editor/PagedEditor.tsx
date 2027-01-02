@@ -204,6 +204,7 @@ import {
   flashParagraphFragmentsByParaId,
   type ScrollToParaIdOptions,
 } from "@stll/folio-core/paged-layout/paragraphFlash";
+import { projectPassage } from "@stll/folio-core/paged-layout/passageBoxes";
 import {
   collectRunFontsAtPmPositions,
   type DirectiveGutterGeometry,
@@ -2732,14 +2733,19 @@ export const PagedEditor: React.ForwardRefExoticComponent<
       // An edit still unreported is dropped: by now the host's handlers are
       // about the next document. `onUnreportedChange` has had it before.
       changeNotifiers.cancelAll();
-      // Controls placed on the replaced pages hold positions in them.
+      // What is placed on the replaced pages holds positions in them.
       setTableInsertButton(null);
       setSelectedImageInfo(null);
+      passageHighlightRangeRef.current = null;
+      passageHighlightOverlayRequestGate.invalidate();
+      setPassageHighlightRects((prev) => (prev.length === 0 ? prev : []));
     }, [
       documentIdentity,
       changeNotifiers,
       setTableInsertButton,
       setSelectedImageInfo,
+      passageHighlightOverlayRequestGate,
+      setPassageHighlightRects,
     ]);
 
     /** Read the settled model held by the canonical session. */
@@ -3473,16 +3479,19 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         return;
       }
       void (async () => {
-        const projected = await projectRangesToRects([range], {
-          pagesContainer,
-          layout: layoutRef.current,
-          blocks: blocksRef.current,
-          measures: measuresRef.current,
-        });
-        if (!isCurrentRequest()) {
-          return;
+        const boxes = await projectPassage(
+          hiddenPMRef.current?.getState()?.doc ?? null,
+          range,
+          {
+            pagesContainer,
+            layout: layoutRef.current,
+            blocks: blocksRef.current,
+            measures: measuresRef.current,
+          },
+        );
+        if (isCurrentRequest()) {
+          setPassageHighlightRects(boxes);
         }
-        setPassageHighlightRects(projected.at(0)?.rects ?? []);
       })();
     }, [passageHighlightOverlayRequestGate, setPassageHighlightRects]);
 
@@ -5943,13 +5952,34 @@ export const PagedEditor: React.ForwardRefExoticComponent<
     }, [updateAISuggestionsOverlay]);
 
     // Re-project the passage highlight on every fresh layout so it tracks
-    // reflow while it is set.
+    // reflow while it is set, and when a page far from the view is drawn:
+    // until then its places are only estimated.
     useEffect(() => {
+      const pagesContainer = pagesContainerRef.current;
+      let frame: number | null = null;
+      const cancelFrame = () => {
+        if (frame !== null) cancelAnimationFrame(frame);
+        frame = null;
+      };
+      const onLayout = () => {
+        // The paint of this layout needs no pass of its own.
+        cancelFrame();
+        updatePassageHighlightOverlay();
+      };
+      // A jump draws several pages at once, each with its own event.
+      const onPageDrawn = () => {
+        if (passageHighlightRangeRef.current === null) return;
+        frame ??= requestAnimationFrame(onLayout);
+      };
       updatePassageHighlightOverlay();
-      return folioEmitterRef.current.on(
-        "layoutComplete",
-        updatePassageHighlightOverlay,
-      );
+      const stopLayout = folioEmitterRef.current.on("layoutComplete", onLayout);
+      const stopPaint =
+        pagesContainer && onPaintedLayoutChange(pagesContainer, onPageDrawn);
+      return () => {
+        cancelFrame();
+        stopLayout();
+        stopPaint?.();
+      };
     }, [updatePassageHighlightOverlay]);
 
     // Compute anchor Y positions for comments/revisions sidebar from the current
