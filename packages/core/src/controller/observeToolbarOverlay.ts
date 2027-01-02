@@ -8,8 +8,10 @@ export type ToolbarPlacement = "row" | "overlay";
 
 /** Height the toolbar covers. Unset until measured, so the row layout holds. */
 const INSET_PROPERTY = "--folio-toolbar-inset";
-/** Width of a scrollbar that takes room, which the toolbar leaves free. */
-const SCROLLBAR_PROPERTY = "--folio-toolbar-scrollbar";
+/** Room a scrollbar takes at either side, which the toolbar leaves free. The
+ *  side is the browser's choice, not the writing direction's. */
+const LEFT_PROPERTY = "--folio-toolbar-scrollbar-left";
+const RIGHT_PROPERTY = "--folio-toolbar-scrollbar-right";
 
 type ToolbarOverlayOptions = {
   /** The box around the toolbar, its outer spacing included. */
@@ -31,15 +33,20 @@ export function observeToolbarOverlay({
   scrollContainer,
 }: ToolbarOverlayOptions): () => void {
   /** An empty value removes the property. */
-  const write = (inset: string, scrollbar: string) => {
+  const write = (inset: string, left: string, right: string) => {
     host.style.setProperty(INSET_PROPERTY, inset);
-    host.style.setProperty(SCROLLBAR_PROPERTY, scrollbar);
+    host.style.setProperty(LEFT_PROPERTY, left);
+    host.style.setProperty(RIGHT_PROPERTY, right);
   };
   const measure = () => {
-    // Both adapters' scroll containers have no border.
-    const scrollbar = scrollContainer.offsetWidth - scrollContainer.clientWidth;
+    // Neither adapter's scroll container has a border: what is left is scrollbar.
+    const { offsetWidth, clientWidth, clientLeft } = scrollContainer;
     const inset = frame.offsetHeight;
-    write(`${inset}px`, `${scrollbar}px`);
+    write(
+      `${inset}px`,
+      `${clientLeft}px`,
+      `${offsetWidth - clientWidth - clientLeft}px`,
+    );
     setEditorScrollInset(scrollContainer, inset);
   };
   measure();
@@ -55,7 +62,7 @@ export function observeToolbarOverlay({
   return () => {
     observer.disconnect();
     cancelAnimationFrame(pending);
-    write("", "");
+    write("", "", "");
     setEditorScrollInset(scrollContainer, 0);
   };
 }

@@ -116,7 +116,8 @@
   flex: none;
   padding: var(--folio-toolbar-margin);
   margin-block-end: calc(-1 * var(--folio-toolbar-inset, 0px));
-  margin-inline-end: var(--folio-toolbar-scrollbar, 0px);
+  margin-right: var(--folio-toolbar-scrollbar-right, 0px);
+  margin-left: var(--folio-toolbar-scrollbar-left, 0px);
   /* The spacing around the bar belongs to the page beneath it. */
   pointer-events: none;
 }
@@ -190,7 +191,8 @@
   z-index: 41;
   pointer-events: none;
   inset-block-start: 0;
-  inset-inline: 0 var(--folio-toolbar-scrollbar, 0px);
+  right: var(--folio-toolbar-scrollbar-right, 0px);
+  left: var(--folio-toolbar-scrollbar-left, 0px);
   height: calc(
     var(--folio-toolbar-inset, 0px) + var(--folio-toolbar-below, 0px)
   );
