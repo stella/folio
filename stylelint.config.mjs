@@ -1,7 +1,18 @@
 import { createUiStylesStylelintConfig } from "@stll/oxlint-plugin/stylelint-ui-styles";
 
+const standalone = "packages/react/src/styles/standalone.css";
+
 const uiStyles = createUiStylesStylelintConfig({
-  ownerFiles: ["packages/react/src/styles/standalone.css"],
+  ownerFiles: {
+    // The one place for the shared blur of floating chrome.
+    backdropFilter: [
+      standalone,
+      "packages/core/src/styles/toolbar-overlay.css",
+    ],
+    shadow: [standalone],
+    fontSize: [standalone],
+    easing: [standalone],
+  },
 });
 
 export default {
