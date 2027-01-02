@@ -5309,10 +5309,12 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
       }
     }
     if (prompt && !history.state) return prompt;
-    // Render loading state
+    // Render loading state. An open document stays mounted while its
+    // successor still needs a password.
     if (
-      (state.documentLoad.status === "loading" || isPasswordDialogLoading) &&
-      (!preserveDocumentWhileLoading || !history.state)
+      (state.documentLoad.status === "loading" &&
+        (!preserveDocumentWhileLoading || !history.state)) ||
+      (isPasswordDialogLoading && !history.state)
     ) {
       return (
         <FolioUIOverridesProvider components={components}>
