@@ -268,8 +268,12 @@ export function isMathRun(run: Run): run is MathRun {
  * Check if text run is empty (only whitespace or no text)
  */
 export function isEmptyTextRun(run: TextRun): boolean {
-  return !run.text || run.text.replace(/\u00a0/gu, " ").trim().length === 0;
+  return isBlankText(run.text);
 }
+
+/** Whether a text shows nothing but blanks, if that. */
+export const isBlankText = (text: string): boolean =>
+  !text || text.replace(/\u00a0/gu, " ").trim().length === 0;
 
 /**
  * Sum the inline pixel widths of runs after a tab, up to (but not including)
@@ -317,7 +321,11 @@ const fontIn = (
 const runInFont = (
   attrs: ParagraphAttrs | undefined,
   font: RunFont,
-): TextRun => ({ kind: "text", text: "", ...fontIn(attrs, font) });
+): TextRun => ({
+  kind: "text",
+  text: "",
+  ...fontIn(attrs, font),
+});
 
 const defaultFont = (attrs: ParagraphAttrs | undefined): RunFont => ({
   fontSize: attrs?.defaultFontSize ?? DEFAULT_FONT_SIZE,

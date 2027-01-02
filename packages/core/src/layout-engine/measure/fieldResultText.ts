@@ -10,17 +10,40 @@
  */
 import { shownEndOf } from "../../internal/textRunSlice";
 import type {
+  FieldRun,
   FieldTextValues,
   MeasuredFieldText,
   MeasuredLine,
   ParagraphBlock,
 } from "../types";
 import {
+  isBlankText,
   isEmptyTextRun,
   isFieldRun,
   isTextRun,
   measuredFieldText,
 } from "./paragraphMeasureShared";
+
+/** Whether a field is laid out as text in a paragraph that shows something. */
+export const isFieldLaidOutAsText = (
+  run: FieldRun,
+  measured: MeasuredFieldText,
+): measured is MeasuredFieldText & { type: "fixed" } =>
+  run.resultShape !== "checkbox" &&
+  measured.type === "fixed" &&
+  measured.text !== "";
+
+/** Whether a paragraph shows blank text and blank settled fields only. */
+export const showsOnlyBlanks = (
+  runs: ParagraphBlock["runs"],
+  fixedTextOf: (run: FieldRun, index: number) => string | undefined,
+): boolean =>
+  runs.every((run, index) => {
+    if (isTextRun(run)) return isEmptyTextRun(run);
+    if (!isFieldRun(run) || run.resultShape === "checkbox") return false;
+    const text = fixedTextOf(run, index);
+    return text !== undefined && text !== "" && isBlankText(text);
+  });
 
 /** `block` with each such field as text; `block` itself when it has none. */
 export const fixedFieldsAsText = (
@@ -29,14 +52,17 @@ export const fixedFieldsAsText = (
 ): ParagraphBlock => {
   let runs: ParagraphBlock["runs"] | undefined;
   for (const [index, run] of block.runs.entries()) {
-    if (!isFieldRun(run) || run.resultShape === "checkbox") continue;
+    if (!isFieldRun(run)) continue;
     const measured = measuredFieldText(run, fieldValues);
-    if (measured.type !== "fixed" || measured.text === "") continue;
+    if (!isFieldLaidOutAsText(run, measured)) continue;
     runs ??= block.runs.slice();
     runs[index] = { ...run, kind: "text", text: measured.text };
   }
   return runs === undefined ||
-    runs.every((run) => isTextRun(run) && isEmptyTextRun(run))
+    showsOnlyBlanks(block.runs, (run) => {
+      const measured = measuredFieldText(run, fieldValues);
+      return measured.type === "fixed" ? measured.text : undefined;
+    })
     ? block
     : { ...block, runs };
 };

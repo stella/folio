@@ -660,15 +660,16 @@ export type CollapsedLineEdgeCaretGeometry = {
 };
 
 const trailingSpaceAdvance = (span: HTMLElement, pmPos: number) => {
-  const start = readPaintedStart(span) ?? Number.NaN;
-  const end = readPaintedEnd(span) ?? Number.NaN;
+  const start = readPaintedStart(span);
+  const end = readPaintedEnd(span);
   const advance = Number(span.dataset["collapsedSpaceAdvance"]);
-  if (
-    !Number.isFinite(start) ||
-    !Number.isFinite(end) ||
-    !Number.isFinite(advance)
-  )
-    return 0;
+  if (!Number.isFinite(advance)) return 0;
+  const spaces = totalTextLength(descendantTextNodes(span));
+  // Spaces split off a field's words have no place of their own.
+  if (start === undefined || end === undefined) return spaces * advance;
+  // The spaces of a field are one place in the document, however many.
+  if (isPaintedAsOnePiece(span, spaces))
+    return pmPos >= end ? spaces * advance : 0;
   return Math.max(0, Math.min(pmPos, end) - start) * advance;
 };
 
@@ -750,11 +751,7 @@ export function findCollapsedLineEdgeCaretTarget(
   pmPos: number,
 ): CollapsedLineEdgeCaretTarget | null {
   for (const span of spans) {
-    const pmStart = readPaintedStart(span) ?? Number.NaN;
-    const pmEnd = readPaintedEnd(span) ?? Number.NaN;
-    if (pmPos < pmStart || pmPos > pmEnd) {
-      continue;
-    }
+    if (!spanHoldsCaret(span, pmPos)) continue;
 
     const geometry = getCollapsedLineEdgeCaretGeometry(span, pmPos);
     if (geometry) {

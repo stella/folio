@@ -77,6 +77,7 @@ import {
 } from "@stll/folio-core/fields/fieldClock";
 import {
   layoutPageFieldContext,
+  type LineField,
   type LineFieldText,
   lineFieldText,
   type PageFieldContext,
@@ -110,7 +111,6 @@ import {
   type ImageRun,
   isFloatingImageRun,
   type Measure,
-  type MeasuredFieldText,
   type MeasuredLine,
   type ParagraphBlock,
   type Run,
@@ -1002,7 +1002,7 @@ const windowParts = (
 const collectFieldTexts = (
   block: FlowBlock,
   measure: Measure | undefined,
-  into: Map<FieldRun, MeasuredFieldText>,
+  into: Map<FieldRun, LineField>,
 ): void => {
   switch (block.kind) {
     case "paragraph":
@@ -1048,7 +1048,7 @@ const collectFieldTexts = (
 
 const collectContentFieldTexts = (
   { blocks, measures }: Pick<HeaderFooterContent, "blocks" | "measures">,
-  into: Map<FieldRun, MeasuredFieldText>,
+  into: Map<FieldRun, LineField>,
 ): void => {
   for (const [index, block] of blocks.entries()) {
     collectFieldTexts(block, measures.at(index), into);
@@ -1059,7 +1059,7 @@ const collectContentFieldTexts = (
 const measuredFieldTexts = (
   laidOut: Pick<HeadlessLayoutResult, "layout" | "blockLookup" | "furniture">,
 ): LineFieldText => {
-  const texts = new Map<FieldRun, MeasuredFieldText>();
+  const texts = new Map<FieldRun, LineField>();
   for (const { block, measure } of laidOut.blockLookup.values()) {
     collectFieldTexts(block, measure, texts);
   }

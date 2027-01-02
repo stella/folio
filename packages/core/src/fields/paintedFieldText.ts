@@ -8,7 +8,10 @@
  * to paint time is a `perPage` field's value on the page it is drawn on.
  */
 
-import { paintsLineEdgeSpaces } from "../internal/lineEdgeSpaces";
+import {
+  isFieldLaidOutAsText,
+  showsOnlyBlanks,
+} from "../layout-engine/measure/fieldResultText";
 import type {
   FieldRun,
   MeasuredFieldText,
@@ -17,7 +20,6 @@ import type {
   ParagraphBlock,
 } from "../layout-engine/types";
 import type { NumberFormat } from "../types/document";
-import { trailingSpaceStart } from "../utils/trailingText";
 import { evaluateFieldInstruction } from "./evaluateField";
 import { DEFAULT_FIELD_CLOCK } from "./fieldClock";
 import type { FieldContext } from "./fieldContext";
@@ -93,59 +95,52 @@ export const pageFieldsOf = ({
   ...(runningStyle === undefined ? {} : { runningStyle }),
 });
 
+/** What a line shows of a field run. */
+export type LineField = {
+  readonly measured: MeasuredFieldText;
+  /** Where the shown text starts in the field's whole text. */
+  readonly from: number;
+  /** Laid out as text, whose spaces hang at a line's edge, or as one box. */
+  readonly layout: "text" | "box";
+};
+
 /**
  * One line's field runs, by the run object a painter holds, to the text the
  * line was measured at. A painter's slice of a line keeps each field run as
  * the block's own object, so the lookup survives slicing.
  */
-export type LineFieldText = ReadonlyMap<FieldRun, MeasuredFieldText>;
+export type LineFieldText = ReadonlyMap<FieldRun, LineField>;
 
 export const lineFieldText = (
   block: ParagraphBlock,
   line: MeasuredLine,
 ): LineFieldText => {
-  const fields = new Map<FieldRun, MeasuredFieldText>();
-  for (const [runIndex, text] of line.fieldText ?? []) {
+  const fields = new Map<FieldRun, LineField>();
+  if (line.fieldText === undefined) return fields;
+  const isBlank = showsOnlyBlanks(block.runs, (run, index) =>
+    wholeTextOf(line.fieldText?.get(index), run),
+  );
+  for (const [runIndex, measured] of line.fieldText) {
     const run = block.runs[runIndex];
-    if (run?.kind === "field") {
-      fields.set(
-        run,
-        runIndex === line.toRun || hangsAfter(block, line, runIndex)
-          ? atLineEnd(run, text)
-          : text,
-      );
-    }
+    if (run?.kind !== "field") continue;
+    fields.set(run, {
+      measured,
+      from: measured.type === "fixed" ? (measured.piece?.from ?? 0) : 0,
+      layout: !isBlank && isFieldLaidOutAsText(run, measured) ? "text" : "box",
+    });
   }
   return fields;
 };
 
-/** Whether a line has nothing after a run but spaces that hang past its end. */
-const hangsAfter = (
-  { runs }: ParagraphBlock,
-  { toRun, toChar }: MeasuredLine,
-  runIndex: number,
-): boolean => {
-  for (let index = toRun; index > runIndex; index -= 1) {
-    const run = runs[index];
-    if (run?.kind !== "text" || paintsLineEdgeSpaces(run)) return false;
-    const text = index === toRun ? run.text.slice(0, toChar) : run.text;
-    if (trailingSpaceStart(text) > 0) return false;
-  }
-  return true;
-};
-
-/** A line's last field without the spaces that hang past the line's end. */
-const atLineEnd = (
+/** A field's whole settled text, unless it wraps: a blank one never does. */
+const wholeTextOf = (
+  measured: MeasuredFieldText | undefined,
   run: FieldRun,
-  measured: MeasuredFieldText,
-): MeasuredFieldText => {
-  if (measured.type !== "fixed" || paintsLineEdgeSpaces(run)) {
-    return measured;
-  }
-  const end = trailingSpaceStart(measured.text);
-  return end === 0 || end === measured.text.length
-    ? measured
-    : { ...measured, text: measured.text.slice(0, end) };
+): string | undefined => {
+  if (measured === undefined) return run.fallback;
+  return measured.type === "fixed" && measured.piece === undefined
+    ? measured.text
+    : undefined;
 };
 
 /** The piece of its text a line shows of a field that wraps. */
@@ -153,7 +148,7 @@ export const shownFieldPiece = (
   run: FieldRun,
   fields: LineFieldText | undefined,
 ) => {
-  const measured = fields?.get(run);
+  const measured = fields?.get(run)?.measured;
   return measured?.type === "fixed" ? measured.piece : undefined;
 };
 
@@ -170,7 +165,7 @@ export const paintedFieldText = (
   fields: LineFieldText | undefined,
   page: PageFieldContext,
 ): string => {
-  const measured = fields?.get(run);
+  const measured = fields?.get(run)?.measured;
   if (measured === undefined) {
     return run.fallback ?? "";
   }

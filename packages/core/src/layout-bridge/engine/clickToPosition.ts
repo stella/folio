@@ -325,7 +325,7 @@ function findCharacterInLine({
     // A field is one piece of the document: a click lands at its nearer end,
     // or at the one end of it that this line shows.
     if (run.kind === "field") {
-      const width = measuredLineFieldWidth(run, fields.get(run));
+      const width = measuredLineFieldWidth(run, fields.get(run)?.measured);
       if (
         adjustedX <= currentX + width ||
         (runIndex === runs.length - 1 && showsValueAt(-1))
@@ -644,7 +644,7 @@ export function positionToX(
           if (offsetInLine <= charsProcessed) {
             return { x, lineIndex };
           }
-          x += measuredLineFieldWidth(run, fields.get(run));
+          x += measuredLineFieldWidth(run, fields.get(run)?.measured);
           charsProcessed += 1;
         } else if (run.kind === "lineBreak") {
           if (offsetInLine <= charsProcessed) {

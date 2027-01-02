@@ -11,6 +11,7 @@ import { previewBleedPx } from "../display-list/build/previewPrimitives";
 import { ommlToMathml } from "../docx/mathToMathml";
 import { parseXmlDocument } from "../docx/xmlParser";
 import {
+  type LineFieldText,
   lineFieldText,
   paintedFieldText,
   shownFieldPiece,
@@ -1760,13 +1761,19 @@ function resolveFieldText(
 
 type RenderFieldRunOptions = {
   context: RenderContext;
+  /** Spaces at a line's edge: they show no underline, shade or strike. */
+  isCollapsedEdge?: boolean;
   visualSpaceContractionPx?: number;
 };
 
 function renderFieldRun(
   run: FieldRun,
   doc: Document,
-  { context, visualSpaceContractionPx }: RenderFieldRunOptions,
+  {
+    context,
+    isCollapsedEdge = false,
+    visualSpaceContractionPx,
+  }: RenderFieldRunOptions,
 ): HTMLElement {
   const text = resolveFieldText(run, context);
 
@@ -1777,12 +1784,15 @@ function renderFieldRun(
   // `fallback`, and `kind: "field"` keys are inert on TextRun, but we still
   // overwrite `kind` and `text` to the resolved values.
   const piece = shownFieldPiece(run, context.lineFields);
-  const resolvedRun: PreviewTextRun = {
+  const shownRun: PreviewTextRun = {
     ...run,
     kind: "text",
     text,
     ...(piece === undefined ? {} : { shownEnd: piece.shownEnd }),
   };
+  const resolvedRun = isCollapsedEdge
+    ? stripCollapsedLineEdgeFormatting(shownRun)
+    : shownRun;
   if (run.resultShape === "checkbox") {
     const element = renderTextRun(resolvedRun, doc);
     element.style.display = "inline-block";
@@ -2148,13 +2158,23 @@ export function splitTextRunsByEastAsia(runs: Run[]): Run[] {
   return result;
 }
 
-type CollapsibleLineEdgeSpacesResult = {
-  runs: Run[];
-  collapsedLeadingRuns: Set<TextRun>;
-  collapsedTrailingRuns: Set<TextRun>;
+type CollapsibleLineEdgeSpacesOptions = {
+  collapseLeading: boolean;
+  /** What the line shows of its fields. */
+  fields?: LineFieldText | undefined;
 };
 
-const stripCollapsedLineEdgeFormatting = (run: TextRun): TextRun => {
+type CollapsibleLineEdgeSpacesResult = {
+  runs: Run[];
+  /** `fields`, with each field split as `runs` splits it. */
+  fields: LineFieldText;
+  collapsedLeadingRuns: Set<TextRun | FieldRun>;
+  collapsedTrailingRuns: Set<TextRun | FieldRun>;
+};
+
+const stripCollapsedLineEdgeFormatting = (
+  run: PreviewTextRun,
+): PreviewTextRun => {
   if (
     run.underline === undefined &&
     run.strike === undefined &&
@@ -2178,74 +2198,126 @@ const splitTextRunAt = (run: TextRun, index: number): [TextRun, TextRun] => [
   sliceTextRun(run, index, run.text.length),
 ];
 
+type EdgeText = { run: TextRun | FieldRun; text: string };
+
+/** The text a run has at a line's edge: its own, or that of a field laid out as text. */
+const edgeTextOf = (
+  run: Run | undefined,
+  fields: LineFieldText,
+): EdgeText | undefined => {
+  if (run?.kind === "text") return { run, text: run.text };
+  if (run?.kind !== "field") return undefined;
+  const field = fields.get(run);
+  return field?.layout === "text" && field.measured.type === "fixed"
+    ? { run, text: field.measured.text }
+    : undefined;
+};
+
 /**
  * Word keeps ordinary line-edge spaces addressable in the document model but
  * gives them no painted advance. Collapsible trailing spaces always collapse;
  * leading spaces collapse only after a soft wrap, not at the authored
  * paragraph start or after a manual line break. Split paint runs to preserve
- * exact PM ranges.
+ * exact PM ranges. A field laid out as text is read as text; it is one place
+ * in the document, which stays with its words when its spaces are split off.
  */
 export const splitCollapsibleLineEdgeSpaces = (
   sourceRuns: Run[],
-  collapseLeading: boolean,
+  { collapseLeading, fields: sourceFields }: CollapsibleLineEdgeSpacesOptions,
 ): CollapsibleLineEdgeSpacesResult => {
   const runs = [...sourceRuns];
-  const collapsedLeadingRuns = new Set<TextRun>();
-  const collapsedTrailingRuns = new Set<TextRun>();
+  const fields = new Map(sourceFields);
+  const collapsedLeadingRuns = new Set<TextRun | FieldRun>();
+  const collapsedTrailingRuns = new Set<TextRun | FieldRun>();
+
+  /** Split the run at `index` and return its spaces. */
+  const splitOffSpaces = (
+    index: number,
+    { run, text }: EdgeText,
+    at: number,
+    side: "leading" | "trailing",
+  ): TextRun | FieldRun => {
+    if (run.kind === "text") {
+      const [before, after] = splitTextRunAt(run, at);
+      runs.splice(index, 1, before, after);
+      return side === "leading" ? before : after;
+    }
+    const { pmStart: _pmStart, pmEnd: _pmEnd, ...spaces } = run;
+    const shown = fields.get(run);
+    if (shown?.measured.type !== "fixed") {
+      panic("Only a field laid out as text is split.");
+    }
+    const { measured, from, layout } = shown;
+    const before = text.slice(0, at);
+    const after = text.slice(at);
+    const isLeading = side === "leading";
+    fields.set(run, {
+      measured: { ...measured, text: isLeading ? after : before },
+      from: isLeading ? from + at : from,
+      layout,
+    });
+    fields.set(spaces, {
+      measured: { type: "fixed", text: isLeading ? before : after },
+      from: isLeading ? from : from + at,
+      layout,
+    });
+    runs.splice(index, 1, ...(isLeading ? [spaces, run] : [run, spaces]));
+    return spaces;
+  };
 
   for (let index = runs.length - 1; index >= 0; index--) {
-    const run = runs[index];
-    if (!run || !isTextRun(run)) {
+    const edge = edgeTextOf(runs[index], fields);
+    if (!edge) {
       break;
     }
-    if (run.text.length === 0) {
+    if (edge.text.length === 0) {
       continue;
     }
 
-    const spacesStart = trailingSpaceStart(run.text);
-    if (spacesStart === run.text.length || paintsLineEdgeSpaces(run)) {
+    const spacesStart = trailingSpaceStart(edge.text);
+    if (spacesStart === edge.text.length || paintsLineEdgeSpaces(edge.run)) {
       break;
     }
 
     if (spacesStart === 0) {
-      collapsedTrailingRuns.add(run);
+      collapsedTrailingRuns.add(edge.run);
       continue;
     }
 
-    const [leading, trailing] = splitTextRunAt(run, spacesStart);
-    runs.splice(index, 1, leading, trailing);
-    collapsedTrailingRuns.add(trailing);
+    collapsedTrailingRuns.add(
+      splitOffSpaces(index, edge, spacesStart, "trailing"),
+    );
     break;
   }
 
   if (collapseLeading) {
     for (let index = 0; index < runs.length; index++) {
-      const run = runs[index];
-      if (!run || !isTextRun(run)) {
+      const edge = edgeTextOf(runs[index], fields);
+      if (!edge) {
         break;
       }
-      if (run.text.length === 0) {
+      if (edge.text.length === 0) {
         continue;
       }
 
-      const leadingSpaces = /^ +/u.exec(run.text);
-      if (!leadingSpaces || paintsLineEdgeSpaces(run)) {
+      const leadingSpaces = /^ +/u.exec(edge.text);
+      if (!leadingSpaces || paintsLineEdgeSpaces(edge.run)) {
         break;
       }
 
-      if (leadingSpaces[0].length === run.text.length) {
-        collapsedLeadingRuns.add(run);
+      if (leadingSpaces[0].length === edge.text.length) {
+        collapsedLeadingRuns.add(edge.run);
         continue;
       }
 
-      const [leading, trailing] = splitTextRunAt(run, leadingSpaces[0].length);
-      runs.splice(index, 1, leading, trailing);
-      collapsedLeadingRuns.add(leading);
+      collapsedLeadingRuns.add(
+        splitOffSpaces(index, edge, leadingSpaces[0].length, "leading"),
+      );
       break;
     }
   }
 
-  return { runs, collapsedLeadingRuns, collapsedTrailingRuns };
+  return { runs, fields, collapsedLeadingRuns, collapsedTrailingRuns };
 };
 
 /**
@@ -2341,7 +2413,12 @@ export const startsAfterSoftWrap = (
   block: ParagraphBlock,
   line: MeasuredLine,
 ): boolean => {
-  if (line.fromChar > 0) {
+  const opening = line.fieldText?.get(line.fromRun);
+  const fromChar =
+    opening?.type === "fixed" && opening.piece !== undefined
+      ? opening.piece.from
+      : line.fromChar;
+  if (fromChar > 0) {
     return true;
   }
   if (line.fromRun === 0) {
@@ -2912,16 +2989,24 @@ export function renderLine(
   doc: Document,
   lineOptions?: RenderLineOptions,
 ): HTMLElement {
+  // Get runs for this line
+  const splitRuns = splitTextRunsByEastAsia(sliceRunsForLine(block, line));
+  const {
+    runs: lineEdgeRuns,
+    fields: lineFields,
+    collapsedLeadingRuns: collapsedLeadingSpaceRuns,
+    collapsedTrailingRuns: collapsedTrailingSpaceRuns,
+  } = splitCollapsibleLineEdgeSpaces(splitRuns, {
+    collapseLeading: startsAfterSoftWrap(block, line),
+    fields:
+      lineOptions?.context === undefined
+        ? undefined
+        : lineFieldText(block, line),
+  });
   const options: RenderLineOptions | undefined =
     lineOptions?.context === undefined
       ? lineOptions
-      : {
-          ...lineOptions,
-          context: {
-            ...lineOptions.context,
-            lineFields: lineFieldText(block, line),
-          },
-        };
+      : { ...lineOptions, context: { ...lineOptions.context, lineFields } };
   const lineEl = doc.createElement("div");
   lineEl.className = PARAGRAPH_CLASS_NAMES.line;
   lineEl.style.boxSizing = "content-box";
@@ -2942,22 +3027,12 @@ export function renderLine(
   // pass. `tests/visual/measure-parity.spec.ts` is that comparison.
   lineEl.dataset["measuredWidth"] = String(line.width);
 
-  // Get runs for this line
-  const splitRuns = splitTextRunsByEastAsia(sliceRunsForLine(block, line));
-  const {
-    runs: lineEdgeRuns,
-    collapsedLeadingRuns: collapsedLeadingSpaceRuns,
-    collapsedTrailingRuns: collapsedTrailingSpaceRuns,
-  } = splitCollapsibleLineEdgeSpaces(
-    splitRuns,
-    startsAfterSoftWrap(block, line),
-  );
   const justifiedSpaces = planJustifiedLineSpaces(
     lineEdgeRuns,
     alignment === "justify",
   );
   const runsForLine = justifiedSpaces.runs;
-  const isCollapsedLineEdgeSpaceRun = (run: TextRun): boolean =>
+  const isCollapsedLineEdgeSpaceRun = (run: TextRun | FieldRun): boolean =>
     collapsedLeadingSpaceRuns.has(run) || collapsedTrailingSpaceRuns.has(run);
   const hasCollapsedLineEdgeSpaceRuns =
     collapsedLeadingSpaceRuns.size > 0 || collapsedTrailingSpaceRuns.size > 0;
@@ -3040,6 +3115,48 @@ export function renderLine(
     }
     return tabEl;
   };
+  /** Keep a line-edge run addressable and give it no width. */
+  const collapseLineEdgeSpaces = (
+    element: HTMLElement,
+    run: TextRun | FieldRun,
+  ): void => {
+    if (collapsedLeadingSpaceRuns.has(run)) {
+      element.dataset["collapsedLeadingSpaces"] = "true";
+    }
+    if (collapsedTrailingSpaceRuns.has(run)) {
+      element.dataset["collapsedTrailingSpaces"] = "true";
+    }
+    const spaceAdvance =
+      (collapsedSpaceMeasureText?.(
+        " ",
+        run.fontSize || 11,
+        run.fontFamily || DEFAULT_FONT_FAMILY,
+        runMeasureStyle(run),
+      ) ?? 0) * getHorizontalScaleFactor(run.horizontalScale);
+    element.dataset["collapsedSpaceAdvance"] = String(spaceAdvance);
+    element.style.fontSize = "0";
+    element.style.letterSpacing = "0";
+    element.style.wordSpacing = "0";
+  };
+  const renderLineFieldRun = (
+    run: FieldRun,
+    context: RenderContext,
+  ): HTMLElement => {
+    const isCollapsedEdge = isCollapsedLineEdgeSpaceRun(run);
+    const runEl = renderFieldRun(run, doc, {
+      context,
+      isCollapsedEdge,
+      ...(visualSpaceContractionPx !== undefined
+        ? { visualSpaceContractionPx }
+        : {}),
+    });
+    if (isCollapsedEdge) collapseLineEdgeSpaces(runEl, run);
+    const from = lineFields.get(run)?.from ?? 0;
+    if (from > 0 || shownFieldPiece(run, lineFields) !== undefined) {
+      runEl.dataset["decorationTextOffset"] = String(from);
+    }
+    return runEl;
+  };
   const renderLineTextRun = (run: TextRun): HTMLElement => {
     const isCollapsedEdge = isCollapsedLineEdgeSpaceRun(run);
     const hyperlinkDirection =
@@ -3058,24 +3175,8 @@ export function renderLine(
           : {}),
       },
     );
-    if (collapsedLeadingSpaceRuns.has(run)) {
-      runEl.dataset["collapsedLeadingSpaces"] = "true";
-    }
-    if (collapsedTrailingSpaceRuns.has(run)) {
-      runEl.dataset["collapsedTrailingSpaces"] = "true";
-    }
     if (isCollapsedEdge) {
-      const spaceAdvance =
-        (collapsedSpaceMeasureText?.(
-          " ",
-          run.fontSize || 11,
-          run.fontFamily || DEFAULT_FONT_FAMILY,
-          runMeasureStyle(run),
-        ) ?? 0) * getHorizontalScaleFactor(run.horizontalScale);
-      runEl.dataset["collapsedSpaceAdvance"] = String(spaceAdvance);
-      runEl.style.fontSize = "0";
-      runEl.style.letterSpacing = "0";
-      runEl.style.wordSpacing = "0";
+      collapseLineEdgeSpaces(runEl, run);
     } else if (blankMovesBaseline(run, lineFont)) {
       blanksOffBaseline.push({
         element: runEl,
@@ -3243,7 +3344,11 @@ export function renderLine(
     const shrinkableSpaces = countShrinkableSpaces(
       runsForLine
         .slice(justifiedSpaces.stretchStartIndex)
-        .filter((run) => !isTextRun(run) || !isCollapsedLineEdgeSpaceRun(run)),
+        .filter(
+          (run) =>
+            !(isTextRun(run) || isFieldRun(run)) ||
+            !isCollapsedLineEdgeSpaceRun(run),
+        ),
       options.context,
     );
     // Underfull final lines remain ragged unless the paragraph stretches its
@@ -3566,14 +3671,7 @@ export function renderLine(
           if (isTextRun(next)) {
             lineEl.append(...withJoiners(renderLineTextRun(next), next));
           } else if (isFieldRun(next) && options?.context) {
-            lineEl.append(
-              renderFieldRun(next, doc, {
-                context: options.context,
-                ...(visualSpaceContractionPx !== undefined
-                  ? { visualSpaceContractionPx }
-                  : {}),
-              }),
-            );
+            lineEl.append(renderLineFieldRun(next, options.context));
           } else if (isImageRun(next)) {
             // Floating images render in dedicated layers — skip here so we
             // don't double-render. Inline images render via getInlineImageRunKey
@@ -3745,18 +3843,9 @@ export function renderLine(
       lineEl.append(runEl);
     } else if (isFieldRun(run) && options?.context) {
       // Render field run with context for PAGE/NUMPAGES substitution
-      const runEl = renderFieldRun(run, doc, {
-        context: options.context,
-        ...(visualSpaceContractionPx !== undefined
-          ? { visualSpaceContractionPx }
-          : {}),
-      });
-      const piece = shownFieldPiece(run, options.context.lineFields);
-      if (piece !== undefined) {
-        runEl.dataset["decorationTextOffset"] = String(piece.from);
-      }
+      const runEl = renderLineFieldRun(run, options.context);
       lineEl.append(runEl);
-      if (!measureText) {
+      if (isCollapsedLineEdgeSpaceRun(run) || !measureText) {
         continue;
       }
       // Estimate field text width for tab calculations (same value the field

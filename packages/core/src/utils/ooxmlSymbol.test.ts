@@ -100,14 +100,15 @@ describe("ooxmlSymbol space mapping", () => {
       strike: true,
     };
 
-    const wingdingsResult = splitCollapsibleLineEdgeSpaces(
-      [wingdingsRun],
-      false,
-    );
+    const wingdingsResult = splitCollapsibleLineEdgeSpaces([wingdingsRun], {
+      collapseLeading: false,
+    });
     expect(wingdingsResult.runs).toEqual([wingdingsRun]);
     expect(wingdingsResult.collapsedTrailingRuns.size).toBe(0);
 
-    const webdingsResult = splitCollapsibleLineEdgeSpaces([webdingsRun], false);
+    const webdingsResult = splitCollapsibleLineEdgeSpaces([webdingsRun], {
+      collapseLeading: false,
+    });
     expect(webdingsResult.runs).toEqual([webdingsRun]);
     expect(webdingsResult.collapsedTrailingRuns.size).toBe(0);
   });
