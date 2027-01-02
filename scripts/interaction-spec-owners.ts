@@ -45,6 +45,8 @@ export const INTERACTION_SPEC_OWNERS = {
   pages: {
     sources: [
       ...LAYOUT_AND_PAINT,
+      "packages/core/src/controller/preparePrint.ts",
+      "packages/core/src/controller/readReviewState.ts",
       "packages/core/src/paged-layout/**",
       "packages/core/src/render-dom/**",
       "packages/core/src/fonts/**",
@@ -67,6 +69,7 @@ export const INTERACTION_SPEC_OWNERS = {
       "tests/visual/canonical-text-boxes.interactions.spec.ts",
       "tests/visual/canonical-toc.interactions.spec.ts",
       "tests/visual/change-margin-line.interactions.spec.ts",
+      "tests/visual/print-chosen-view.interactions.spec.ts",
       "tests/visual/chart-previews.interactions.spec.ts",
       "tests/visual/formatting-change-bar.interactions.spec.ts",
       "tests/visual/layout-store-after-typing.interactions.spec.ts",

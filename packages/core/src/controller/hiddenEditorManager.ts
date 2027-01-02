@@ -582,6 +582,8 @@ export type HiddenEditorManager = {
    * change it.
    */
   readCanonicalDocument: () => ReadonlyDocument | null;
+  /** The same without a word still being composed, which the other refuses. */
+  readCommittedDocument: () => ReadonlyDocument | null;
 };
 
 /** User events whose capture phase mounts a deferred EditorView synchronously. */
@@ -1980,13 +1982,15 @@ export const createHiddenEditorManager = (
     redo: () => editorOwnsHistoryShortcuts() && history("redo"),
     refuse,
   });
-  const readCanonicalDocument = (): ReadonlyDocument | null => {
+  const readSession = () => {
     if (editorSession.type !== "canonical") return null;
     const phase = viewPhase.read();
     return phase.type === "destroying" && phase.cause === "replaced"
       ? null
-      : editorSession.session.document;
+      : editorSession.session;
   };
+  const readCanonicalDocument = (): ReadonlyDocument | null =>
+    readSession()?.document ?? null;
   // The React adapter requests the view explicitly (first interaction) or
   // eagerly (collaboration); creation only proceeds once requested.
   let requested = false;
@@ -3725,6 +3729,7 @@ export const createHiddenEditorManager = (
     isInitialized: () => lastShown !== null,
     api,
     readCanonicalDocument,
+    readCommittedDocument: () => readSession()?.committedDocument ?? null,
     isCanonicalComposing: () =>
       editorSession.type === "canonical" && editorSession.session.isComposing,
     refreshFonts: () => {

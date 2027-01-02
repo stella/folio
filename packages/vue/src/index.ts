@@ -295,4 +295,9 @@ export type {
   ReplaceAllSummary,
 } from "@stll/folio-core/utils/findReplace";
 export type { ReviewDisplayMode } from "@stll/folio-core/managers/reviewDisplayMode";
+export type {
+  PreparedPrint,
+  PrintChoice,
+} from "@stll/folio-core/controller/preparePrint";
+export type { ReviewState } from "@stll/folio-core/controller/readReviewState";
 export type { EditorReadOnlyReason } from "@stll/folio-core/managers/EditorModeManager";

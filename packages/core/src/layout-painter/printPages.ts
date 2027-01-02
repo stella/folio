@@ -17,6 +17,8 @@ export function snapshotPrintPages(
     ".selection-overlay, .layout-selection-overlay, .image-selection-overlay, .layout-page-margin-guide",
   ))
     overlay.remove();
+  for (const cell of clone.querySelectorAll(".layout-table-cell-selected"))
+    cell.classList.remove("layout-table-cell-selected");
   for (const image of clone.querySelectorAll("img")) image.loading = "eager";
   const sheets = clone.querySelectorAll<HTMLElement>(
     `:scope > .${PAGE_CLASS_NAMES.page}`,
@@ -68,16 +70,49 @@ export async function printImagesReady(doc: Document) {
   }
 }
 
-/** The print tree is detached from live edits and never includes the host UI. */
-export async function printDocumentPages(
+/**
+ * What a page can know of a print. A browser that refuses one does not say so,
+ * and one may announce a print late: `not-seen-to-open` is no proof that nothing
+ * was printed.
+ */
+export type PrintOutcome = "opened" | "not-seen-to-open";
+
+export type PrintFrame = {
+  /**
+   * Calls the browser's print at once, so that a press leading here still counts
+   * as the reader's.
+   */
+  print: () => Promise<PrintOutcome>;
+  /** False once printed, closed, or left unused after a print not seen to open. */
+  isOpen: () => boolean;
+  close: () => void;
+};
+
+const PRINT_START_TIMEOUT_MS = 3000;
+// A face that does not arrive holds no print: the pages are measured without
+// it, and by now the browser draws its text in the fallback face.
+const PRINT_FONT_TIMEOUT_MS = 3000;
+const PRINT_TIMEOUT_MS = 5 * 60 * 1000;
+
+/** {@link snapshotPrintPages} once the pages it renders are painted in full. */
+export async function capturePrintPages(
   pages: HTMLElement,
   layout: readonly Pick<Page, "size">[],
-): Promise<boolean> {
-  const snapshot = snapshotPrintPages(pages, layout);
-  if (!snapshot) return false;
-  const owner = pages.ownerDocument;
+) {
+  renderAllPagesNow(pages);
+  // The painter measures and paints character backgrounds in a microtask.
+  await Promise.resolve();
+  return snapshotPrintPages(pages, layout);
+}
+
+/** The print tree is detached from live edits and never includes the host UI. */
+export async function openPrintFrame(
+  snapshot: NonNullable<ReturnType<typeof snapshotPrintPages>>,
+): Promise<PrintFrame | null> {
+  const owner = snapshot.pages.ownerDocument;
   const frame = owner.createElement("iframe");
   frame.setAttribute("aria-hidden", "true");
+  frame.inert = true;
   frame.style.cssText =
     "position:fixed;width:0;height:0;border:0;opacity:0;pointer-events:none";
   owner.body.append(frame);
@@ -85,14 +120,14 @@ export async function printDocumentPages(
   const view = frame.contentWindow;
   if (!target || !view) {
     frame.remove();
-    return false;
+    return null;
   }
-  let printed = false;
-  const cleanup = () => {
+  let isReady = false;
+  let deadline: ReturnType<typeof setTimeout> | undefined;
+  const close = () => {
     clearTimeout(deadline);
     frame.remove();
   };
-  const deadline = setTimeout(cleanup, 5 * 60 * 1000);
   try {
     // CSS-connected faces follow their stylesheets. FontFaceSet.add rejects
     // those faces, but programmatically registered faces need both sets.
@@ -170,7 +205,12 @@ export async function printDocumentPages(
       target.body.getBoundingClientRect();
       const [images] = await Promise.all([
         printImagesReady(target),
-        target.fonts.ready,
+        Promise.race([
+          target.fonts.ready,
+          new Promise((resolve) => {
+            setTimeout(resolve, PRINT_FONT_TIMEOUT_MS);
+          }),
+        ]),
       ]);
       return images;
     };
@@ -185,16 +225,54 @@ export async function printDocumentPages(
         ])) ||
         !frame.isConnected
       )
-        return false;
+        return null;
     } finally {
       clearTimeout(timer);
     }
-    view.addEventListener("afterprint", cleanup, { once: true });
-    view.focus();
-    view.print();
-    printed = true;
-    return true;
+    isReady = true;
+    return {
+      close,
+      isOpen: () => frame.isConnected,
+      print: () =>
+        new Promise((resolve) => {
+          const unseen = setTimeout(() => {
+            frame.inert = true;
+            resolve("not-seen-to-open");
+          }, PRINT_START_TIMEOUT_MS);
+          view.addEventListener(
+            "beforeprint",
+            () => {
+              clearTimeout(unseen);
+              resolve("opened");
+            },
+            { once: true },
+          );
+          view.addEventListener("afterprint", close, { once: true });
+          clearTimeout(deadline);
+          deadline = setTimeout(close, PRINT_TIMEOUT_MS);
+          frame.inert = false;
+          try {
+            view.focus();
+            view.print();
+          } catch (error) {
+            clearTimeout(unseen);
+            close();
+            throw error;
+          }
+        }),
+    };
   } finally {
-    if (!printed) cleanup();
+    if (!isReady) close();
   }
+}
+
+/** Print the pages as they stand; false when they could not be made ready. */
+export async function printDocumentPages(
+  pages: HTMLElement,
+  layout: readonly Pick<Page, "size">[],
+): Promise<boolean> {
+  const snapshot = await capturePrintPages(pages, layout);
+  const frame = snapshot && (await openPrintFrame(snapshot));
+  await frame?.print();
+  return frame !== null;
 }

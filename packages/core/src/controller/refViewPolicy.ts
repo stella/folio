@@ -21,6 +21,7 @@ export const PAGED_EDITOR_REF_NO_VIEW_KEYS: ReadonlySet<string> = new Set([
   "isFocused",
   "closeNoteStory",
   "readDocumentModel",
+  "preparePrint",
 ]);
 
 export const DOCX_EDITOR_REF_NO_VIEW_KEYS: ReadonlySet<string> = new Set([
@@ -39,6 +40,8 @@ export const DOCX_EDITOR_REF_NO_VIEW_KEYS: ReadonlySet<string> = new Set([
   "getReadOnlyReason",
   "hasPendingChanges",
   "setCommentsPanelOpen",
+  "preparePrint",
+  "getReviewState",
 ]);
 
 export const FOLIO_EDITOR_NO_VIEW_KEYS: ReadonlySet<string> = new Set([

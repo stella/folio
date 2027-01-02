@@ -14,6 +14,13 @@ import type {
   PanelLayoutReview,
   PanelLayoutSections,
 } from "../tests/support/panelLayoutDocument";
+import {
+  changed,
+  commented,
+  packageBytes,
+  paragraph,
+  table,
+} from "../tests/support/reviewedDocument";
 import { buildScrollRootDocument } from "../tests/support/scrollRootDocument";
 import {
   generateDocxFixture,
@@ -50,6 +57,21 @@ const fixtureCases = [
     file: "tests/support/scrollRootDocument.ts",
     build: buildScrollRootDocument,
   },
+  ...[false, true].map((stories) => ({
+    file: "tests/support/reviewedDocument.ts",
+    build: async () =>
+      Uint8Array.from(
+        await packageBytes({
+          stories,
+          comment: changed("Remark"),
+          body: [
+            paragraph(commented("passage")),
+            table([[paragraph(changed("cell"))]]),
+            paragraph(""),
+          ].join(""),
+        }),
+      ),
+  })),
   ...Object.values(reviewCases).flatMap((review) =>
     Object.values(sectionCases).map((sections) => ({
       file: "tests/support/panelLayoutDocument.ts",

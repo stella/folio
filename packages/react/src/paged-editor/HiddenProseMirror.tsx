@@ -163,6 +163,8 @@ export type HiddenProseMirrorRef = HiddenEditorApi & {
   refreshFonts: () => void;
   /** The canonical session's own document, read without a copy. */
   readCanonicalDocument: () => ReadonlyDocument | null;
+  /** The same without a word still being composed, which the other refuses. */
+  readCommittedDocument: () => ReadonlyDocument | null;
   /** Seed the canonical session and initial EditorState without mounting EditorView. */
   prepareSession: () => EditorState | null;
   /** Signal that the first painted page is committed. */
@@ -420,6 +422,8 @@ export const HiddenProseMirror: ForwardRefExoticComponent<
       refreshFonts: () => managerRef.current?.refreshFonts(),
       readCanonicalDocument: () =>
         managerRef.current?.readCanonicalDocument() ?? null,
+      readCommittedDocument: () =>
+        managerRef.current?.readCommittedDocument() ?? null,
       prepareSession: () => managerRef.current?.prepareSession() ?? null,
       notifyFirstPaint: (stage) => managerRef.current?.notifyFirstPaint(stage),
       notifyLayoutFailed: () => managerRef.current?.notifyLayoutFailed(),

@@ -3515,13 +3515,7 @@ export function renderPages(
   // --- FULL REBUILD PATH ---
 
   // Disconnect any previous observer
-  const prevObservers = pc.__pageObservers;
-  if (prevObservers) {
-    prevObservers.detachJumpListener?.();
-    prevObservers.populate.disconnect();
-    prevObservers.retain.disconnect();
-    delete pc.__pageObservers;
-  }
+  disconnectPageObservers(pc);
 
   // Remove only the page shells this painter owns (identified by the page
   // class). A host may portal an overlay layer (e.g. the HF caret/selection)
@@ -3930,6 +3924,21 @@ export function renderAllPagesNow(container: HTMLElement): number {
     populated++;
   }
   return populated;
+}
+
+function disconnectPageObservers(pc: PageContainer): void {
+  const observers = pc.__pageObservers;
+  if (!observers) return;
+  observers.detachJumpListener?.();
+  observers.populate.disconnect();
+  observers.retain.disconnect();
+  delete pc.__pageObservers;
+}
+
+/** Let go of everything `renderPages` holds for a container used no longer. */
+export function releasePages(container: HTMLElement): void {
+  disconnectPageObservers(container);
+  releaseDisplayPageResources(container);
 }
 
 /**

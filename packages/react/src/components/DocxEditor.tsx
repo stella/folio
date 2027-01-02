@@ -91,6 +91,7 @@ import {
 } from "@stll/folio-core/controller/hostActions";
 import { browserClock } from "@stll/folio-core/controller/layoutScheduler";
 import type { NoteStoryKey } from "@stll/folio-core/controller/noteEditorManager";
+import { readReviewState } from "@stll/folio-core/controller/readReviewState";
 import {
   bindRefWithViewPolicy,
   DOCX_EDITOR_REF_NO_VIEW_KEYS,
@@ -3757,6 +3758,14 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
           pagedEditorRef.current?.scrollToParaId(paraId, options) ?? false,
         openPrintPreview: handleDirectPrint,
         print: handleDirectPrint,
+        preparePrint: async (choice) =>
+          (await pagedEditorRef.current?.preparePrint(choice)) ?? null,
+        getReviewState: () => {
+          const model =
+            pagedEditorRef.current?.readDocumentModel() ??
+            historyStateRef.current;
+          return model ? readReviewState(model, displayMode) : null;
+        },
         openFind: () => {
           openFind(readFindSelectionSeed());
         },

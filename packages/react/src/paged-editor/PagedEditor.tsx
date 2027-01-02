@@ -103,6 +103,7 @@ import {
   type GestureSurface,
   isTableResizeHandle,
 } from "@stll/folio-core/controller/pointerGesture";
+import type { PreparePrint } from "@stll/folio-core/controller/preparePrint";
 import { isReadOnlySelectionKey } from "@stll/folio-core/controller/readOnlySelection";
 import {
   bindRefWithViewPolicy,
@@ -609,6 +610,8 @@ export type PagedEditorRef = {
    * session's own document (read it, never write it); otherwise null.
    */
   readDocumentModel: () => ReadonlyDocument | null;
+  /** Backs `DocxEditorRef.preparePrint`. */
+  preparePrint: PreparePrint;
   /** Get the ProseMirror EditorState. */
   getState: () => EditorState | null;
   /** Get the ProseMirror EditorView. */
@@ -6313,7 +6316,17 @@ export const PagedEditor: React.ForwardRefExoticComponent<
               return folioEditor;
             },
             readDocumentModel() {
-              return hiddenPMRef.current?.readCanonicalDocument() ?? null;
+              return hiddenPMRef.current?.readCommittedDocument() ?? null;
+            },
+            async preparePrint(choice) {
+              const { preparePrint } =
+                await import("@stll/folio-core/controller/preparePrint");
+              return preparePrint(choice, (compute) => {
+                changeNotifiers.finishComposition();
+                finishLayout();
+                const state = readLayoutState();
+                if (state) runLayoutPipelineRef.current(state, {}, compute);
+              });
             },
             getDocument() {
               // A write-back still pending may owe the notes a restore or a

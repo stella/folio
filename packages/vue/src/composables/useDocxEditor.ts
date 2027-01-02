@@ -102,6 +102,7 @@ import {
   createOpeningLayout,
   finishBeforePageInput,
 } from "@stll/folio-core/controller/openingLayout";
+import type { PreparePrint } from "@stll/folio-core/controller/preparePrint";
 import { stageOpening } from "@stll/folio-core/controller/stageOpening";
 import {
   PAGE_RENDERER,
@@ -532,6 +533,7 @@ export type UseDocxEditorReturn = {
    * (read it, never write it); otherwise null.
    */
   readDocumentModel: () => ReadonlyDocument | null;
+  preparePrint: PreparePrint;
   /**
    * The bytes the current document was loaded from: replaced when a document
    * is loaded or set, never by an edit.
@@ -1624,13 +1626,27 @@ export function useDocxEditor(
     });
   }
 
-  /** The session's own document in a canonical session, never copied. */
+  /**
+   * The session's own document in a canonical session, never copied, and
+   * without a word still being composed.
+   */
   function readDocumentModel(): ReadonlyDocument | null {
-    return manager.readCanonicalDocument();
+    return manager.readCommittedDocument();
   }
 
+  const preparePrint: PreparePrint = async (choice) => {
+    const core = await import("@stll/folio-core/controller/preparePrint");
+    return core.preparePrint(choice, (compute) => {
+      changeNotifiers.finishComposition();
+      openingLayout.finish();
+      scheduler.flush();
+      const state = readLayoutState();
+      if (state) runLayoutPipeline(state, {}, compute);
+    });
+  };
+
   function readDocument(): ReadonlyDocument | null {
-    return readDocumentModel();
+    return manager.readCanonicalDocument();
   }
 
   function getDocument(): Document | null {
@@ -1744,6 +1760,7 @@ export function useDocxEditor(
     parseError,
     modelDocument: docModel,
     readDocumentModel,
+    preparePrint,
     sourceBuffer,
     hiddenEditorWidth,
     layout,
