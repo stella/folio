@@ -146,7 +146,9 @@ const renderGeneratedSection = (
   tokens: ReturnType<typeof parseTokens>,
 ): string => `${BEGIN_MARKER}
 /* Source: ${manifest.package}@${manifest.version} (${manifest.license}) — ${manifest.notice} */
-.folio-toolbar-overlay {
+.folio-toolbar-overlay,
+.folio-toolbar-overlay-veil,
+.folio-toolbar-overlay-ruler {
   --folio-toolbar-blur: var(--soft-surface-blur, ${tokens.base.blur});
   --folio-toolbar-saturation: var(--soft-surface-saturation, ${tokens.base.saturation});
   --folio-toolbar-tint: var(--soft-surface-tint, ${tokens.base.tint});
@@ -157,7 +159,8 @@ const renderGeneratedSection = (
   );
 }
 
-.dark .folio-toolbar-overlay {
+.dark .folio-toolbar-overlay,
+.dark .folio-toolbar-overlay-ruler {
   --folio-toolbar-shadow: var(${renderShadow(tokens.base.shadowDark)}
   );
 }
@@ -165,7 +168,8 @@ const renderGeneratedSection = (
 @supports (
   (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))
 ) {
-  .folio-toolbar-overlay {
+  .folio-toolbar-overlay,
+  .folio-toolbar-overlay-veil {
     --folio-toolbar-blur: var(--soft-surface-blur, ${tokens.supports.blur});
     --folio-toolbar-saturation: var(--soft-surface-saturation, ${tokens.supports.saturation});
     --folio-toolbar-tint: var(--soft-surface-tint, ${tokens.supports.tint});
@@ -182,6 +186,7 @@ const renderGeneratedSection = (
 
 @media print, (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
   .folio-toolbar-overlay,
+  .folio-toolbar-overlay-veil,
   .dark .folio-toolbar-overlay {
     --folio-toolbar-blur: ${tokens.solid.blur};
     --folio-toolbar-saturation: ${tokens.solid.saturation};

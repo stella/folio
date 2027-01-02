@@ -30,7 +30,11 @@
       'docx-editor-vue folio-root ep-root paged-editor',
       className,
       displayModeClass,
-      { dark: isDark, 'paged-editor--readonly': readOnly },
+      {
+        dark: isDark,
+        'paged-editor--readonly': readOnly,
+        'folio-toolbar-overlay-host': isToolbarOverlay,
+      },
     ]"
     :style="style"
     :data-folio-locale-pending="!localeReady || undefined"
@@ -41,17 +45,23 @@
       class="docx-editor-vue__locale-loading"
     />
     <div
+      v-if="isToolbarOverlay"
+      aria-hidden="true"
+      :class="[
+        'folio-toolbar-overlay-veil',
+        {
+          'folio-toolbar-overlay-veil--ruler': rulerVisible && !readOnly,
+        },
+      ]"
+      :style="{ '--folio-toolbar-ruler': `${HORIZONTAL_RULER_HEIGHT_PX}px` }"
+    />
+    <div
       ref="toolbarShellRef"
       :class="[
         'docx-editor-vue__toolbar-shell',
         { 'folio-toolbar-overlay': isToolbarOverlay },
       ]"
     >
-      <div
-        v-if="isToolbarOverlay"
-        class="folio-toolbar-overlay-veil"
-        aria-hidden="true"
-      />
       <DocxEditorMenuBar
         :show-table-insert="props.showTableInsert !== false"
         @rename="(name: string) => emit('rename', name)"
@@ -246,7 +256,10 @@
              placement; gated on `rulerVisible && !readOnly`. -->
           <div
             v-if="rulerVisible && !readOnly"
-            class="docx-editor-vue__ruler-h"
+            :class="[
+              'docx-editor-vue__ruler-h',
+              { 'folio-toolbar-overlay-ruler': isToolbarOverlay },
+            ]"
             data-testid="folio-horizontal-ruler"
             :style="rulerStyle"
           >
@@ -2523,6 +2536,11 @@ defineExpose(exposed);
   flex-shrink: 0;
   padding-block: 4px;
   background-color: var(--doc-canvas-surface, var(--doc-page, white));
+}
+/* Under the toolbar it lies on the veil. */
+.docx-editor-vue__ruler-h.folio-toolbar-overlay-ruler {
+  z-index: 42;
+  background: none;
 }
 /* Vertical ruler — far-left gutter of the editor area; deliberately does not
    track page centering (word-processor gutter convention). */
