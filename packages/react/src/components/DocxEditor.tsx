@@ -91,11 +91,11 @@ import {
 } from "@stll/folio-core/controller/hostActions";
 import { browserClock } from "@stll/folio-core/controller/layoutScheduler";
 import type { NoteStoryKey } from "@stll/folio-core/controller/noteEditorManager";
-import { readReviewState } from "@stll/folio-core/controller/readReviewState";
 import {
   observeToolbarOverlay,
   TOOLBAR_INSET,
 } from "@stll/folio-core/controller/observeToolbarOverlay";
+import { readReviewState } from "@stll/folio-core/controller/readReviewState";
 import {
   bindRefWithViewPolicy,
   DOCX_EDITOR_REF_NO_VIEW_KEYS,
