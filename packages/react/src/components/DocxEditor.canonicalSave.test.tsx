@@ -2453,6 +2453,9 @@ test("two editors on one page: cancelling a password prompt in one leaves the ot
       );
     });
     await act(async () => {
+      await Promise.all(fixture.open.mock.results.map(({ value }) => value));
+    });
+    await act(async () => {
       editorA.current?.ensureEditorView({ focus: false });
       editorB.current?.ensureEditorView({ focus: false });
     });
