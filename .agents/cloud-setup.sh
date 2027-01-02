@@ -430,10 +430,10 @@ esac
 )
 
 verify_wasm_bindgen_cli() {
-  [[ -x '/opt/stll-cloud/tools/wasm-bindgen-cli/0.2.130/wasm-bindgen-test-runner' ]] || return 1
-  [[ -x '/opt/stll-cloud/tools/wasm-bindgen-cli/0.2.130/wasm2es6js' ]] || return 1
-  [[ -x '/opt/stll-cloud/tools/wasm-bindgen-cli/0.2.130/wasm-bindgen' ]] || return 1
-  [[ "$( '/opt/stll-cloud/tools/wasm-bindgen-cli/0.2.130/wasm-bindgen' --version)" == 'wasm-bindgen 0.2.130' || "$( '/opt/stll-cloud/tools/wasm-bindgen-cli/0.2.130/wasm-bindgen' --version)" == 'wasm-bindgen 0.2.130 '* ]]
+  [[ -x '/opt/stll-cloud/tools/wasm-bindgen-cli/0.2.131/wasm-bindgen-test-runner' ]] || return 1
+  [[ -x '/opt/stll-cloud/tools/wasm-bindgen-cli/0.2.131/wasm2es6js' ]] || return 1
+  [[ -x '/opt/stll-cloud/tools/wasm-bindgen-cli/0.2.131/wasm-bindgen' ]] || return 1
+  [[ "$( '/opt/stll-cloud/tools/wasm-bindgen-cli/0.2.131/wasm-bindgen' --version)" == 'wasm-bindgen 0.2.131' || "$( '/opt/stll-cloud/tools/wasm-bindgen-cli/0.2.131/wasm-bindgen' --version)" == 'wasm-bindgen 0.2.131 '* ]]
 }
 install_wasm_bindgen_cli() (
   local artifact_url artifact_sha
@@ -442,35 +442,35 @@ install_wasm_bindgen_cli() (
     scratch="$(mktemp -d)"
     trap 'rm -rf -- "$scratch"' EXIT
     case "$ARCH" in
-  amd64) artifact_url='https://github.com/wasm-bindgen/wasm-bindgen/releases/download/0.2.130/wasm-bindgen-0.2.130-x86_64-unknown-linux-musl.tar.gz'; artifact_sha='9687f3bb551b9f66f37ed32a40d7913a00f7962db653054e56857bc306c3227f' ;;
-  arm64) artifact_url='https://github.com/wasm-bindgen/wasm-bindgen/releases/download/0.2.130/wasm-bindgen-0.2.130-aarch64-unknown-linux-musl.tar.gz'; artifact_sha='99ffc93ce80081b91632e2b539b782821a8f3439ab0fddc645287462b2f55d3d' ;;
+  amd64) artifact_url='https://github.com/wasm-bindgen/wasm-bindgen/releases/download/0.2.131/wasm-bindgen-0.2.131-x86_64-unknown-linux-musl.tar.gz'; artifact_sha='98086fb6ceb07d67906c476c7d1ea86fa1a0c6b8ccf5d1023acdaf7088fec862' ;;
+  arm64) artifact_url='https://github.com/wasm-bindgen/wasm-bindgen/releases/download/0.2.131/wasm-bindgen-0.2.131-aarch64-unknown-linux-musl.tar.gz'; artifact_sha='7fee020e871fe4dc66dbda572e7a12f3d7d8178e026f7f287802d0c44daf5b42' ;;
 esac
     fetch_verified "$artifact_url" "$artifact_sha" "$scratch/archive.tar.gz"
     tar -xzf "$scratch/archive.tar.gz" -C "$scratch"
-    install -d -m 755 '/opt/stll-cloud/tools/wasm-bindgen-cli/0.2.130'
+    install -d -m 755 '/opt/stll-cloud/tools/wasm-bindgen-cli/0.2.131'
     case "$ARCH" in
       amd64)
-        [[ ! -d '/opt/stll-cloud/tools/wasm-bindgen-cli/0.2.130/wasm-bindgen-test-runner' ]] || fail 'Install target is a directory; remove it and rerun install:' '/opt/stll-cloud/tools/wasm-bindgen-cli/0.2.130/wasm-bindgen-test-runner'
-        install -m 755 "$scratch/wasm-bindgen-0.2.130-x86_64-unknown-linux-musl/wasm-bindgen-test-runner" '/opt/stll-cloud/tools/wasm-bindgen-cli/0.2.130/wasm-bindgen-test-runner'
-        [[ ! -d '/opt/stll-cloud/tools/wasm-bindgen-cli/0.2.130/wasm2es6js' ]] || fail 'Install target is a directory; remove it and rerun install:' '/opt/stll-cloud/tools/wasm-bindgen-cli/0.2.130/wasm2es6js'
-        install -m 755 "$scratch/wasm-bindgen-0.2.130-x86_64-unknown-linux-musl/wasm2es6js" '/opt/stll-cloud/tools/wasm-bindgen-cli/0.2.130/wasm2es6js'
-        [[ ! -d '/opt/stll-cloud/tools/wasm-bindgen-cli/0.2.130/wasm-bindgen' ]] || fail 'Install target is a directory; remove it and rerun install:' '/opt/stll-cloud/tools/wasm-bindgen-cli/0.2.130/wasm-bindgen'
-        install -m 755 "$scratch/wasm-bindgen-0.2.130-x86_64-unknown-linux-musl/wasm-bindgen" '/opt/stll-cloud/tools/wasm-bindgen-cli/0.2.130/wasm-bindgen'
+        [[ ! -d '/opt/stll-cloud/tools/wasm-bindgen-cli/0.2.131/wasm-bindgen-test-runner' ]] || fail 'Install target is a directory; remove it and rerun install:' '/opt/stll-cloud/tools/wasm-bindgen-cli/0.2.131/wasm-bindgen-test-runner'
+        install -m 755 "$scratch/wasm-bindgen-0.2.131-x86_64-unknown-linux-musl/wasm-bindgen-test-runner" '/opt/stll-cloud/tools/wasm-bindgen-cli/0.2.131/wasm-bindgen-test-runner'
+        [[ ! -d '/opt/stll-cloud/tools/wasm-bindgen-cli/0.2.131/wasm2es6js' ]] || fail 'Install target is a directory; remove it and rerun install:' '/opt/stll-cloud/tools/wasm-bindgen-cli/0.2.131/wasm2es6js'
+        install -m 755 "$scratch/wasm-bindgen-0.2.131-x86_64-unknown-linux-musl/wasm2es6js" '/opt/stll-cloud/tools/wasm-bindgen-cli/0.2.131/wasm2es6js'
+        [[ ! -d '/opt/stll-cloud/tools/wasm-bindgen-cli/0.2.131/wasm-bindgen' ]] || fail 'Install target is a directory; remove it and rerun install:' '/opt/stll-cloud/tools/wasm-bindgen-cli/0.2.131/wasm-bindgen'
+        install -m 755 "$scratch/wasm-bindgen-0.2.131-x86_64-unknown-linux-musl/wasm-bindgen" '/opt/stll-cloud/tools/wasm-bindgen-cli/0.2.131/wasm-bindgen'
         ;;
       arm64)
-        [[ ! -d '/opt/stll-cloud/tools/wasm-bindgen-cli/0.2.130/wasm-bindgen-test-runner' ]] || fail 'Install target is a directory; remove it and rerun install:' '/opt/stll-cloud/tools/wasm-bindgen-cli/0.2.130/wasm-bindgen-test-runner'
-        install -m 755 "$scratch/wasm-bindgen-0.2.130-aarch64-unknown-linux-musl/wasm-bindgen-test-runner" '/opt/stll-cloud/tools/wasm-bindgen-cli/0.2.130/wasm-bindgen-test-runner'
-        [[ ! -d '/opt/stll-cloud/tools/wasm-bindgen-cli/0.2.130/wasm2es6js' ]] || fail 'Install target is a directory; remove it and rerun install:' '/opt/stll-cloud/tools/wasm-bindgen-cli/0.2.130/wasm2es6js'
-        install -m 755 "$scratch/wasm-bindgen-0.2.130-aarch64-unknown-linux-musl/wasm2es6js" '/opt/stll-cloud/tools/wasm-bindgen-cli/0.2.130/wasm2es6js'
-        [[ ! -d '/opt/stll-cloud/tools/wasm-bindgen-cli/0.2.130/wasm-bindgen' ]] || fail 'Install target is a directory; remove it and rerun install:' '/opt/stll-cloud/tools/wasm-bindgen-cli/0.2.130/wasm-bindgen'
-        install -m 755 "$scratch/wasm-bindgen-0.2.130-aarch64-unknown-linux-musl/wasm-bindgen" '/opt/stll-cloud/tools/wasm-bindgen-cli/0.2.130/wasm-bindgen'
+        [[ ! -d '/opt/stll-cloud/tools/wasm-bindgen-cli/0.2.131/wasm-bindgen-test-runner' ]] || fail 'Install target is a directory; remove it and rerun install:' '/opt/stll-cloud/tools/wasm-bindgen-cli/0.2.131/wasm-bindgen-test-runner'
+        install -m 755 "$scratch/wasm-bindgen-0.2.131-aarch64-unknown-linux-musl/wasm-bindgen-test-runner" '/opt/stll-cloud/tools/wasm-bindgen-cli/0.2.131/wasm-bindgen-test-runner'
+        [[ ! -d '/opt/stll-cloud/tools/wasm-bindgen-cli/0.2.131/wasm2es6js' ]] || fail 'Install target is a directory; remove it and rerun install:' '/opt/stll-cloud/tools/wasm-bindgen-cli/0.2.131/wasm2es6js'
+        install -m 755 "$scratch/wasm-bindgen-0.2.131-aarch64-unknown-linux-musl/wasm2es6js" '/opt/stll-cloud/tools/wasm-bindgen-cli/0.2.131/wasm2es6js'
+        [[ ! -d '/opt/stll-cloud/tools/wasm-bindgen-cli/0.2.131/wasm-bindgen' ]] || fail 'Install target is a directory; remove it and rerun install:' '/opt/stll-cloud/tools/wasm-bindgen-cli/0.2.131/wasm-bindgen'
+        install -m 755 "$scratch/wasm-bindgen-0.2.131-aarch64-unknown-linux-musl/wasm-bindgen" '/opt/stll-cloud/tools/wasm-bindgen-cli/0.2.131/wasm-bindgen'
         ;;
     esac
     verify_wasm_bindgen_cli || fail 'Installed wasm-bindgen-cli version differs from its pin'
   fi
-  ln -sfnT -- '/opt/stll-cloud/tools/wasm-bindgen-cli/0.2.130/wasm-bindgen-test-runner' '/usr/local/bin/wasm-bindgen-test-runner'
-  ln -sfnT -- '/opt/stll-cloud/tools/wasm-bindgen-cli/0.2.130/wasm2es6js' '/usr/local/bin/wasm2es6js'
-  ln -sfnT -- '/opt/stll-cloud/tools/wasm-bindgen-cli/0.2.130/wasm-bindgen' '/usr/local/bin/wasm-bindgen'
+  ln -sfnT -- '/opt/stll-cloud/tools/wasm-bindgen-cli/0.2.131/wasm-bindgen-test-runner' '/usr/local/bin/wasm-bindgen-test-runner'
+  ln -sfnT -- '/opt/stll-cloud/tools/wasm-bindgen-cli/0.2.131/wasm2es6js' '/usr/local/bin/wasm2es6js'
+  ln -sfnT -- '/opt/stll-cloud/tools/wasm-bindgen-cli/0.2.131/wasm-bindgen' '/usr/local/bin/wasm-bindgen'
 )
 
 install_tools() {
@@ -553,7 +553,7 @@ verify_shell_environment() {
 
 [[ -f 'rust-toolchain.toml' && ! -L 'rust-toolchain.toml' ]] && [[ "$(sha256sum -- 'rust-toolchain.toml' | cut -d ' ' -f1)" == '6b3263cf29880c02816d44387bcfa463107ca99a0276e150685b9c1bbbdf0441' ]] || fail 'rust-toolchain.toml changed; regenerate cloud-setup.sh'
 [[ ! -e 'rust-toolchain' && ! -L 'rust-toolchain' ]] || fail 'rust-toolchain appeared; regenerate cloud-setup.sh'
-[[ -f 'Cargo.lock' && ! -L 'Cargo.lock' ]] && awk -v expected='0.2.130' '
+[[ -f 'Cargo.lock' && ! -L 'Cargo.lock' ]] && awk -v expected='0.2.131' '
 function validate_package() {
   if (in_package && name == "wasm-bindgen") {
     count++
