@@ -443,6 +443,171 @@ forEachAdapter(
   },
 );
 
+/** The software renderer lets a masked blur run out towards the root's sides. */
+const BLUR_EDGE = 48;
+
+/**
+ * Where the page passes under the bar's lower edge and the ruler: the gap
+ * between the two over the whole root, and the strips at the ruler's ends.
+ */
+const stripsAroundRuler = async (page: Page) =>
+  await page.evaluate(
+    ([frame, edge]) => {
+      const bar = document
+        .querySelector(`${frame} > :last-child`)
+        ?.getBoundingClientRect();
+      const band = document
+        .querySelector('[data-testid="folio-horizontal-ruler"]')
+        ?.getBoundingClientRect();
+      const ruler = document
+        .querySelector(".docx-horizontal-ruler")
+        ?.getBoundingClientRect();
+      const root = document.querySelector("[data-folio-scroll]");
+      if (!bar || !band || !ruler || !root)
+        throw new TypeError("The ruler is missing");
+      const { left } = root.getBoundingClientRect();
+      const start = Math.ceil(left + edge);
+      const end = Math.floor(left + root.clientWidth - edge);
+      const beside = { y: band.top, height: band.height };
+      // The ruler's own shadow is strongest at its edge.
+      const shadow = 2;
+      return {
+        gap: {
+          x: start,
+          y: bar.bottom,
+          width: end - start,
+          height: band.top - bar.bottom,
+        },
+        ends: [
+          {
+            ...beside,
+            x: start,
+            width: Math.floor(ruler.left) - shadow - start,
+          },
+          {
+            ...beside,
+            x: Math.ceil(ruler.right) + shadow,
+            width: end - Math.ceil(ruler.right) - shadow,
+          },
+        ].filter(({ width }) => width > 0),
+      };
+    },
+    [FRAME, BLUR_EDGE] as const,
+  );
+
+type Clip = { x: number; y: number; width: number; height: number };
+
+/**
+ * A part of the window as it is painted: its pixels, and the largest step in
+ * lightness between two neighbours on a line. Cut out of a whole picture: a
+ * picture of a clip blurs only what lies in the clip.
+ */
+const readPaint = async (page: Page, clip: Clip, picture: Buffer) => {
+  return await page.evaluate(
+    async ({ data, x, y, width, height }) => {
+      const image = new Image();
+      image.src = `data:image/png;base64,${data}`;
+      await image.decode();
+      const context = new OffscreenCanvas(width, height).getContext("2d");
+      if (!context) throw new TypeError("No canvas to read the picture with");
+      const scale = image.width / innerWidth;
+      context.drawImage(
+        image,
+        x * scale,
+        y * scale,
+        width * scale,
+        height * scale,
+        0,
+        0,
+        width,
+        height,
+      );
+      const { data: pixels } = context.getImageData(0, 0, width, height);
+      const lightness = (at: number) =>
+        0.299 * (pixels[at] ?? 0) +
+        0.587 * (pixels[at + 1] ?? 0) +
+        0.114 * (pixels[at + 2] ?? 0);
+      let sharpestStep = 0;
+      for (let at = 4; at < pixels.length; at += 4) {
+        if ((at / 4) % width === 0) continue;
+        sharpestStep = Math.max(
+          sharpestStep,
+          Math.abs(lightness(at) - lightness(at - 4)),
+        );
+      }
+      return { pixels: pixels.join(), sharpestStep };
+    },
+    { data: picture.toString("base64"), ...clip },
+  );
+};
+
+/** Letters on paper step by far more; a blurred line by less. */
+const SOFT_STEP = 12;
+
+const GAP_VIEWS = [
+  { name: "a wide window", width: 1280, dark: false, sideways: 0 },
+  { name: "a dark theme", width: 1280, dark: true, sideways: 0 },
+  { name: "a phone", width: 390, dark: false, sideways: 0 },
+  { name: "a page scrolled sideways", width: 390, dark: false, sideways: 260 },
+] as const;
+
+for (const { name, width, dark, sideways } of GAP_VIEWS) {
+  forEachAdapter(
+    `the page is only soft shapes between the floating toolbar and the ruler: ${name}`,
+    async (adapter, { page }) => {
+      await openOverlay(page, adapter);
+      await page.setViewportSize({ width, height: 700 });
+      await page.evaluate((on) => {
+        document.documentElement.classList.toggle("dark", on);
+      }, dark);
+      // The bar's shadow reaches the gap too. Hidden, the frame keeps its size.
+      await page.addStyleTag({
+        content: `${FRAME}, ${FRAME} * { visibility: hidden !important; }`,
+      });
+      await scrollTo(page, 3000);
+      await page
+        .locator("[data-folio-scroll]")
+        .evaluate((root, left) => root.scrollTo({ left }), sideways);
+      await waitForStillPages(page);
+      const { gap: clip, ends } = await stripsAroundRuler(page);
+      expect(clip.height).toBeGreaterThan(0);
+
+      const paints = new Set<string>();
+      let linesUnderGap = 0;
+      // The first page has the vertical ruler beside it.
+      for (const top of [300, 307, 314, 321, 3000, 3007, 3014, 3021]) {
+        await scrollTo(page, top);
+        await waitForStillPages(page);
+        linesUnderGap += await page
+          .locator(".layout-page .layout-run-text")
+          .evaluateAll(
+            (runs, gap) =>
+              runs
+                .map((run) => run.getBoundingClientRect())
+                .filter(
+                  ({ top, bottom, left, right }) =>
+                    top < gap.y + gap.height &&
+                    bottom > gap.y &&
+                    left < gap.x + gap.width &&
+                    right > gap.x,
+                ).length,
+            clip,
+          );
+        const picture = await page.screenshot();
+        const paint = await readPaint(page, clip, picture);
+        paints.add(paint.pixels);
+        expect(paint.sharpestStep).toBeLessThan(SOFT_STEP);
+        for (const end of ends)
+          expect(
+            (await readPaint(page, end, picture)).sharpestStep,
+          ).toBeLessThan(SOFT_STEP);
+      }
+      expect(linesUnderGap).toBeGreaterThan(0);
+      expect(paints.size).toBeGreaterThan(1);
+    },
+  );
+}
+
 const buildBlankPageTwoDocx = (): Promise<Uint8Array> => {
   const zip = new ZipArchive();
   const options = { modified: new Date("2026-01-01T00:00:00.000Z") };
@@ -635,43 +800,110 @@ forEachAdapter(
 );
 
 forEachAdapter(
-  "the floating toolbar veil fades the top gutter, takes no clicks and hides in forced colors",
+  "the floating toolbar veil reaches from the top gutter to below the ruler, takes no clicks and is solid in forced colors",
   async (adapter, { page }) => {
     await openOverlay(page, adapter);
     await scrollTo(page, 3000);
-    const veil = page.locator(`${FRAME} .folio-toolbar-overlay-veil`);
+    const veil = page.locator(".folio-toolbar-overlay-veil");
     await expect(veil).toHaveCount(1);
     await expect(veil).toHaveAttribute("aria-hidden", "true");
     const state = await page.evaluate((frame) => {
       const bar = document.querySelector(frame);
-      const veilEl = document.querySelector(
-        `${frame} .folio-toolbar-overlay-veil`,
+      const veilEl = document.querySelector(".folio-toolbar-overlay-veil");
+      const ruler = document.querySelector(
+        '[data-testid="folio-horizontal-ruler"]',
       );
       const root = document.querySelector("[data-folio-scroll]");
-      if (!bar || !veilEl || !root) return null;
+      if (!bar || !veilEl || !ruler || !root) return null;
       const barRect = bar.getBoundingClientRect();
-      const veilRect = veilEl.getBoundingClientRect();
-      const topHit = document.elementFromPoint(
-        (barRect.left + barRect.right) / 2,
-        barRect.top + 3,
-      );
+      const rulerRect = ruler.getBoundingClientRect();
+      const { top } = veilEl.getBoundingClientRect();
+      const blur = getComputedStyle(veilEl, "::before");
+      const tint = getComputedStyle(veilEl, "::after");
+      const middle = (barRect.left + barRect.right) / 2;
+      const passesThrough = (y: number) =>
+        root.contains(document.elementFromPoint(middle, y));
       return {
-        insetMatchesFrame:
-          Math.abs(veilRect.top - barRect.top) <= 1 &&
-          Math.abs(veilRect.bottom - barRect.bottom) <= 1,
+        startsWithFrame: Math.abs(top - barRect.top) <= 1,
+        // It lets the page out only past the ruler.
+        endsBelowRuler:
+          top + Number.parseFloat(blur.height) - rulerRect.bottom > 0,
+        sameReach: blur.height === tint.height,
         pointerEvents: getComputedStyle(veilEl).pointerEvents,
-        topGutterPassesThrough: root.contains(topHit),
+        topGutterPassesThrough: passesThrough(barRect.top + 3),
+        gapPassesThrough: passesThrough(rulerRect.top - 3),
       };
     }, FRAME);
     expect(state).toEqual({
-      insetMatchesFrame: true,
+      startsWithFrame: true,
+      endsBelowRuler: true,
+      sameReach: true,
       pointerEvents: "none",
       topGutterPassesThrough: true,
+      gapPassesThrough: true,
     });
     await page.emulateMedia({ forcedColors: "active" });
-    await expect(veil).toBeHidden();
+    const { gap } = await stripsAroundRuler(page);
+    const paints = new Set<string>();
+    for (const top of [3000, 3007, 3014, 3021]) {
+      await scrollTo(page, top);
+      await waitForStillPages(page);
+      const paint = await readPaint(page, gap, await page.screenshot());
+      paints.add(paint.pixels);
+      expect(paint.sharpestStep).toBe(0);
+    }
+    expect(paints.size).toBe(1);
     await page.emulateMedia({ forcedColors: "none" });
     await setPlacement(page, "row");
-    await expect(page.locator(".folio-toolbar-overlay-veil")).toHaveCount(0);
+    await expect(veil).toHaveCount(0);
+  },
+);
+
+/** The ruler against the page in view, and whether its markers take a click. */
+const readRulerPlace = async (page: Page) =>
+  await page.evaluate(() => {
+    const ruler = document.querySelector(".docx-horizontal-ruler");
+    const sheet = document
+      .querySelector(".layout-page")
+      ?.getBoundingClientRect();
+    const root = document.querySelector("[data-folio-scroll]");
+    if (!ruler || !sheet || !root) throw new TypeError("The ruler is missing");
+    const box = ruler.getBoundingClientRect();
+    const shown = Math.max(box.left, 0) + 20;
+    return {
+      scrolled: root.scrollLeft,
+      pageLeft: sheet.left,
+      offset: box.left - sheet.left,
+      extraWidth: box.width - sheet.width,
+      reachable: [shown, shown + 120, shown + 240].every((x) =>
+        ruler.contains(document.elementFromPoint(x, box.top + box.height / 2)),
+      ),
+    };
+  });
+
+forEachAdapter(
+  "the ruler below a floating toolbar is as wide as the page and moves with it sideways",
+  async (adapter, { page }) => {
+    await openOverlay(page, adapter);
+    await waitForStillPages(page);
+    const wide = await readRulerPlace(page);
+    expect(Math.abs(wide.offset)).toBeLessThan(1);
+    expect(Math.abs(wide.extraWidth)).toBeLessThan(1);
+    expect(wide.reachable).toBe(true);
+
+    await page.setViewportSize({ width: 390, height: 700 });
+    await waitForStillPages(page);
+    const before = await readRulerPlace(page);
+    expect(Math.abs(before.extraWidth)).toBeLessThan(1);
+    await page
+      .locator("[data-folio-scroll]")
+      .evaluate((root) => root.scrollTo({ left: 200 }));
+    await expect(async () => {
+      const after = await readRulerPlace(page);
+      expect(after.scrolled).toBe(200);
+      expect(before.pageLeft - after.pageLeft).toBeCloseTo(200, 0);
+      expect(after.offset).toBeCloseTo(before.offset, 0);
+      expect(after.reachable).toBe(true);
+    }).toPass({ timeout: 5_000 });
   },
 );

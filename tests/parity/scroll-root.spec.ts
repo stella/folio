@@ -96,13 +96,20 @@ const openScrollFixture = async (
   expect(await page.evaluate(() => window.scrollY)).toBe(120);
 };
 
-/** Where the page comes out from under a floating toolbar, as painted. */
+/** Where the page comes out from under a floating toolbar and the ruler. */
 const toolbarOverlayBottom = async (page: Page): Promise<number | null> =>
-  await page.evaluate(
-    () =>
-      document.querySelector(".folio-toolbar-overlay")?.getBoundingClientRect()
-        .bottom ?? null,
-  );
+  await page.evaluate(() => {
+    const toolbar = document.querySelector(".folio-toolbar-overlay");
+    const ruler = document.querySelector(
+      '[data-testid="folio-horizontal-ruler"]',
+    );
+    if (!toolbar) return null;
+    if (!ruler) throw new TypeError("The ruler is missing");
+    return Math.max(
+      toolbar.getBoundingClientRect().bottom,
+      ruler.getBoundingClientRect().bottom,
+    );
+  });
 
 const expectTargetInScrollRoot = async (
   page: Page,

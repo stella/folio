@@ -80,6 +80,93 @@ for (const toolbar of ["row", "overlay"] as const)
     );
   }
 
+/** The outline's muted texts and its rows, as coloured and as painted. */
+const readOutlineColors = async (page: Page) => {
+  const picture = await page.screenshot();
+  return await page.evaluate(async (data) => {
+    const image = new Image();
+    image.src = `data:image/png;base64,${data}`;
+    await image.decode();
+    const canvas = new OffscreenCanvas(image.width, image.height);
+    const context = canvas.getContext("2d");
+    if (!context) throw new TypeError("No canvas to read the picture with");
+    context.drawImage(image, 0, 0);
+    const scale = image.width / innerWidth;
+    const readPixel = (x: number, y: number) => [
+      ...context.getImageData(x, y, 1, 1).data.slice(0, 3),
+    ];
+    // Free of text: a row's own start, and what stands before the header's texts.
+    const behind = (element: Element) => {
+      const box = element.getBoundingClientRect();
+      const inset = element.matches(".folio-outline-item") ? 3 : -4;
+      return readPixel(
+        Math.round((box.left + inset) * scale),
+        Math.round((box.top + box.height / 2) * scale),
+      );
+    };
+    const luminance = (color: number[]) => {
+      const [red = 0, green = 0, blue = 0] = color.map((value) => {
+        const part = value / 255;
+        return part <= 0.040_45
+          ? part / 12.92
+          : ((part + 0.055) / 1.055) ** 2.4;
+      });
+      return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+    };
+    const contrast = (element: Element) => {
+      const ground = behind(element);
+      context.fillStyle = `rgb(${ground.join()})`;
+      context.fillRect(0, 0, 1, 1);
+      context.fillStyle = getComputedStyle(element).color;
+      context.fillRect(0, 0, 1, 1);
+      const [low = 0, high = 0] = [
+        luminance(readPixel(0, 0)),
+        luminance(ground),
+      ].toSorted((a, b) => a - b);
+      return (high + 0.05) / (low + 0.05);
+    };
+    const rows = [...document.querySelectorAll(".folio-outline-item")];
+    const isCurrent = (row: Element) =>
+      row.classList.contains("folio-outline-item--active");
+    return {
+      contrasts: [
+        ...document.querySelectorAll(
+          ".folio-outline-title, .folio-outline :is(.folio-default-select-trigger, .folio-default-select)",
+        ),
+        ...rows,
+      ].map(contrast),
+      currentRows: rows.filter(isCurrent).map((row) => behind(row).join()),
+      otherRows: rows
+        .filter((row) => !isCurrent(row))
+        .map((row) => behind(row).join()),
+    };
+  }, picture.toString("base64"));
+};
+
+forEachAdapter(
+  "under a floating toolbar the outline stays readable on the canvas and marks the current heading in forced colors",
+  async (adapter, { page }) => {
+    await page.setViewportSize({ width: 1500, height: VIEWPORT_HEIGHT });
+    await loadDocument(page, adapter, "none", "portrait", "overlay");
+    await expect(page.locator(".folio-outline-item--active")).toHaveCount(1);
+    for (const dark of [false, true]) {
+      await page.evaluate((on) => {
+        document.documentElement.classList.toggle("dark", on);
+      }, dark);
+      await expect(async () => {
+        const { contrasts } = await readOutlineColors(page);
+        expect(contrasts.length).toBeGreaterThan(3);
+        expect(Math.min(...contrasts)).toBeGreaterThanOrEqual(4.5);
+      }).toPass({ timeout: 5_000 });
+    }
+    await page.emulateMedia({ forcedColors: "active" });
+    const { currentRows, otherRows } = await readOutlineColors(page);
+    expect(currentRows).toHaveLength(1);
+    expect(otherRows.length).toBeGreaterThan(0);
+    expect(otherRows).not.toContain(currentRows[0]);
+  },
+);
+
 for (const { name, toggle, visiblePart, content } of [
   {
     name: "comments drawer",

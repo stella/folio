@@ -213,7 +213,7 @@ export const expectPanelsDoNotOverlap = async (
   const boxes = await readPanelBoxes(page);
   expect(boxes.pages.length).toBeGreaterThan(0);
   const ruler = page.getByTestId("folio-horizontal-ruler");
-  if ((await ruler.count()) > 0) await expectOpaque(ruler, "the ruler");
+  if ((await ruler.count()) > 0) await expectRulerOpaque(ruler);
   const panels: [string, Interval][] = [];
   if (boxes.outline) panels.push(["outline", boxes.outline]);
   if (boxes.comments) panels.push(["comments", boxes.comments]);
@@ -277,15 +277,46 @@ export const expectPanelsDoNotOverlap = async (
 export const expectOpaque = async (
   locator: Locator,
   name: string,
+  layer: "::before" | null = null,
 ): Promise<void> => {
-  const alpha = await locator.evaluate((element) => {
+  const alpha = await locator.evaluate((element, pseudo) => {
     const probe = document.createElement("canvas").getContext("2d");
     if (!probe) return 0;
-    probe.fillStyle = getComputedStyle(element).backgroundColor;
+    probe.fillStyle = getComputedStyle(element, pseudo).backgroundColor;
     probe.fillRect(0, 0, 1, 1);
     return probe.getImageData(0, 0, 1, 1).data[3] ?? 0;
-  });
+  }, layer);
   expect(alpha, `${name} lets the page show through`).toBe(255);
+};
+
+/**
+ * In a row layout the ruler stands on an opaque band. Under a floating toolbar
+ * the band is see-through (the toolbar's veil softens the page there) and the
+ * ruler has an opaque surface of its own, which must cover the whole ruler.
+ */
+const expectRulerOpaque = async (band: Locator): Promise<void> => {
+  const floats = await band.evaluate((element) =>
+    element.classList.contains("folio-toolbar-overlay-ruler"),
+  );
+  if (!floats) {
+    await expectOpaque(band, "the ruler");
+    return;
+  }
+  const ruler = band.locator(".docx-horizontal-ruler");
+  await expectOpaque(ruler, "the ruler's surface", "::before");
+  const uncovered = await ruler.evaluate((element) => {
+    const surface = getComputedStyle(element, "::before");
+    return {
+      width: element.offsetWidth - Number.parseFloat(surface.width),
+      height: Math.max(
+        0,
+        element.offsetHeight - Number.parseFloat(surface.height),
+      ),
+      top: Math.max(0, Number.parseFloat(surface.top)),
+    };
+  });
+  expect(Math.abs(uncovered.width)).toBeLessThan(1);
+  expect(uncovered).toMatchObject({ height: 0, top: 0 });
 };
 
 const focusIsWithin = (locator: Locator) =>
