@@ -22,6 +22,10 @@ export const readPageMargin = async (
   page: Page,
   sheet: Locator,
 ): Promise<PageMargin> => {
+  const onPaper = await sheet.evaluate(
+    (element) => element.ownerDocument.defaultView?.frameElement !== null,
+  );
+  await page.emulateMedia({ media: onPaper ? "print" : "screen" });
   const layout = await sheet.evaluate((element) => {
     const origin = element.getBoundingClientRect();
     const content = element
@@ -69,7 +73,8 @@ export const readPageMargin = async (
   const only = await sheet.evaluateHandle((element) => {
     const style = element.ownerDocument.createElement("style");
     style.textContent =
-      "body * { visibility: hidden !important } [data-pictured], [data-pictured] * { visibility: visible !important }";
+      // What the sheet itself hides stays hidden.
+      "body :not([data-pictured], [data-pictured] *) { visibility: hidden !important } [data-pictured] { visibility: visible !important }";
     element.ownerDocument.head.append(style);
     if (element instanceof HTMLElement) element.dataset["pictured"] = "true";
     return style;
@@ -77,6 +82,7 @@ export const readPageMargin = async (
   const picture = (await sheet.screenshot({ scale: "css" })).toString("base64");
   await only.evaluate((style) => style.remove());
   await sheet.evaluate((element) => element.removeAttribute("data-pictured"));
+  await page.emulateMedia({ media: null });
   const lines = await page.evaluate(
     async ({ dark, source, textLeft }) => {
       const bitmap = await createImageBitmap(

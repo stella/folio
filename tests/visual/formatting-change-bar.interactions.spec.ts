@@ -70,6 +70,7 @@ test("a pending formatting change marks its paragraph with the change bar", asyn
               paraId,
               fragment.dataset["trackedChanges"] === "true" &&
               bar !== null &&
+              getComputedStyle(bar).visibility === "visible" &&
               bar.getBoundingClientRect().width > 0
                 ? "bar"
                 : "none",
