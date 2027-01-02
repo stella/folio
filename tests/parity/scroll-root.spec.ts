@@ -12,6 +12,7 @@ import {
   ensureLiveView,
   expect,
   forEachAdapter,
+  isWebKit,
   openCanonicalEditor,
 } from "./parity-fixture";
 import type { AdapterFixture } from "./parity-fixture";
@@ -111,6 +112,34 @@ const toolbarOverlayBottom = async (page: Page): Promise<number | null> =>
     );
   });
 
+/**
+ * Navigation that, in WebKit, also scrolls the page around the editor back to
+ * its top. The editor itself lands on the target. A case that starts to keep
+ * the host page in place turns red here: take it off the list.
+ */
+const WEBKIT_SCROLLS_HOST_PAGE: ReadonlySet<string> = new Set([
+  "row vue scrollToPage",
+  "row vue scrollToParaId",
+  "row vue scrollToAIEditOperation",
+  "row vue scrollToBlock",
+  "row vue scrollToSuggestion",
+  "row vue scrollToContentControl",
+  "row vue showInDocument",
+  "paged row vue scrollToPosition",
+  "row vue page not painted",
+  "row react scrollToAIEditOperation",
+  "row react scrollToBlock",
+  "row react scrollToSuggestion",
+  "overlay react scrollToAIEditOperation",
+  "overlay react scrollToSuggestion",
+]);
+
+const expectHostPageScrollInWebKit = (page: Page, navigation: string) =>
+  test.fail(
+    isWebKit(page) && WEBKIT_SCROLLS_HOST_PAGE.has(navigation),
+    "WebKit scrolls the host page to its top along with the editor",
+  );
+
 const expectTargetInScrollRoot = async (
   page: Page,
   method?: keyof typeof SCROLL_NAVIGATION_CASES,
@@ -139,6 +168,10 @@ for (const toolbar of TOOLBAR_PLACEMENTS)
     forEachAdapter(
       `public ${method} reveals its target in the scroll root (toolbar ${toolbar})`,
       async (adapter, { page }) => {
+        expectHostPageScrollInWebKit(
+          page,
+          `${toolbar} ${adapter.name} ${method}`,
+        );
         await openScrollFixture(page, adapter, { toolbar });
         if (method === "scrollToSuggestion") {
           expect(
@@ -188,6 +221,7 @@ for (const toolbar of TOOLBAR_PLACEMENTS)
 forEachAdapter(
   "scrollToParaId reveals a paragraph on a page not painted yet",
   async (adapter, { page }) => {
+    expectHostPageScrollInWebKit(page, `row ${adapter.name} page not painted`);
     await openScrollFixture(page, adapter, { fillerPages: 30 });
     expect(
       await page.evaluate(
@@ -210,6 +244,10 @@ for (const toolbar of TOOLBAR_PLACEMENTS)
     forEachAdapter(
       `paged ${method} reveals page-three target in the scroll root (toolbar ${toolbar})`,
       async (adapter, { page }) => {
+        expectHostPageScrollInWebKit(
+          page,
+          `paged ${toolbar} ${adapter.name} ${method}`,
+        );
         await openScrollFixture(page, adapter, { toolbar });
         expect(
           await page.evaluate(

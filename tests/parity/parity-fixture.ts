@@ -120,4 +120,8 @@ export function forEachAdapter(
   }
 }
 
+/** For the few behaviours that are the browser engine's own. */
+export const isWebKit = (page: Page): boolean =>
+  page.context().browser()?.browserType().name() === "webkit";
+
 export { expect };
