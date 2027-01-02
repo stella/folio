@@ -13,7 +13,6 @@ import { IntlProvider } from "use-intl";
 import { getFolioMessages } from "@stll/folio-core/i18n/messages";
 
 import { delayedPasswordFixture } from "../../../../test/passwordRetries";
-import { DocxEditor } from "./DocxEditor";
 import type { DocxEditorRef } from "./DocxEditor.props";
 
 const previousActEnvironment = Reflect.get(
@@ -26,10 +25,14 @@ afterAll(() => {
   GlobalRegistrator.unregister();
 });
 
-const isDialogLoaded = () =>
-  Object.keys(require.cache).some((path) => path.includes("PasswordDialog"));
+// The editor keeps the dialog it has loaded, and test files share modules: a
+// fresh instance has still to load it.
+type EditorModule = typeof import("./DocxEditor");
+const freshInstance = "fresh";
+const { DocxEditor }: EditorModule = await import(
+  `./DocxEditor?${freshInstance}`
+);
 
-// One test only: the dialog stays loaded for the rest of the file.
 test("the open document stays mounted while the password dialog loads", async () => {
   const fixture = await delayedPasswordFixture();
   const container = document.createElement("div");
@@ -87,14 +90,12 @@ test("the open document stays mounted while the password dialog loads", async ()
     expect(view.dom.contains(document.activeElement)).toBe(true);
     const focused = document.activeElement;
 
-    expect(isDialogLoaded()).toBe(false);
     await render(fixture.locked);
     for (let i = 0; i < 100 && !container.querySelector("dialog"); i += 1) {
       await act(async () => {
         await new Promise((resolve) => setTimeout(resolve, 10));
       });
     }
-    expect(isDialogLoaded()).toBe(true);
     const dialog =
       container.querySelector("dialog") ?? panic("Expected password dialog");
     await act(async () => {

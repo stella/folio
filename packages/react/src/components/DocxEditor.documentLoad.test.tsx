@@ -151,8 +151,9 @@ test.each(["layout effect", "callback ref", "strict layout effect"] as const)(
     const fixture = await delayedPasswordFixture();
     const host = mountHost();
     try {
-      const load = (editor: DocxEditorRef) =>
+      const load = (editor: DocxEditorRef) => {
         void editor.loadDocumentBuffer(fixture.next);
+      };
       await host.render({
         strict: from === "strict layout effect",
         ...(from === "callback ref" ? { onAttach: load } : { onLayout: load }),
@@ -176,7 +177,9 @@ test("a load started as the source is cleared opens", async () => {
     expect(await host.text()).toBe("Earlier work");
     await host.render({
       editorProps: { documentBuffer: null },
-      onLayout: (editor) => void editor.loadDocumentBuffer(fixture.next),
+      onLayout: (editor) => {
+        void editor.loadDocumentBuffer(fixture.next);
+      },
     });
     await settle();
     expect(await host.text()).toBe("New document");
@@ -195,7 +198,9 @@ test.each(["plain buffer", "protected buffer", "model"] as const)(
     const signals: AbortSignal[] = [];
     const answer = Promise.withResolvers<string | null>();
     const common = {
-      onError: (error: Error) => void errors.push(error),
+      onError: (error: Error) => {
+        errors.push(error);
+      },
       requestPassword: ({ signal }: { signal: AbortSignal }) => {
         signals.push(signal);
         return answer.promise;
