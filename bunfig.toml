@@ -81,6 +81,7 @@ ignorePatterns = [
   "packages/fonts/fonts/**",
   "packages/fonts/fonts.css",
   "packages/fonts/THIRD_PARTY_NOTICES.md",
+  "vendor/stll-ui/**",
   "packages/react/src/i18n/messages/**",
   "packages/vue/src/i18n/messages/**",
 ]

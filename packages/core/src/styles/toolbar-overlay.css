@@ -1,0 +1,406 @@
+/* The toolbar over the document (`toolbarPlacement: "overlay"`), in both
+   adapters. Plain CSS in no layer, so it needs no host stylesheet and wins
+   over the utilities the bar wears in a row of its own.
+
+   The frame keeps its place in the column; `observeToolbarOverlay` measures
+   it and the document takes the height back. The surface is a layer of the
+   frame: a filter on the bar would also catch its menus.
+
+   The values start solid and turn see-through only where the blur exists and
+   is wanted: tools over unblurred text would not be readable. */
+/* BEGIN GENERATED SOFT SURFACE TOKENS — do not edit; run `bun run generate:soft-surface` */
+/* Source: @stll/ui@0.146.0 (Apache-2.0) — Vendored from @stll/ui under the Apache-2.0 License. */
+.folio-toolbar-overlay-host {
+  --folio-toolbar-ruler: 22px;
+}
+
+.folio-toolbar-overlay,
+.folio-toolbar-overlay-host,
+.folio-toolbar-overlay-host .folio-ruler-shell {
+  --folio-toolbar-blur: var(--soft-surface-blur, 0px);
+  --folio-toolbar-saturation: var(--soft-surface-saturation, 100%);
+  --folio-toolbar-tint: var(--soft-surface-tint, 100%);
+  --folio-toolbar-edge: var(--soft-surface-edge, 100%);
+  --folio-toolbar-fade: var(--soft-surface-fade, 0px);
+  --folio-toolbar-veil-tint: var(--soft-veil-tint, 75%);
+  --folio-toolbar-shadow: var(
+    --soft-surface-shadow,
+    0 1px 2px rgb(0 0 0 / 0.05),
+    0 6px 20px rgb(0 0 0 / 0.08)
+  );
+}
+
+.dark .folio-toolbar-overlay,
+.dark .folio-toolbar-overlay-host .folio-ruler-shell {
+  --folio-toolbar-shadow: var(
+    --soft-surface-shadow,
+    0 1px 2px rgb(0 0 0 / 0.2),
+    0 6px 20px rgb(0 0 0 / 0.3)
+  );
+}
+
+@supports (
+  (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))
+) {
+  .folio-toolbar-overlay,
+  .folio-toolbar-overlay-host {
+    --folio-toolbar-blur: var(--soft-surface-blur, 16px);
+    --folio-toolbar-saturation: var(--soft-surface-saturation, 110%);
+    --folio-toolbar-tint: var(--soft-surface-tint, 70%);
+    --folio-toolbar-edge: var(--soft-surface-edge, 60%);
+    --folio-toolbar-fade: var(--soft-surface-fade, 3px);
+    --folio-toolbar-veil-tint: var(--soft-veil-tint, 40%);
+  }
+
+  .dark .folio-toolbar-overlay {
+    --folio-toolbar-tint: var(--soft-surface-tint, 78%);
+    --folio-toolbar-edge: var(--soft-surface-edge, 100%);
+  }
+}
+
+@media print, (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .folio-toolbar-overlay,
+  .folio-toolbar-overlay-host,
+  .dark .folio-toolbar-overlay {
+    --folio-toolbar-blur: 0px;
+    --folio-toolbar-saturation: 100%;
+    --folio-toolbar-tint: 100%;
+    --folio-toolbar-edge: 100%;
+    --folio-toolbar-fade: 0px;
+    --folio-toolbar-veil-tint: 100%;
+  }
+}
+/* END GENERATED SOFT SURFACE TOKENS */
+
+/* One canvas behind the bar, the outline, the ruler and the pages. The page's
+   own side is two layers of --doc-bg in a row layout; it keeps that colour. */
+.folio-toolbar-overlay-host {
+  --folio-toolbar-margin: 8px;
+  --folio-toolbar-radius: 12px;
+  --folio-toolbar-inner-radius: 8px;
+  /* What both adapters leave above and below the ruler. */
+  --folio-toolbar-ruler-spacing: 4px;
+  --folio-toolbar-canvas:
+    linear-gradient(var(--doc-bg, transparent), var(--doc-bg, transparent)),
+    var(--doc-canvas-surface, var(--doc-page, white));
+  /* Muted text stands on the canvas here, not on the lighter page. */
+  --folio-toolbar-muted: color-mix(
+    in srgb,
+    var(--doc-text-muted, var(--doc-text, currentColor)) 80%,
+    var(--doc-text, currentColor)
+  );
+  --folio-toolbar-tick: var(--doc-text-subtle, var(--folio-toolbar-muted));
+  background: var(--folio-toolbar-canvas);
+}
+
+/* The document takes the toolbar's height back, and paints no canvas itself. */
+.folio-toolbar-overlay-host [data-folio-panel-tier] > [data-folio-scroll] {
+  padding-block-start: var(--folio-toolbar-inset, 0px);
+  scroll-padding-block-start: var(--folio-toolbar-inset, 0px);
+}
+
+.folio-toolbar-overlay-host .paged-editor {
+  background-color: transparent !important;
+}
+
+.folio-toolbar-overlay-host
+  :is(.folio-outline, .docx-horizontal-ruler, .docx-vertical-ruler) {
+  --doc-text-muted: var(--folio-toolbar-muted);
+  --doc-text-subtle: var(--folio-toolbar-tick);
+}
+
+.folio-toolbar-overlay {
+  position: relative;
+  z-index: 50;
+  isolation: isolate;
+  flex: none;
+  padding: var(--folio-toolbar-margin);
+  margin-block-end: calc(-1 * var(--folio-toolbar-inset, 0px));
+  margin-right: var(--folio-toolbar-scrollbar-right, 0px);
+  margin-left: var(--folio-toolbar-scrollbar-left, 0px);
+  /* The spacing around the bar belongs to the page beneath it. */
+  pointer-events: none;
+}
+
+@media print {
+  .folio-toolbar-overlay,
+  .folio-toolbar-overlay-host .folio-ruler-shell,
+  .dark .folio-toolbar-overlay,
+  .dark .folio-toolbar-overlay-host .folio-ruler-shell {
+    --folio-toolbar-shadow: none;
+  }
+}
+
+.folio-toolbar-overlay::before,
+.folio-toolbar-overlay::after {
+  content: "";
+  position: absolute;
+  inset: var(--folio-toolbar-margin);
+  z-index: -1;
+  border-radius: var(--folio-toolbar-radius);
+}
+
+/* On its own layer: the softened end would fade the shadow with it. */
+.folio-toolbar-overlay::after {
+  box-shadow: var(--folio-toolbar-shadow);
+}
+
+.folio-toolbar-overlay::before {
+  border: 1px solid var(--doc-border, rgb(0 0 0 / 0.18));
+  border: 1px solid
+    color-mix(
+      in srgb,
+      var(--doc-border, rgb(0 0 0 / 0.18)) var(--folio-toolbar-edge),
+      transparent
+    );
+  background: var(--doc-page, white);
+  background: color-mix(
+    in srgb,
+    var(--doc-page, white) var(--folio-toolbar-tint),
+    transparent
+  );
+  -webkit-backdrop-filter: blur(var(--folio-toolbar-blur))
+    saturate(var(--folio-toolbar-saturation));
+  backdrop-filter: blur(var(--folio-toolbar-blur))
+    saturate(var(--folio-toolbar-saturation));
+  -webkit-mask-image: linear-gradient(
+    black calc(100% - var(--folio-toolbar-fade)),
+    transparent
+  );
+  mask-image: linear-gradient(
+    black calc(100% - var(--folio-toolbar-fade)),
+    transparent
+  );
+}
+
+.folio-toolbar-overlay > * {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+  pointer-events: auto;
+}
+
+/* One soft zone over whatever scrolls by: from the top of the frame down behind
+   the bar, and behind the ruler where there is one. Only what stands on it, the
+   bar, the ruler and the outline, is painted above. It takes no room, and
+   belongs to the host so the ruler can lie between it and the frame. */
+.folio-toolbar-overlay-host::before,
+.folio-toolbar-overlay-host::after {
+  content: "";
+  position: absolute;
+  z-index: 41;
+  pointer-events: none;
+  inset-block-start: 0;
+  right: var(--folio-toolbar-scrollbar-right, 0px);
+  left: var(--folio-toolbar-scrollbar-left, 0px);
+  height: calc(
+    var(--folio-toolbar-inset, 0px) + var(--folio-toolbar-below, 0px)
+  );
+  -webkit-mask-image: linear-gradient(
+    to top,
+    transparent,
+    black var(--folio-toolbar-veil-end, 1.25rem)
+  );
+  mask-image: linear-gradient(
+    to top,
+    transparent,
+    black var(--folio-toolbar-veil-end, 1.25rem)
+  );
+}
+
+.folio-toolbar-overlay-host::before {
+  -webkit-backdrop-filter: blur(var(--folio-toolbar-blur));
+  backdrop-filter: blur(var(--folio-toolbar-blur));
+}
+
+.folio-toolbar-overlay-host::after {
+  background: var(--folio-toolbar-canvas);
+  opacity: var(--folio-toolbar-veil-tint);
+}
+
+/* ── Ruler ────────────────────────────────────────────────────────────
+   A slim surface as wide as the page, lying on the soft zone, which goes on
+   full below it and then lets the page out as it does below the bar. */
+.folio-toolbar-overlay-host--ruler {
+  --folio-toolbar-veil-end: calc(0.6 * var(--folio-toolbar-radius));
+  --folio-toolbar-below: calc(
+    var(--folio-toolbar-ruler) + 2 * var(--folio-toolbar-ruler-spacing) +
+      var(--folio-toolbar-radius)
+  );
+}
+
+.folio-toolbar-overlay-host .folio-ruler-shell {
+  z-index: 42 !important;
+  background: none !important;
+}
+
+.folio-toolbar-overlay-host .folio-ruler-shell .docx-horizontal-ruler {
+  isolation: isolate;
+}
+
+/* The surface is a layer of the ruler: its box is what the markers measure. */
+.folio-toolbar-overlay-host .folio-ruler-shell .docx-horizontal-ruler::before {
+  content: "";
+  position: absolute;
+  inset: calc(-1 * var(--folio-toolbar-ruler-spacing)) 0;
+  z-index: -1;
+  box-sizing: border-box;
+  border: 1px solid var(--doc-border, rgb(0 0 0 / 0.18));
+  border-radius: var(--folio-toolbar-inner-radius);
+  background: var(--doc-page, white);
+  box-shadow: var(--folio-toolbar-shadow);
+}
+
+/* The ticks at the page's edges would run into the round corners. */
+.folio-toolbar-overlay-host .folio-ruler-shell .docx-horizontal-ruler__ticks {
+  clip-path: inset(0 2px);
+}
+
+/* Above the ruler the bar would cover it. */
+.folio-toolbar-overlay-host .folio-ruler-shell .docx-horizontal-ruler__tooltip {
+  top: calc(100% + 6px) !important;
+  color: var(--doc-page, white) !important;
+}
+
+/* ── Outline ──────────────────────────────────────────────────────────
+   On the canvas: no surface, no border. */
+.folio-toolbar-overlay-host .folio-outline[data-folio-outline-surface] {
+  position: relative;
+  z-index: 42;
+  border: 0;
+  background: transparent;
+}
+
+.folio-toolbar-overlay-host
+  .folio-outline[data-folio-outline-surface="expanded"] {
+  margin-block-start: var(--folio-toolbar-inset, 0px);
+  padding-block-start: 0;
+  border-start-end-radius: var(--folio-toolbar-radius);
+  border-end-end-radius: var(--folio-toolbar-radius);
+  background: var(--doc-page, white);
+}
+
+.folio-toolbar-overlay-host .folio-outline .folio-outline-header {
+  border: 0;
+}
+
+.folio-toolbar-overlay-host .folio-outline .folio-outline-heading-row {
+  padding-inline: 16px 8px;
+}
+
+.folio-toolbar-overlay-host .folio-outline .folio-default-select-trigger,
+.folio-toolbar-overlay-host .folio-outline .folio-default-select {
+  border-color: transparent;
+  border-radius: var(--folio-toolbar-inner-radius);
+  background: transparent;
+  color: var(--doc-text-muted, inherit);
+  font-size: var(--text-xs, 0.75rem);
+}
+
+.folio-toolbar-overlay-host .folio-outline .folio-default-select-trigger:hover,
+.folio-toolbar-overlay-host
+  .folio-outline
+  .folio-default-select-trigger:focus-visible,
+.folio-toolbar-overlay-host
+  .folio-outline
+  .folio-default-select-trigger[data-popup-open],
+.folio-toolbar-overlay-host .folio-outline .folio-default-select:hover,
+.folio-toolbar-overlay-host .folio-outline .folio-default-select:focus-visible {
+  background: color-mix(in srgb, var(--doc-text, black) 5%, transparent);
+  color: var(--doc-text, inherit);
+}
+
+.folio-toolbar-overlay-host .folio-outline .folio-outline-list {
+  padding: 4px 8px;
+}
+
+.folio-toolbar-overlay-host .folio-outline .folio-outline-item {
+  display: flex;
+  align-items: center;
+  min-height: 32px;
+  border-radius: var(--folio-toolbar-inner-radius);
+  padding-block: 4px;
+  padding-inline: 8px;
+}
+
+.folio-toolbar-overlay-host .folio-outline .folio-outline-item[data-depth="1"] {
+  padding-inline-start: 20px;
+}
+
+.folio-toolbar-overlay-host .folio-outline .folio-outline-item[data-depth="2"] {
+  padding-inline-start: 32px;
+}
+
+.folio-toolbar-overlay-host .folio-outline .folio-outline-item[data-depth="3"] {
+  padding-inline-start: 44px;
+}
+
+.folio-toolbar-overlay-host .folio-outline .folio-outline-item[data-depth="4"] {
+  padding-inline-start: 56px;
+}
+
+.folio-toolbar-overlay-host .folio-outline .folio-outline-item:hover {
+  background: color-mix(in srgb, var(--doc-text, black) 5%, transparent);
+}
+
+.folio-toolbar-overlay-host .folio-outline .folio-outline-item--active,
+.folio-toolbar-overlay-host .folio-outline .folio-outline-item--active:hover {
+  background: color-mix(in srgb, var(--doc-text, black) 10%, transparent);
+}
+
+.folio-toolbar-overlay-host .folio-outline .folio-outline-item--active::before {
+  content: none;
+}
+
+.folio-toolbar-overlay-host
+  .folio-outline
+  .folio-outline-tick--active
+  .folio-outline-tick-mark {
+  width: 20px;
+  background: var(--doc-text, black);
+}
+
+@media (prefers-contrast: more) {
+  .folio-toolbar-overlay-host
+    .folio-outline
+    .folio-outline-item--active:not(:focus-visible) {
+    outline: 1px solid var(--doc-text, black);
+    outline-offset: -1px;
+  }
+}
+
+@media (forced-colors: active) {
+  .folio-toolbar-overlay::before {
+    border-color: CanvasText;
+    background: Canvas;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+
+  .folio-toolbar-overlay-host::before {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  .folio-toolbar-overlay-host::after {
+    background: Canvas;
+    opacity: 1;
+  }
+
+  /* Fills are dropped here: the current row takes the system's own. */
+  .folio-toolbar-overlay-host .folio-outline .folio-outline-item--active {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+  }
+
+  .folio-toolbar-overlay-host
+    .folio-outline
+    .folio-outline-tick--active
+    .folio-outline-tick-mark {
+    forced-color-adjust: none;
+    background: Highlight;
+  }
+}

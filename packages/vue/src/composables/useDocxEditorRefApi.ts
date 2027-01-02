@@ -416,7 +416,7 @@ export function useDocxEditorRefApi(opts: UseDocxEditorRefApiOptions): {
     const pageEl = opts.pagesRef.value?.querySelector<HTMLElement>(
       `[data-page-number="${target.pageIndex + 1}"]`,
     );
-    scrollEditorElementIntoView(pageEl ?? null);
+    scrollEditorElementIntoView(pageEl ?? null, { block: "start" });
   }
 
   const applyAIEditOperations = ({

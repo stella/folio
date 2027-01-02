@@ -12,6 +12,7 @@ import { onScopeDispose, type Ref } from "vue";
 
 import {
   getEditorScrollRoot,
+  getEditorVisibleBounds,
   scrollEditorBy,
 } from "@stll/folio-core/paged-layout/editorScrollRoot";
 
@@ -57,7 +58,7 @@ export function useDragAutoScroll({
     const container = getScrollParent();
     if (!container) return;
 
-    const rect = container.getBoundingClientRect();
+    const rect = getEditorVisibleBounds(container);
     const scrollDelta = computeAutoScrollDelta(rect, lastMouseY);
 
     if (scrollDelta !== 0) {
@@ -82,7 +83,7 @@ export function useDragAutoScroll({
     if (!active) {
       const container = getScrollParent();
       if (!container) return;
-      const rect = container.getBoundingClientRect();
+      const rect = getEditorVisibleBounds(container);
       if (clientY < rect.top + EDGE_ZONE || clientY > rect.bottom - EDGE_ZONE) {
         startAutoScroll();
       }

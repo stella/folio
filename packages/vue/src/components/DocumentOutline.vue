@@ -178,6 +178,7 @@ const handleJump = (id: string) => {
   background: var(--doc-page, white);
   color: var(--doc-text);
   font-size: 0.8125rem;
+  padding-block-start: var(--folio-toolbar-inset, 0px);
 }
 .folio-outline--column {
   flex: none;
@@ -188,7 +189,7 @@ const handleJump = (id: string) => {
   z-index: 30;
   flex: none;
   align-items: center;
-  padding-block: 4px 8px;
+  padding-block: calc(4px + var(--folio-toolbar-inset, 0px)) 8px;
   border-inline-end: 1px solid var(--doc-border);
 }
 /* The opened outline takes a track of its own beside the page. */

@@ -88,6 +88,7 @@ import {
   recordHiddenEditorStateCreate,
 } from "../layout-engine/layoutInstrumentation";
 import type { EditorMode } from "../managers/EditorModeManager";
+import { armOverlayCaretReveal } from "../paged-layout/editorScrollRoot";
 import { suppressHiddenEditorScrollToSelection } from "../paged-layout/hiddenEditorScroll";
 import {
   isReadOnlyEditKey,
@@ -2377,6 +2378,12 @@ export const createHiddenEditorManager = (
       },
       // Intercept key events before ProseMirror processes them
       handleKeyDown: (pmView: EditorView, event: KeyboardEvent): boolean => {
+        if (
+          !event.ctrlKey &&
+          !event.metaKey &&
+          !/^(?:Escape|Tab|Shift|Alt)$/u.test(event.key)
+        )
+          armOverlayCaretReveal(pmView.dom);
         // Menu navigation must precede Enter's canonical paragraph split.
         if (
           !deps.getReadOnly() &&
@@ -2403,10 +2410,12 @@ export const createHiddenEditorManager = (
           return true;
         return deps.onKeyDown(pmView, event);
       },
-      handleTextInput: (pmView, from, to, text) =>
-        editorSession.type === "canonical"
+      handleTextInput: (pmView, from, to, text) => {
+        armOverlayCaretReveal(pmView.dom);
+        return editorSession.type === "canonical"
           ? input.handleTextInput(pmView, from, to, text)
-          : false,
+          : false;
+      },
       handleKeyPress: (pmView, event) =>
         editorSession.type === "canonical" &&
         !deps.getReadOnly() &&

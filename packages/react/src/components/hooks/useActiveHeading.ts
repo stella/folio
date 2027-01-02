@@ -8,6 +8,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { findBodyPmAnchors } from "@stll/folio-core/layout-bridge/dom/findBodyPmSpans";
+import { getEditorViewport } from "@stll/folio-core/paged-layout/editorScrollRoot";
 import type { HeadingInfo } from "@stll/folio-core/utils/headingCollector";
 import { readPaintedStart } from "@stll/folio-core/utils/paintedPositions";
 
@@ -42,7 +43,8 @@ export const useActiveHeading = (
         return;
       }
       const containerTop = container.getBoundingClientRect().top;
-      const threshold = container.scrollTop + container.clientHeight / 2;
+      const viewport = getEditorViewport(container);
+      const threshold = viewport.top + viewport.height / 2;
       const offsets: { pm: number; top: number }[] = [];
       for (const el of anchors) {
         const pm = readPaintedStart(el) ?? Number.NaN;

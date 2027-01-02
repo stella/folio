@@ -5,10 +5,16 @@ GlobalRegistrator.register();
 import { afterAll, describe, expect, test } from "bun:test";
 
 import {
+  armOverlayCaretReveal,
+  getEditorScrollInset,
   getEditorScrollRoot,
+  getEditorViewport,
+  getEditorVisibleBounds,
+  revealCaretBelowOverlay,
   scrollEditorBy,
   scrollEditorElementIntoView,
   scrollEditorTo,
+  setEditorScrollInset,
 } from "./editorScrollRoot";
 
 afterAll(() => GlobalRegistrator.unregister());
@@ -19,6 +25,7 @@ const fixture = () => {
   root.setAttribute("data-folio-scroll", "");
   const viewport = document.createElement("div");
   const target = document.createElement("div");
+  document.body.replaceChildren(host);
   host.append(root);
   root.append(viewport);
   viewport.append(target);
@@ -81,6 +88,70 @@ describe("editor scroll root ownership", () => {
     }
   });
 
+  test("a target lands below the part of the root that floating chrome covers", () => {
+    const inset = 60;
+    for (const block of ["start", "center", "end", "nearest"] as const) {
+      for (const offset of [-500, 0, 70, 700]) {
+        const { root, target } = fixture();
+        setEditorScrollInset(root, inset);
+        root.scrollTop = 1000;
+        const visibleTop = 102;
+        target.getBoundingClientRect = () =>
+          new DOMRect(0, visibleTop + offset, 400, 40);
+        scrollEditorElementIntoView(target, { block, behavior: "instant" });
+        const landed = offset - (root.scrollTop - 1000);
+        expect(landed).toBeGreaterThanOrEqual(inset);
+        expect(landed + 40).toBeLessThanOrEqual(300);
+        if (block === "start") expect(landed).toBe(inset);
+        if (block === "center") expect(landed + 20).toBe((inset + 300) / 2);
+      }
+    }
+  });
+
+  // The asked edge wins, as in the browser's own scrolling: a target taller
+  // than the visible part is cut where it would be in a shorter root.
+  test("covered height acts as a root that much shorter, for every alignment", () => {
+    const inset = 60;
+    const land = (
+      block: "start" | "center" | "end" | "nearest",
+      size: number,
+      offset: number,
+      covered: number,
+    ) => {
+      const { root, target } = fixture();
+      const visibleHeight = 240;
+      Object.defineProperty(root, "clientHeight", {
+        value: visibleHeight + covered,
+      });
+      setEditorScrollInset(root, covered);
+      root.scrollTop = 2000;
+      target.getBoundingClientRect = () =>
+        new DOMRect(0, 102 + covered + offset, 400, size);
+      scrollEditorElementIntoView(target, {
+        block,
+        margin: 8,
+        behavior: "instant",
+      });
+      return offset - (root.scrollTop - 2000);
+    };
+    for (const block of ["start", "center", "end", "nearest"] as const) {
+      for (const size of [0, 40, 224, 240, 300, 900]) {
+        for (const offset of [-700, -20, 0, 100, 239, 700]) {
+          expect(land(block, size, offset, inset)).toBe(
+            land(block, size, offset, 0),
+          );
+        }
+      }
+    }
+  });
+
+  test("the visible bounds start below the covered part", () => {
+    const { root } = fixture();
+    expect(getEditorVisibleBounds(root)).toEqual({ top: 100, bottom: 404 });
+    setEditorScrollInset(root, 60);
+    expect(getEditorVisibleBounds(root)).toEqual({ top: 160, bottom: 404 });
+  });
+
   test("nearest leaves an already visible target and all ancestors still", () => {
     const { root, host, target } = fixture();
     target.getBoundingClientRect = () => new DOMRect(0, 160, 400, 40);
@@ -132,5 +203,77 @@ describe("editor scroll root ownership", () => {
     scrollEditorElementIntoView(target);
     expect(root.scrollTop).toBe(200);
     expect(host.scrollTop).toBe(77);
+  });
+
+  test("clamps inset >= clientHeight so viewport height is non-negative and bounds are not inverted", () => {
+    const { root, target } = fixture();
+    Object.defineProperty(root, "clientHeight", {
+      value: 40,
+      configurable: true,
+    });
+    root.getBoundingClientRect = () => new DOMRect(0, 100, 800, 44);
+    setEditorScrollInset(root, 64);
+    expect(getEditorViewport(root).height).toBeGreaterThanOrEqual(0);
+    const bounds = getEditorVisibleBounds(root);
+    expect(bounds.top).toBeLessThanOrEqual(bounds.bottom);
+
+    Object.defineProperty(root, "clientHeight", {
+      value: 100,
+      configurable: true,
+    });
+    setEditorScrollInset(root, 60);
+    root.scrollTop = 500;
+    target.getBoundingClientRect = () => new DOMRect(0, 122, 400, 20);
+    scrollEditorElementIntoView(target, {
+      block: "nearest",
+      margin: 25,
+      behavior: "instant",
+    });
+    const landedTop = 20 - (root.scrollTop - 500);
+    expect(landedTop).toBeGreaterThanOrEqual(60);
+  });
+
+  test("row mode ignores host scroll-padding-top and avoids getComputedStyle", () => {
+    const { root } = fixture();
+    root.style.scrollPaddingTop = "40px";
+    const original = window.getComputedStyle;
+    let calls = 0;
+    window.getComputedStyle = ((
+      ...args: Parameters<typeof getComputedStyle>
+    ) => {
+      calls += 1;
+      return original(...args);
+    }) as typeof getComputedStyle;
+    try {
+      expect(getEditorScrollInset(root)).toBe(0);
+      expect(getEditorViewport(root).height).toBe(300);
+      expect(getEditorVisibleBounds(root)).toEqual({ top: 100, bottom: 404 });
+      expect(calls).toBe(0);
+    } finally {
+      window.getComputedStyle = original;
+    }
+  });
+
+  test("revealCaretBelowOverlay reveals on first armed call and ignores unarmed remote edits", () => {
+    const { host, root, target } = fixture();
+    host.className = "folio-toolbar-overlay-host";
+    setEditorScrollInset(root, 60);
+    root.scrollTop = 500;
+    const reveal = () => {
+      revealCaretBelowOverlay(target, { left: 100, top: 120, height: 18 });
+      return root.scrollTop;
+    };
+    // Without local arming (e.g. remote colleague edit or manual scroll): no jump.
+    expect(reveal()).toBe(500);
+    // First armed call reveals a caret sitting behind the bar immediately.
+    armOverlayCaretReveal(host);
+    const settled = reveal();
+    expect(settled).toBeLessThan(500);
+    // One-shot: a subsequent unarmed update does not jump again.
+    expect(reveal()).toBe(settled);
+    // Nothing to keep clear of once the toolbar stands in a row again.
+    setEditorScrollInset(root, 0);
+    armOverlayCaretReveal(target);
+    expect(reveal()).toBe(settled);
   });
 });

@@ -114,6 +114,10 @@ import {
   watch,
 } from "vue";
 
+import {
+  getEditorScrollInset,
+  getEditorViewport,
+} from "@stll/folio-core/paged-layout/editorScrollRoot";
 import { PANEL_METRICS } from "@stll/folio-core/panel-layout";
 import {
   commentAnchorSelector,
@@ -390,14 +394,15 @@ function updatePanelGeometry() {
 
   const parentRect = parent.getBoundingClientRect();
   const scrollRect = scroll.getBoundingClientRect();
+  const inset = getEditorScrollInset(scroll);
   const width = Math.max(
     0,
     Math.min(PANEL_METRICS.drawerWidth, scroll.clientWidth - 16),
   );
   drawerBox.value = {
-    top: scrollRect.top - parentRect.top,
+    top: scrollRect.top - parentRect.top + inset,
     width,
-    height: scroll.clientHeight,
+    height: getEditorViewport(scroll).height,
   };
   measuredLeft.value =
     scrollRect.left + scroll.clientWidth - parentRect.left - width;
@@ -406,7 +411,10 @@ function updatePanelGeometry() {
 const drawerInnerStyle = computed<CSSProperties>(() => ({
   position: "sticky",
   top: 0,
-  maxHeight: drawerBox.value.height || undefined,
+  // Vue adds no unit to a bare number, and the browser drops the limit.
+  maxHeight: drawerBox.value.height
+    ? `${String(drawerBox.value.height)}px`
+    : undefined,
   overflowY: "auto",
   paddingBlock: PANEL_METRICS.commentsGap + "px",
   boxSizing: "border-box",

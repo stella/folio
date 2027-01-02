@@ -39,6 +39,7 @@ import type {
   FolioSaveOptions,
   TextPosition,
 } from "@stll/folio-core/controller/folioEditor";
+import type { ToolbarPlacement } from "@stll/folio-core/controller/observeToolbarOverlay";
 import type { PreparePrint } from "@stll/folio-core/controller/preparePrint";
 import type { ReviewState } from "@stll/folio-core/controller/readReviewState";
 import type { PageRendererName } from "@stll/folio-core/display-list/editor/pageRenderer";
@@ -218,6 +219,11 @@ export type DocxEditorProps = {
   theme?: DeepReadonly<Theme> | null;
   /** Whether to show toolbar (default: true) */
   showToolbar?: boolean;
+  /**
+   * Where the toolbar stands (default: "row"). "row" keeps it above the
+   * document; "overlay" floats it over the document, which scrolls beneath.
+   */
+  toolbarPlacement?: ToolbarPlacement;
   /** Whether to show zoom control (default: true) */
   showZoomControl?: boolean;
   /**

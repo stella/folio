@@ -379,7 +379,10 @@ export function HorizontalRuler({
       />
 
       {/* Tick marks */}
-      <div style={{ position: "absolute", inset: 0, pointerEvents: "none" }}>
+      <div
+        className="docx-horizontal-ruler__ticks"
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
         {ticks.map((tick, i) => (
           <RulerTick key={i} tick={tick} />
         ))}
@@ -607,6 +610,7 @@ function DragTooltip({
 }): React.ReactElement {
   return (
     <div
+      className="docx-horizontal-ruler__tooltip"
       style={{
         position: "absolute",
         left: formatPx(positionPx),

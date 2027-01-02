@@ -12,6 +12,7 @@
 @import "./fonts.css";
 @import "./autocomplete.css";
 @import "@stll/folio-core/hidden-editor.css";
+@import "@stll/folio-core/toolbar-overlay.css";
 
 /* ============================================================================
  * CSS CUSTOM PROPERTIES — adapts to .dark class on :root
@@ -1380,6 +1381,7 @@
   background: var(--doc-page);
   color: var(--doc-text);
   font-size: 0.8125rem;
+  padding-block-start: var(--folio-toolbar-inset, 0px);
   padding-block-end: max(
     env(safe-area-inset-bottom, 0px),
     var(--document-panel-bottom-inset, 0px)
@@ -1397,7 +1399,7 @@
   z-index: 30;
   flex: none;
   align-items: center;
-  padding-block-start: 4px;
+  padding-block-start: calc(4px + var(--folio-toolbar-inset, 0px));
   padding-block-end: max(
     8px,
     env(safe-area-inset-bottom, 0px),

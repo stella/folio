@@ -91,6 +91,7 @@ import {
 } from "@stll/folio-core/controller/hostActions";
 import { browserClock } from "@stll/folio-core/controller/layoutScheduler";
 import type { NoteStoryKey } from "@stll/folio-core/controller/noteEditorManager";
+import { observeToolbarOverlay } from "@stll/folio-core/controller/observeToolbarOverlay";
 import { readReviewState } from "@stll/folio-core/controller/readReviewState";
 import {
   bindRefWithViewPolicy,
@@ -608,6 +609,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
       fonts,
       theme,
       showToolbar = true,
+      toolbarPlacement = "row",
       showZoomControl = true,
       showReviewControls = true,
       showHeaderFooterEditing = true,
@@ -1431,6 +1433,15 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
       comments: showCommentsSidebar ? "open" : "closed",
       scrollContainer,
     });
+    const isToolbarOverlay =
+      toolbarPlacement === "overlay" && showToolbar && !readOnlyProp;
+    useLayoutEffect(() => {
+      const frame = toolbarFrameRef.current;
+      const host = frame?.parentElement;
+      if (!isToolbarOverlay || !frame || !host || !scrollContainer)
+        return undefined;
+      return observeToolbarOverlay({ frame, host, scrollContainer });
+    }, [isToolbarOverlay, scrollContainer]);
     const outlinePlaceholder = useMemo(
       () => (
         <div
@@ -5301,6 +5312,11 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
               >
                 {/* Wrapper for toolbar + scroll container + outline overlay */}
                 <div
+                  className={
+                    isToolbarOverlay
+                      ? `folio-toolbar-overlay-host${rulerVisible && !readOnly ? " folio-toolbar-overlay-host--ruler" : ""}`
+                      : undefined
+                  }
                   style={{
                     position: "relative",
                     flex: 1,
@@ -5315,7 +5331,11 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
                   {showToolbar && !readOnlyProp && (
                     <div
                       ref={toolbarFrameRef}
-                      className="z-50 shrink-0 p-2 [background:var(--doc-canvas-surface)]"
+                      className={
+                        isToolbarOverlay
+                          ? "folio-toolbar-overlay"
+                          : "z-50 shrink-0 p-2 [background:var(--doc-canvas-surface)]"
+                      }
                     >
                       <DeferredToolbar
                         components={components}
@@ -5447,6 +5467,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
                       {rulerVisible && !readOnly && (
                         <div
                           data-testid="folio-horizontal-ruler"
+                          className="folio-ruler-shell"
                           style={{
                             position: "sticky",
                             top: 0,

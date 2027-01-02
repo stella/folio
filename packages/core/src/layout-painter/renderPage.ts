@@ -89,7 +89,10 @@ import type {
   TextBoxFragment,
   TextBoxMeasure,
 } from "../layout-engine/types";
-import { getEditorScrollRoot } from "../paged-layout/editorScrollRoot";
+import {
+  getEditorScrollRoot,
+  getEditorVisibleBounds,
+} from "../paged-layout/editorScrollRoot";
 import { LAYOUT_IMAGE_CLASSES } from "../render-dom/imageClassNames";
 import type { BorderSpec, Theme, Watermark } from "../types/document";
 import type { DeepReadonly } from "../types/documentModel";
@@ -3799,7 +3802,7 @@ function watchPageJumps(container: PageContainer, root: HTMLElement | null) {
     if (distance < VIRTUALIZATION_ROOT_MARGIN_PX || !state) {
       return;
     }
-    const bounds = root.getBoundingClientRect();
+    const bounds = getEditorVisibleBounds(root);
     const center = (bounds.top + bounds.bottom) / 2;
     let low = 0;
     let high = state.pageStates.length;

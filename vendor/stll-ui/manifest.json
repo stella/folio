@@ -1,0 +1,17 @@
+{
+  "package": "@stll/ui",
+  "version": "0.146.0",
+  "license": "Apache-2.0",
+  "notice": "Vendored from @stll/ui under the Apache-2.0 License.",
+  "tarballIntegrity": "sha512-rdul8fG5RQ6RhplCs7CjJyI0EaNw/rToZmhezAmILNueG9lwnZu43U6tSkFF+G5t07E6yHdsw5OHmn1QztqwXw==",
+  "files": {
+    "soft-surface.css": {
+      "sourcePath": "dist/styles/soft-surface.css",
+      "sha256": "0920efbf73649a8aede3ab2b611fa3723470215f5f07453dc96dade307ad33d9"
+    },
+    "shadows.css": {
+      "sourcePath": "dist/styles/shadows.css",
+      "sha256": "686c0c03d07568248dfd6f426b59d24b4150473bf55b3566ca40502c4bf6c3cd"
+    }
+  }
+}

@@ -89,13 +89,15 @@
       "showZoomControl",
       "style",
       "theme",
-      "toolbarExtra"
+      "toolbarExtra",
+      "toolbarPlacement"
     ],
     "deferredInVue": {
       "onCommentSubmitted": "React reports applied local composer submissions alongside the host input slot. Vue uses its own native composer.",
       "accessibleName": "React requires an accessible name for its paged editor root; the matching Vue prop and root semantics are deferred."
     },
     "pairedNotes": {
+      "toolbarPlacement": "Both adapters float the toolbar through the shared `observeToolbarOverlay` and `toolbar-overlay.css` and keep it in a row by default. Vue's title and menu bar float with its toolbar.",
       "outlinePresentation": "Both adapters allow the host to pin a column for a single heading and retain responsive placement by default.",
       "outlineDepth": "Both adapters apply the shared heading-depth filter, default to two levels, and forward selector changes through onOutlineDepthChange; the host can control and persist the value.",
       "components": "Both wired with the full ten-primitive contract and real defaults. Vue uses monolithic, data-driven primitives where React uses compound parts, while preserving the same host-override capability. DatePickerPopover is consumed by the shared-controller-backed content-control overlay in both adapters; Button renders the Vue dropdown items. Dialog, Select, Menu, Popover, Input, Checkbox, ColorPicker, and OutlineRail remain threaded through their documented chrome consumers. Divergence: React also accepts an optional CommentComposerInput for its new-comment and reply fields; Vue's comment composers always render their native fields.",

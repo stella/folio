@@ -195,6 +195,7 @@ import {
 } from "@stll/folio-core/paged-layout/blockGeometry";
 import {
   getEditorScrollRoot,
+  revealCaretBelowOverlay,
   scrollEditorElementIntoView,
   scrollEditorTo,
 } from "@stll/folio-core/paged-layout/editorScrollRoot";
@@ -3061,16 +3062,25 @@ export const PagedEditor: React.ForwardRefExoticComponent<
                 '[data-testid="selection-overlay"]',
               );
             const overlayRect = overlay?.getBoundingClientRect();
+            const visibleCaret = overlayRect
+              ? {
+                  left: overlayRect.left + place.x * zoom,
+                  top: overlayRect.top + place.y * zoom,
+                }
+              : null;
             syncImeCaretAnchor({
               hiddenHost: hiddenPMRef.current?.getHostElement(),
               editorView: hiddenPMRef.current?.getView(),
-              visibleCaret: overlayRect
-                ? {
-                    left: overlayRect.left + place.x * zoom,
-                    top: overlayRect.top + place.y * zoom,
-                  }
-                : null,
+              visibleCaret,
             });
+            if (visibleCaret) {
+              revealCaretBelowOverlay(pagesContainerRef.current, {
+                ...visibleCaret,
+                height:
+                  (domCaret.type === "shown" ? domCaret.caret.height : 16) *
+                  zoom,
+              });
+            }
           } else {
             // Fallback to layout-based calculation if DOM not ready
             const overlay =
@@ -4081,7 +4091,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         const shell = pageContainer?.querySelector<HTMLElement>(
           `[data-page-number="${String(target.pageIndex + 1)}"]`,
         );
-        scrollEditorElementIntoView(shell ?? null);
+        scrollEditorElementIntoView(shell ?? null, { block: "start" });
       },
       [finishOpening, readCurrentPages, scrollToPositionImpl],
     );

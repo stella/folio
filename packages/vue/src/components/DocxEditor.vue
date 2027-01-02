@@ -30,7 +30,13 @@
       'docx-editor-vue folio-root ep-root paged-editor',
       className,
       displayModeClass,
-      { dark: isDark, 'paged-editor--readonly': readOnly },
+      {
+        dark: isDark,
+        'paged-editor--readonly': readOnly,
+        'folio-toolbar-overlay-host': isToolbarOverlay,
+        'folio-toolbar-overlay-host--ruler':
+          isToolbarOverlay && rulerVisible && !readOnly,
+      },
     ]"
     :style="style"
     :data-folio-locale-pending="!localeReady || undefined"
@@ -40,7 +46,13 @@
       v-if="!localeReady"
       class="docx-editor-vue__locale-loading"
     />
-    <div class="docx-editor-vue__toolbar-shell">
+    <div
+      ref="toolbarShellRef"
+      :class="[
+        'docx-editor-vue__toolbar-shell',
+        { 'folio-toolbar-overlay': isToolbarOverlay },
+      ]"
+    >
       <DocxEditorMenuBar
         :show-table-insert="props.showTableInsert !== false"
         @rename="(name: string) => emit('rename', name)"
@@ -232,7 +244,7 @@
              placement; gated on `rulerVisible && !readOnly`. -->
           <div
             v-if="rulerVisible && !readOnly"
-            class="docx-editor-vue__ruler-h"
+            class="docx-editor-vue__ruler-h folio-ruler-shell"
             data-testid="folio-horizontal-ruler"
             :style="rulerStyle"
           >
@@ -576,6 +588,7 @@ import { readInternalFolioEditor } from "@stll/folio-core/controller/folioEditor
 import { forwardMountKeyDown } from "@stll/folio-core/controller/forwardMountKeyDown";
 import { currentCommentRange } from "@stll/folio-core/controller/hostActions";
 import { observePanelWidth } from "@stll/folio-core/controller/observePanelWidth";
+import { observeToolbarOverlay } from "@stll/folio-core/controller/observeToolbarOverlay";
 import { isReadOnlySelectionKey } from "@stll/folio-core/controller/readOnlySelection";
 import { commentThreads } from "@stll/folio-core/docx/commentThreads";
 import { inspectDocxCompatibility } from "@stll/folio-core/docx/compatibility";
@@ -597,7 +610,10 @@ import {
   historyShortcutOwner,
 } from "@stll/folio-core/managers/editorShortcuts";
 import { reviewDisplayModeToDisplayMode } from "@stll/folio-core/managers/reviewDisplayMode";
-import { scrollEditorTo } from "@stll/folio-core/paged-layout/editorScrollRoot";
+import {
+  getEditorViewport,
+  scrollEditorTo,
+} from "@stll/folio-core/paged-layout/editorScrollRoot";
 import { twipsToPixels } from "@stll/folio-core/paged-layout/sectionGeometry";
 import {
   computePanelLayout,
@@ -730,6 +746,7 @@ const props = withDefaults(defineProps<DocxEditorProps>(), {
   documentBuffer: null,
   document: null,
   showToolbar: true,
+  toolbarPlacement: "row",
   showZoomControl: true,
   showReviewControls: true,
   readOnly: false,
@@ -899,6 +916,10 @@ const pagesRef = ref<HTMLElement | null>(null);
 const pagesViewportRef = ref<HTMLElement | null>(null);
 const editorScrollRef = ref<HTMLElement | null>(null);
 const panelsRowRef = ref<HTMLElement | null>(null);
+const toolbarShellRef = ref<HTMLElement | null>(null);
+const isToolbarOverlay = computed(
+  () => props.showToolbar && props.toolbarPlacement === "overlay",
+);
 const availablePanelWidth = ref(Number.POSITIVE_INFINITY);
 
 // Passage highlight — ephemeral view state pushed in via the ref API
@@ -1610,7 +1631,8 @@ function updateActiveHeading(): void {
   if (!container || Date.now() < activeHeadingLockUntil) return;
   const anchors = findBodyPmAnchors(container);
   const top = container.getBoundingClientRect().top;
-  const threshold = container.scrollTop + container.clientHeight / 2;
+  const viewport = getEditorViewport(container);
+  const threshold = viewport.top + viewport.height / 2;
   const offsets = anchors
     .map((el) => ({
       pm: readPaintedStart(el) ?? Number.NaN,
@@ -2061,6 +2083,16 @@ watch(
   { flush: "post" },
 );
 
+watch(
+  [isToolbarOverlay, toolbarShellRef, editorScrollRef],
+  ([overlays, frame, scrollContainer], _previous, onCleanup) => {
+    const host = frame?.parentElement;
+    if (!overlays || !frame || !host || !scrollContainer) return;
+    onCleanup(observeToolbarOverlay({ frame, host, scrollContainer }));
+  },
+  { flush: "post", immediate: true },
+);
+
 // Recompute chrome state on every selection / doc / layout event (Requirement 3).
 onMounted(() => {
   const offSelection = internalEditor.on("selectionChange", () => {
@@ -2269,6 +2301,22 @@ defineExpose(exposed);
 }
 .docx-editor-vue__toolbar-shell {
   flex: 0 0 auto;
+}
+/* The bar scrolls sideways and has a surface of its own in a row; over the
+   document the frame carries the surface for the menu and the tools. */
+.folio-toolbar-overlay :deep(.basic-toolbar) {
+  margin: 0;
+  background: transparent;
+}
+/* A message stands above the toolbar, never beneath it. */
+.folio-toolbar-overlay
+  ~ :is(
+    .docx-editor-vue__error,
+    .docx-editor-vue__loading,
+    .docx-editor-vue__placeholder,
+    .docx-editor-vue__notice
+  ) {
+  order: -1;
 }
 .docx-editor-vue__hidden-pm-wrapper {
   position: fixed;
@@ -2501,6 +2549,7 @@ defineExpose(exposed);
 <style>
 @import "prosemirror-view/style/prosemirror.css";
 @import "@stll/folio-core/hidden-editor.css";
+@import "@stll/folio-core/toolbar-overlay.css";
 
 /* --- No Markup: show accepted result without change marks --- */
 .folio-root--no-markup .docx-insertion {

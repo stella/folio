@@ -45,6 +45,7 @@ export type { FolioParityBridge } from "../../../scripts/parity/bridge-contract"
 
 import { buildCanonicalBridge } from "../../../tests/parity/canonicalBridge";
 import { recordCanonicalFuzzError } from "../../../tests/parity/canonicalFuzzErrors";
+import type { PlaygroundHostProps } from "../../../tests/parity/playgroundHostProps";
 import { browserTestBridge } from "../../../tests/visual/browserTestBridge";
 import { CollaborationApp } from "./CollaborationApp";
 import {
@@ -716,6 +717,10 @@ const DocumentPlayground = () => {
   );
   const [locale, setLocale] = useState<string>(DEFAULT_LOCALE);
   const query = new URLSearchParams(window.location.search);
+  const [toolbarPlacement, setToolbarPlacement] = useState<"row" | "overlay">(
+    query.get("toolbar") === "overlay" ? "overlay" : "row",
+  );
+  const [readOnly, setReadOnly] = useState(false);
   const parityFonts = globalThis.__folioParityFonts;
   const showMarginGuides = query.has("marginGuides");
   const marginGuideColor = query.get("marginGuideColor") ?? undefined;
@@ -942,6 +947,10 @@ const DocumentPlayground = () => {
     globalThis.__folioPlayground = {
       getEditorRef: () => editorRef.current,
     };
+    globalThis.__folioHostProps = {
+      setToolbarPlacement,
+      setReadOnly,
+    } satisfies PlaygroundHostProps;
     globalThis.__folioCanonical = buildCanonicalBridge(() => editorRef.current);
     globalThis.__folioCanonicalReady = true;
     globalThis.__folioScrollParity = scrollParityHost;
@@ -953,6 +962,7 @@ const DocumentPlayground = () => {
     return () => {
       globalThis.__folioBrowserTestBridge = undefined;
       globalThis.__folioPlayground = undefined;
+      globalThis.__folioHostProps = undefined;
       globalThis.__folioCanonicalReady = false;
       globalThis.__folioCanonical = undefined;
       globalThis.__folioParity = undefined;
@@ -982,6 +992,8 @@ const DocumentPlayground = () => {
             preserveDocumentWhileLoading={query.has("readyScroll")}
             onError={handleError}
             showToolbar={true}
+            toolbarPlacement={toolbarPlacement}
+            readOnly={readOnly}
             showRuler={true}
             showMarginGuides={showMarginGuides}
             {...(marginGuideColor !== undefined ? { marginGuideColor } : {})}

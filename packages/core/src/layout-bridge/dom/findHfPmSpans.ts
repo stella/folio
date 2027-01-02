@@ -59,7 +59,7 @@ export function visibleHfPage(
   container: HTMLElement,
   kind: HfSlotKind,
   rId: string,
-  viewport: DOMRect,
+  viewport: Pick<DOMRect, "top" | "bottom">,
 ) {
   for (const slot of container.querySelectorAll<HTMLElement>(
     `${slotSelector(kind, rId)}, ${associatedSlotSelector(kind, rId)}`,

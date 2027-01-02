@@ -18,6 +18,8 @@
         :mode="editorMode"
         :on-mode-change="(mode: EditorMode) => (editorMode = mode)"
         :show-toolbar="true"
+        :toolbar-placement="toolbarPlacement"
+        :read-only="readOnly"
         :show-ruler="true"
         :show-margin-guides="showMarginGuides"
         :initial-zoom="1"
@@ -67,6 +69,7 @@ import {
   createCanonicalRoomDemo,
   readCanonicalRoomSeed,
 } from "../../../tests/parity/canonicalRoomDemo";
+import type { PlaygroundHostProps } from "../../../tests/parity/playgroundHostProps";
 import { buildFindNotificationBridge } from "./findNotificationBridge";
 import type { FindNotificationBridge } from "./findNotificationBridge";
 import type { FolioParityBridge } from "./parityBridge";
@@ -105,6 +108,10 @@ const collaborationEnabled = query.has("collaboration");
 const editorMode = ref<EditorMode>(
   query.get("mode") === "suggesting" ? "suggesting" : "editing",
 );
+const toolbarPlacement = ref<"row" | "overlay">(
+  query.get("toolbar") === "overlay" ? "overlay" : "row",
+);
+const readOnly = ref(false);
 const showMarginGuides = query.has("marginGuides");
 const marginGuideColor = query.get("marginGuideColor") ?? undefined;
 // As the React editor installs it; draws nothing until a test sets citations.
@@ -121,6 +128,14 @@ const collaboration = shallowRef<DocxEditorCollaboration | undefined>(
 onMounted(() => {
   void loadFromQuery();
   globalThis.__folioPlayground = { getEditorRef: () => editorRef.value };
+  globalThis.__folioHostProps = {
+    setToolbarPlacement: (placement) => {
+      toolbarPlacement.value = placement;
+    },
+    setReadOnly: (next) => {
+      readOnly.value = next;
+    },
+  } satisfies PlaygroundHostProps;
   globalThis.__folioCanonical = buildCanonicalBridge(() => editorRef.value);
   globalThis.__folioCanonicalReady = true;
   globalThis.__folioScrollParity = scrollParityHost;
@@ -139,6 +154,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   globalThis.__folioPlayground = undefined;
+  globalThis.__folioHostProps = undefined;
   globalThis.__folioCanonicalReady = false;
   globalThis.__folioCanonical = undefined;
   globalThis.__folioParity = undefined;

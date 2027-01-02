@@ -1,5 +1,6 @@
 import { commentThreads } from "@stll/folio-core/docx/commentThreads";
 import { findBodyPmAnchors } from "@stll/folio-core/layout-bridge/dom/findBodyPmSpans";
+import { getEditorViewport } from "@stll/folio-core/paged-layout/editorScrollRoot";
 import type { Comment } from "@stll/folio-core/types/content";
 
 /** Stable empty anchor positions Map used as the initial state. */
@@ -59,10 +60,8 @@ export function getFallbackCommentYPosition(
   if (!scrollContainer) {
     return FALLBACK_TOP_OFFSET;
   }
-  return (
-    scrollContainer.scrollTop +
-    Math.max(FALLBACK_TOP_OFFSET, scrollContainer.clientHeight / 3)
-  );
+  const viewport = getEditorViewport(scrollContainer);
+  return viewport.top + Math.max(FALLBACK_TOP_OFFSET, viewport.height / 3);
 }
 
 /**

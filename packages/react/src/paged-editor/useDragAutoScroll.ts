@@ -10,6 +10,7 @@ import { useCallback, useRef } from "react";
 
 import {
   getEditorScrollRoot,
+  getEditorVisibleBounds,
   scrollEditorBy,
 } from "@stll/folio-core/paged-layout/editorScrollRoot";
 
@@ -60,7 +61,7 @@ export function useDragAutoScroll({
         return;
       }
 
-      const rect = container.getBoundingClientRect();
+      const rect = getEditorVisibleBounds(container);
       const { x: mx, y: my } = lastMouseRef.current;
 
       let scrollDelta = 0;
@@ -106,7 +107,7 @@ export function useDragAutoScroll({
         if (!container) {
           return;
         }
-        const rect = container.getBoundingClientRect();
+        const rect = getEditorVisibleBounds(container);
         if (
           clientY < rect.top + EDGE_ZONE ||
           clientY > rect.bottom - EDGE_ZONE
