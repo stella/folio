@@ -2063,3 +2063,62 @@ test("decryption failure keeps open document and reports DECRYPTION_FAILED", asy
     pages.remove();
   }
 }, 15000);
+
+test.each([
+  { opened: "open", kind: "plain" },
+  { opened: "open", kind: "protected" },
+  { opened: "no", kind: "plain" },
+  { opened: "no", kind: "protected" },
+] as const)(
+  "cancelLoad settles a $kind load with $opened document",
+  async ({ opened, kind }) => {
+    const fixture = await delayedPasswordFixture();
+    const scope = effectScope();
+    const hidden = document.createElement("div");
+    const pages = document.createElement("div");
+    document.body.append(hidden, pages);
+    const answer = Promise.withResolvers<string | null>();
+    const prompted = Promise.withResolvers<void>();
+    try {
+      const editor =
+        scope.run(() =>
+          useDocxEditor({
+            hiddenContainer: shallowRef(hidden),
+            pagesContainer: shallowRef(pages),
+            requestPassword: () => {
+              prompted.resolve();
+              return answer.promise;
+            },
+          }),
+        ) ?? panic("Expected editor");
+      const isOpen = opened === "open";
+      if (isOpen) {
+        await editor.loadBuffer(fixture.previous);
+        expect(editor.isReady.value).toBe(true);
+      }
+      const load = editor.loadBuffer(
+        kind === "plain" ? fixture.next : fixture.locked,
+      );
+      if (kind === "protected") await prompted.promise;
+      editor.cancelLoad();
+      const settled = () => [editor.isReady.value, editor.loadCancelled.value];
+      expect(settled()).toEqual([isOpen, !isOpen]);
+      answer.resolve(fixture.secret);
+      await load;
+      expect(settled()).toEqual([isOpen, !isOpen]);
+      // Nothing is left to cancel.
+      editor.cancelLoad();
+      expect(settled()).toEqual([isOpen, !isOpen]);
+      expect(editor.editorView.value?.state.doc.textContent).toBe(
+        isOpen ? "Earlier work" : undefined,
+      );
+    } finally {
+      answer.resolve(null);
+      scope.stop();
+      fixture.dispose();
+      hidden.remove();
+      pages.remove();
+    }
+  },
+  15000,
+);

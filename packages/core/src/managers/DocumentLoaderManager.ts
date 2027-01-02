@@ -78,6 +78,15 @@ export class DocumentLoaderManager {
   private loadGeneration = 0;
   readonly passwords = new PasswordLoad();
   private source: DocumentSource | null = null;
+  /**
+   * The load asked for last. An encrypted file that did not open stays
+   * "unopened": a password may still open it.
+   */
+  private lastLoad: {
+    source: DocumentSource;
+    status: "unopened" | "settled";
+  } | null = null;
+  private interrupted: DocxInput | undefined;
   private callbacks: DocumentLoaderCallbacks;
   private heldNotes: ReadonlySet<string> = new Set();
 
@@ -93,6 +102,44 @@ export class DocumentLoaderManager {
   /** What the shown document was opened from; null before the first. */
   openedSource(): DocumentSource | null {
     return this.source;
+  }
+
+  private startLoad(source: DocumentSource): number {
+    this.lastLoad = { source, status: "unopened" };
+    this.interrupted = undefined;
+    return ++this.loadGeneration;
+  }
+
+  private settleLoad(): void {
+    if (this.lastLoad) this.lastLoad.status = "settled";
+  }
+
+  /**
+   * Cancel the load of a source its host has withdrawn. A load of another
+   * source, asked for since, goes on. Returns whether the withdrawn source
+   * was the last one asked for.
+   */
+  withdrawSource(source: DocumentSource): boolean {
+    if (this.lastLoad?.source !== source) return false;
+    this.passwords.cancel();
+    this.loadGeneration += 1;
+    if (this.lastLoad.status === "settled") return true;
+    this.settleLoad();
+    const { history, setDocumentLoadState } = this.callbacks;
+    if (history.state === null) setDocumentLoadState({ status: "ready" });
+    return true;
+  }
+
+  /** Stop opening a buffer until `resumeLoad`, unless another load starts. */
+  interruptLoad(): void {
+    this.interrupted = this.passwords.cancel();
+  }
+
+  /** Open the interrupted buffer again; false when there is none. */
+  resumeLoad(options: { password?: string | undefined }): boolean {
+    if (this.interrupted === undefined) return false;
+    void this.loadBuffer(this.interrupted, options);
+    return true;
   }
 
   /** Reset color/UI state coupled to the previous document. */
@@ -113,7 +160,7 @@ export class DocumentLoaderManager {
     // Throws on a malformed model, before it could supersede a running load.
     const isReady = holdsUniqueSeedIds(doc);
     this.passwords.cancel();
-    const generation = ++this.loadGeneration;
+    const generation = this.startLoad(doc);
     if (isReady) {
       this.commitParsedDocument(doc, { generation, source: doc });
       return;
@@ -130,6 +177,7 @@ export class DocumentLoaderManager {
     const prepared = await prepareCanonicalDocumentInput(doc);
     if (this.loadGeneration !== load.generation) return;
     if (prepared.isErr()) {
+      this.settleLoad();
       setDocumentLoadState({
         status: "error",
         message: prepared.error.message,
@@ -156,6 +204,7 @@ export class DocumentLoaderManager {
     // The host may have opened yet another document from there.
     if (this.loadGeneration !== generation) return;
     this.source = source;
+    this.settleLoad();
     const {
       history,
       onCompatibilityChange,
@@ -184,7 +233,7 @@ export class DocumentLoaderManager {
     options: { password?: string | undefined } = {},
   ): Promise<void> {
     const { history, onError, setDocumentLoadState } = this.callbacks;
-    const generation = ++this.loadGeneration;
+    const generation = this.startLoad(buffer);
     const hasLoadedDocument = history.state !== null;
     if (!hasLoadedDocument) {
       setDocumentLoadState({ status: "loading" });
@@ -204,8 +253,9 @@ export class DocumentLoaderManager {
         // The loader keeps the document to itself until the editor seeds it.
         const opened = await this.passwords.open(buffer, parseOptions);
         if (!opened) {
-          if (generation === this.loadGeneration && !history.state)
-            setDocumentLoadState({ status: "ready" });
+          if (generation !== this.loadGeneration) return;
+          this.settleLoad();
+          if (!history.state) setDocumentLoadState({ status: "ready" });
           return;
         }
         if (opened.isErr()) throw opened.error;
@@ -226,10 +276,10 @@ export class DocumentLoaderManager {
       }
       const message =
         error instanceof Error ? error.message : "Failed to parse document";
-      const keep = Boolean(
-        history.state && error instanceof DocxEncryptionError,
-      );
-      if (!keep) setDocumentLoadState({ status: "error", message });
+      const isEncrypted = error instanceof DocxEncryptionError;
+      if (!isEncrypted) this.settleLoad();
+      if (!isEncrypted || !history.state)
+        setDocumentLoadState({ status: "error", message });
       onError?.(error instanceof Error ? error : new Error(message));
     }
   }

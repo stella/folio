@@ -644,6 +644,7 @@ import type { TablePropertiesCommand } from "@stll/folio-core/utils/tableOperati
 import type { Watermark } from "@stll/folio-core/watermark";
 
 import { documentChrome } from "../composables/documentChrome";
+import { withdrawEditorSource } from "../composables/sourceWithdrawal";
 import { useTrackedChangesFromState } from "../composables/trackedChangesInternal";
 import { useColorMode } from "../composables/useColorMode";
 import { useCommentLifecycle } from "../composables/useCommentLifecycle";
@@ -1015,7 +1016,6 @@ const {
   syncCoordinator,
   loadBuffer,
   loadDocument,
-  cancelLoad,
   loadCancelled,
   save: saveDocument,
   getDocument,
@@ -1927,7 +1927,7 @@ useDocumentLifecycle({
   document: () => props.document ?? null,
   loadDocumentBuffer: loadBuffer,
   loadDocument,
-  cancelLoad,
+  withdrawSource: (source) => withdrawEditorSource(editor, source),
   sidebarAutoOpenedRef,
 });
 

@@ -15,7 +15,8 @@ export type UseDocumentLifecycleOptions = {
   document: () => Document | null;
   loadDocumentBuffer: (buffer: DocxInput) => Promise<void>;
   loadDocument: (doc: Document) => void;
-  cancelLoad?: () => void;
+  /** Stops opening a source taken away, unless another was asked for since. */
+  withdrawSource?: (source: DocxInput | Document) => void;
   sidebarAutoOpenedRef: Ref<boolean>;
 };
 
@@ -30,14 +31,14 @@ export function useDocumentLifecycle(opts: UseDocumentLifecycleOptions) {
     opts.loadDocument(doc);
   }
 
-  watch(opts.documentBuffer, (buf) => {
+  watch(opts.documentBuffer, (buf, previous) => {
     if (buf) void loadBufferReset(buf);
-    else if (!opts.document()) opts.cancelLoad?.();
+    else if (previous) opts.withdrawSource?.(previous);
   });
 
-  watch(opts.document, (doc) => {
+  watch(opts.document, (doc, previous) => {
     if (doc) loadDocReset(doc);
-    else if (!opts.documentBuffer()) opts.cancelLoad?.();
+    else if (previous) opts.withdrawSource?.(previous);
   });
 
   onMounted(async () => {

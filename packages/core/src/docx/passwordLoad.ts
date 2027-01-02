@@ -22,12 +22,13 @@ type Options = ParseOptions & { requestPassword?: RequestPassword | undefined };
 const MAX_REPEATED_WRONG_PASSWORDS = 5;
 
 export class PasswordLoad {
-  private active?: AbortController;
+  private active?: { controller: AbortController; buffer: DocxInput };
   waiting?: DocxInput;
   update?: (value: string | undefined) => void;
-  cancel() {
-    const stopped = Boolean(this.active ?? this.waiting);
-    this.active?.abort();
+  /** Stops the opening under way or waiting, and returns its source. */
+  cancel(): DocxInput | undefined {
+    const stopped = this.active?.buffer ?? this.waiting;
+    this.active?.controller.abort();
     delete this.active;
     delete this.update;
     delete this.waiting;
@@ -36,9 +37,10 @@ export class PasswordLoad {
 
   async open(buffer: DocxInput, { requestPassword, ...options }: Options) {
     this.cancel();
-    this.active = new AbortController();
-    const { signal } = this.active;
-    const current = () => this.active?.signal === signal;
+    const controller = new AbortController();
+    const { signal } = controller;
+    this.active = { controller, buffer };
+    const current = () => this.active?.controller === controller;
     let latest = options.password;
     let lastWrong: string | undefined;
     let repeatedWrong = 0;

@@ -311,4 +311,46 @@ describe("DocumentLoaderManager", () => {
     expect(recorded.errors).toEqual([]);
     expect(recorded.loadStates.at(-1)).toEqual({ status: "ready" });
   });
+
+  test("withdrawing a source cancels its own load only", async () => {
+    const { callbacks, recorded } = makeCallbacks();
+    const manager = new DocumentLoaderManager(callbacks);
+    const first = await createDocx(createEmptyDocument({ initialText: "1" }));
+    const second = await createDocx(createEmptyDocument({ initialText: "2" }));
+    const withdrawn = manager.loadBuffer(first);
+    expect(manager.withdrawSource(first)).toBe(true);
+    expect(recorded.loadStates.at(-1)).toEqual({ status: "ready" });
+    await withdrawn;
+    expect(recorded.history.state).toBeNull();
+
+    const current = manager.loadBuffer(second);
+    expect(manager.withdrawSource(first)).toBe(false);
+    await current;
+    expect(recorded.identities).toHaveLength(1);
+    expect(recorded.errors).toEqual([]);
+  });
+
+  test("withdrawing a source that waits for its password leaves no error behind", async () => {
+    const { callbacks, recorded } = makeCallbacks();
+    const manager = new DocumentLoaderManager(callbacks);
+    const locked = new Uint8Array(readFileSync(ENCRYPTED_FIXTURE_PATH));
+    await manager.loadBuffer(locked);
+    expect(recorded.loadStates.at(-1)?.status).toBe("error");
+    expect(manager.withdrawSource(locked)).toBe(true);
+    expect(recorded.loadStates.at(-1)).toEqual({ status: "ready" });
+    expect(manager.passwords.waiting).toBeUndefined();
+  });
+
+  test("a load started after an interruption replaces the interrupted one", async () => {
+    const { callbacks, recorded } = makeCallbacks();
+    const manager = new DocumentLoaderManager(callbacks);
+    const bytes = await createDocx(createEmptyDocument({ initialText: "1" }));
+    const stopped = manager.loadBuffer(bytes);
+    manager.interruptLoad();
+    await stopped;
+    const replacement = createEmptyDocument({ initialText: "2" });
+    manager.loadParsedDocument(replacement);
+    expect(manager.resumeLoad({})).toBe(false);
+    expect(recorded.history.state).toBe(replacement);
+  });
 });

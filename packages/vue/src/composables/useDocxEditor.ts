@@ -184,6 +184,7 @@ import {
   VUE_LAYOUT_INPUT_KEYS,
   type VueLayoutInputKey,
 } from "./layoutInputsInternal";
+import { registerSourceWithdrawal } from "./sourceWithdrawal";
 import { useVisualLineNavigation } from "./useVisualLineNavigation";
 
 // ============================================================================
@@ -1482,11 +1483,36 @@ export function useDocxEditor(
   let loadGeneration = 0;
   const loadCancelled = ref(false);
   const prompt = new PasswordLoad();
+  // The load asked for last. An encrypted file that did not open stays
+  // "unopened": a password may still open it.
+  let lastLoad: {
+    source: DocxInput | Document;
+    status: "unopened" | "settled";
+  } | null = null;
+  function startLoad(source: DocxInput | Document): number {
+    lastLoad = { source, status: "unopened" };
+    loadCancelled.value = false;
+    parseError.value = null;
+    return (loadGeneration += 1);
+  }
+  function settleLoad(): void {
+    if (lastLoad) lastLoad.status = "settled";
+  }
+  /** The load ended without a document: the one open before, if any, stays. */
+  function settleCancelledLoad(): void {
+    settleLoad();
+    parseError.value = null;
+    isReady.value = manager.readCurrentState() !== null;
+    loadCancelled.value = !isReady.value;
+  }
   function cancelLoad(): void {
     prompt.cancel();
     loadGeneration += 1;
-    loadCancelled.value = false;
+    if (lastLoad?.status === "unopened") settleCancelledLoad();
   }
+  registerSourceWithdrawal(editor, (source) => {
+    if (lastLoad?.source === source) cancelLoad();
+  });
   // A simultaneous source change starts its own load before this retry.
   watch(
     () => toValue(password),
@@ -1501,9 +1527,7 @@ export function useDocxEditor(
 
   async function loadBuffer(buffer: DocxInput): Promise<void> {
     if (destroyed) return;
-    const generation = (loadGeneration += 1);
-    loadCancelled.value = false;
-    parseError.value = null;
+    const generation = startLoad(buffer);
     isReady.value = false;
     try {
       const opened = await prompt.open(buffer, {
@@ -1512,8 +1536,7 @@ export function useDocxEditor(
       });
       if (generation !== loadGeneration) return;
       if (!opened) {
-        isReady.value = manager.readCurrentState() !== null;
-        loadCancelled.value = !isReady.value;
+        settleCancelledLoad();
         return;
       }
       if (opened.isErr()) throw opened.error;
@@ -1524,7 +1547,9 @@ export function useDocxEditor(
     } catch (err) {
       if (generation !== loadGeneration) return;
       const error = err instanceof Error ? err : new Error(String(err));
-      if (docModel.value && error instanceof DocxEncryptionError)
+      const isEncrypted = error instanceof DocxEncryptionError;
+      if (!isEncrypted) settleLoad();
+      if (docModel.value && isEncrypted)
         isReady.value = manager.readCurrentState() !== null;
       else {
         isReady.value = false;
@@ -1542,9 +1567,7 @@ export function useDocxEditor(
     // Throws on a malformed model, before it could supersede a running load.
     const hasIds = holdsUniqueParagraphIds(raw);
     prompt.cancel();
-    const generation = (loadGeneration += 1);
-    loadCancelled.value = false;
-    parseError.value = null;
+    const generation = startLoad(doc);
     if (hasIds) {
       commitLoadedDocument(raw, { generation, source: doc });
       return;
@@ -1561,6 +1584,7 @@ export function useDocxEditor(
     const prepared = await prepareCanonicalDocumentInput(doc);
     if (load.generation !== loadGeneration) return;
     if (prepared.isErr()) {
+      settleLoad();
       parseError.value = prepared.error.message;
       onError?.(prepared.error);
       return;
@@ -1576,6 +1600,7 @@ export function useDocxEditor(
     // The host may have opened yet another document from there, or closed.
     if (generation !== loadGeneration) return;
     openedSource = source;
+    settleLoad();
     docModel.value = doc;
     remountForNewDocument();
   }
@@ -1746,6 +1771,7 @@ export function useDocxEditor(
     destroyed = true;
     prompt.cancel();
     loadGeneration += 1;
+    settleLoad();
     reportUnreportedChange();
     if (pagesContainer.value) {
       releaseDisplayPageResources(pagesContainer.value);
