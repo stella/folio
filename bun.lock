@@ -18,8 +18,8 @@
         "@stll/docx-core": "workspace:*",
         "@stll/folio-core": "workspace:*",
         "@stll/fuzzy-search": "1.4.5",
-        "@stll/oxlint-config": "7.0.4",
-        "@stll/oxlint-plugin": "0.12.0",
+        "@stll/oxlint-config": "7.0.5",
+        "@stll/oxlint-plugin": "0.12.1",
         "@stll/regex-set": "1.1.4",
         "@stll/typescript-config": "0.10.0",
         "@stll/utf8-boundaries": "workspace:*",
@@ -821,9 +821,9 @@
 
     "@stll/fuzzy-search-win32-x64-msvc": ["@stll/fuzzy-search-win32-x64-msvc@1.4.5", "", { "os": "win32", "cpu": "x64" }, "sha512-lcnCIC/1YAli1s9rvs6w375v5dKzB17Xt4Mec8fPAwXOhKGclrS15lfxHeE8TGw1g+hHML1eh8pB7eZ7+nk49A=="],
 
-    "@stll/oxlint-config": ["@stll/oxlint-config@7.0.4", "", { "dependencies": { "@changesets/assemble-release-plan": "7.1.0", "@changesets/config": "4.1.0", "@changesets/read": "1.1.0", "@manypkg/get-packages": "3.1.0", "acorn": "8.19.2", "oxc-parser": "0.163.0", "picomatch": "4.0.7", "semver": "7.8.6", "smol-toml": "1.9.1", "yaml": "2.9.1" }, "peerDependencies": { "vite": "8.3.5 || 8.3.7 || 8.4.1 || 8.4.2 || 8.4.3 || 8.4.4" }, "optionalPeers": ["vite"], "bin": { "stll-dependabot": "dist/dependabot-cli.mjs", "stll-quarantine": "dist/quarantine-cli.mjs", "stll-cloud-setup": "dist/cloud-setup-cli.mjs", "stll-rust-policy": "dist/rust-policy-cli.mjs", "stll-engine-support": "dist/engine-support-cli.mjs", "stll-consumer-compat": "dist/consumer-compat-cli.mjs", "stll-toolchain-check": "dist/toolchain-check-cli.mjs", "stll-typecheck-probe": "dist/typecheck-probe-cli.mjs", "stll-publish-contract": "dist/publish-contract-cli.mjs", "stll-toolchain-changed": "dist/toolchain-changed-cli.mjs", "stll-normalize-wasi-loaders": "dist/wasi-loader-normalizer-cli.mjs" } }, "sha512-1DW8iSRDO7f9YUOJtax9b5rXEEksYwf0zaVQ+jWhjSdidztsotVO9d77TUyz+AuClrP2kGZ9i9VlZlKLWiCzbg=="],
+    "@stll/oxlint-config": ["@stll/oxlint-config@7.0.5", "", { "dependencies": { "@changesets/assemble-release-plan": "7.1.0", "@changesets/config": "4.1.0", "@changesets/read": "1.1.0", "@manypkg/get-packages": "3.1.0", "acorn": "8.19.2", "oxc-parser": "0.163.0", "picomatch": "4.0.7", "semver": "7.8.6", "smol-toml": "1.9.1", "yaml": "2.9.1" }, "peerDependencies": { "vite": "8.3.5 || 8.3.7 || 8.4.1 || 8.4.2 || 8.4.3 || 8.4.4" }, "optionalPeers": ["vite"], "bin": { "stll-dependabot": "dist/dependabot-cli.mjs", "stll-quarantine": "dist/quarantine-cli.mjs", "stll-cloud-setup": "dist/cloud-setup-cli.mjs", "stll-rust-policy": "dist/rust-policy-cli.mjs", "stll-engine-support": "dist/engine-support-cli.mjs", "stll-consumer-compat": "dist/consumer-compat-cli.mjs", "stll-toolchain-check": "dist/toolchain-check-cli.mjs", "stll-typecheck-probe": "dist/typecheck-probe-cli.mjs", "stll-publish-contract": "dist/publish-contract-cli.mjs", "stll-toolchain-changed": "dist/toolchain-changed-cli.mjs", "stll-normalize-wasi-loaders": "dist/wasi-loader-normalizer-cli.mjs" } }, "sha512-eaQtTv4zYCjlFGVTGQ6srkKW5inZJGvqth4lB7tVkdvwW1tLn5RxYvpR8n4pEbyWiIhfTSNV+Gkhegm5xdatGA=="],
 
-    "@stll/oxlint-plugin": ["@stll/oxlint-plugin@0.12.0", "", { "dependencies": { "oxc-parser": "0.163.0" }, "peerDependencies": { "@astrojs/compiler-rs": ">=0.6.0 <1", "@oxlint/plugins": ">=1.93.0 <2", "@vue/compiler-sfc": ">=3.5.0 <4", "stylelint": ">=16 <19" }, "optionalPeers": ["@astrojs/compiler-rs", "@vue/compiler-sfc", "stylelint"], "bin": { "stll-lint-baseline": "dist/baseline-cli.mjs" } }, "sha512-OfsU9XZRZrQ+9Cn+wWF9nVNjAs27OTdTmsvwBXEcl/uikY92Z192MMVib3VZPJTT4VlkGe9tY/mFU+eX0+Yy2Q=="],
+    "@stll/oxlint-plugin": ["@stll/oxlint-plugin@0.12.1", "", { "dependencies": { "oxc-parser": "0.163.0" }, "peerDependencies": { "@astrojs/compiler-rs": ">=0.6.0 <1", "@oxlint/plugins": ">=1.93.0 <2", "@vue/compiler-sfc": ">=3.5.0 <4", "stylelint": ">=16 <19" }, "optionalPeers": ["@astrojs/compiler-rs", "@vue/compiler-sfc", "stylelint"], "bin": { "stll-lint-baseline": "dist/baseline-cli.mjs" } }, "sha512-cxfjDRplDNe7B3i1f5vHlpeb4gp2UdYgwOxQEn9LdLCICIT1oxEkMaQeaqN0aCF1HO3tWEHdnNuDgEjD2NpvWQ=="],
 
     "@stll/playground": ["@stll/playground@workspace:packages/playground"],
 
