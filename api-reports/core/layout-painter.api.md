@@ -160,6 +160,13 @@ export type RenderContext = PageFieldContext & {
     inlinePictureSizing?: "authoredExtent" | "textColumnFit";
     inlinePictureViewport?: HorizontalClipViewport;
     inlinePictureOriginX?: number;
+    reviewBarX?: number | undefined;
+    reviewBarHolder?: {
+        element: HTMLElement;
+        left: number;
+        top: number;
+    };
+    onReviewBand?: ((band: VisibleBand) => void) | undefined;
     positioning?: "absolute" | "flow";
 };
 
@@ -185,7 +192,7 @@ export function renderPages(pages: Page[], container: HTMLElement, options?: Ren
 export function renderParagraphFragment(fragment: ParagraphFragment, block: ParagraphBlock, measure: ParagraphMeasure, context: RenderContext, options?: RenderParagraphOptions): HTMLElement;
 
 // @public
-export function renderTableFragment(fragment: TableFragment, block: TableBlock, measure: TableMeasure, context: RenderContext, options?: RenderTableFragmentOptions): HTMLElement;
+export function renderTableFragment(fragment: TableFragment, block: TableBlock, measure: TableMeasure, storyContext: RenderContext, options?: RenderTableFragmentOptions): HTMLElement;
 
 // @public
 export function renderTextBoxFragment(fragment: TextBoxFragment, block: TextBoxBlock, measure: TextBoxMeasure, context: RenderContext, options?: RenderTextBoxFragmentOptions): HTMLElement;

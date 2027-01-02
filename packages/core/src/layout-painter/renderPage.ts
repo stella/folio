@@ -143,6 +143,7 @@ import {
 } from "./renderUtils";
 import type { RenderContext } from "./renderUtils";
 import { renderWatermarkLayer } from "./renderWatermark";
+import { reviewBarPageX, reviewBarXFrom } from "./reviewBar";
 
 /**
  * Page-level floating image that has been extracted from paragraphs.
@@ -308,6 +309,8 @@ export type RenderPageOptions = {
   showMarginGuides?: boolean;
   /** CSS color used for margin guides. */
   marginGuideColor?: string;
+  /** The view shows no changes, also where one could not be resolved. */
+  hideReviewBars?: boolean;
   /** Header content to render (used for all pages, or pages 2+ when titlePg is set). */
   headerContent?: HeaderFooterContent;
   /** Footer content to render (used for all pages, or pages 2+ when titlePg is set). */
@@ -944,7 +947,11 @@ function renderHeaderFooterContent(
   // Pass `positioning: 'absolute'` so renderers (and downstream readers of
   // RenderContext) know the HF caller is supplying its own top/left, rather
   // than the body case where the layout engine assigns fragment coordinates.
-  const hfContext: RenderContext = { ...context, positioning: "absolute" };
+  const hfContext: RenderContext = {
+    ...context,
+    positioning: "absolute",
+    reviewBarHolder: { element: containerEl, left: 0, top: 0 },
+  };
   const paragraphTopById = new Map<ParagraphBlock["id"], number>();
 
   for (let i = 0; i < content.blocks.length; i++) {
@@ -1045,12 +1052,30 @@ function renderHeaderFooterContent(
       containerEl.append(fragEl);
       cursorY += paragraphMeasure.totalHeight;
     } else if (block.kind === "table" && measure.kind === "table") {
+      // Inline header/footer tables resolve `w:jc` / `w:tblInd` through the
+      // same owner as the body pagination path, so one placement rule covers
+      // both stories.
+      const { left, top } = block.floating
+        ? resolveHeaderFooterFloatingTablePosition(
+            block.floating,
+            measure,
+            layout,
+            cursorY,
+          )
+        : {
+            left: resolveTableInlineOffset({
+              table: block,
+              frameWidth: contentWidth,
+              tableWidth: measure.totalWidth,
+            }),
+            top: cursorY,
+          };
       // HF tables don't paginate — synthetic fragment covers all rows.
       const syntheticFragment: TableFragment = {
         kind: "table",
         blockId: block.id,
-        x: 0,
-        y: cursorY,
+        x: left,
+        y: top,
         width: measure.totalWidth,
         height: measure.totalHeight,
         fromRow: 0,
@@ -1075,33 +1100,13 @@ function renderHeaderFooterContent(
       // returned element; we re-assert it here for parity with the
       // paragraph branch and so future changes to renderTableFragment
       // don't silently break HF positioning.
-      if (block.floating) {
-        const { left, top } = resolveHeaderFooterFloatingTablePosition(
-          block.floating,
-          measure,
-          layout,
-          cursorY,
-        );
-        fragEl.style.position = "absolute";
-        fragEl.style.top = `${top}px`;
-        fragEl.style.left = `${left}px`;
-        containerEl.append(fragEl);
-        // No cursorY advance — surrounding HF blocks flow as if the
-        // floating table weren't there (Word semantics for unwrapped
-        // floating tables).
-      } else {
-        // Inline header/footer tables resolve `w:jc` / `w:tblInd` through the
-        // same owner as the body pagination path, so one placement rule covers
-        // both stories.
-        const inlineLeft = resolveTableInlineOffset({
-          table: block,
-          frameWidth: contentWidth,
-          tableWidth: measure.totalWidth,
-        });
-        fragEl.style.position = "absolute";
-        fragEl.style.top = `${cursorY}px`;
-        fragEl.style.left = `${inlineLeft}px`;
-        containerEl.append(fragEl);
+      fragEl.style.position = "absolute";
+      fragEl.style.top = `${top}px`;
+      fragEl.style.left = `${left}px`;
+      containerEl.append(fragEl);
+      // A floating table does not advance cursorY — surrounding HF blocks flow
+      // as if it weren't there (Word semantics for unwrapped floating tables).
+      if (!block.floating) {
         cursorY += measure.totalHeight;
       }
     } else if (block.kind === "textBox" && measure.kind === "textBox") {
@@ -1368,7 +1373,9 @@ function renderFootnoteContent(
     // The whole note is laid out; this page shows the band between two lines.
     shown.className = "layout-footnote-window";
     shown.style.position = "relative";
-    shown.style.overflow = "hidden";
+    // Cut in height only: the line of a change stands beside the note.
+    shown.style.overflowX = "visible";
+    shown.style.overflowY = "clip";
     shown.style.width = `${contentWidth}px`;
     shown.style.height = `${noteWindow.to - noteWindow.from}px`;
     wrapper.style.top = `${-noteWindow.from}px`;
@@ -1382,6 +1389,8 @@ function renderFootnoteContent(
     inlinePictureSizing: "textColumnFit",
     inlinePictureViewport: { left: 0, right: contentWidth },
     inlinePictureOriginX: 0,
+    reviewBarX: context.reviewBarX,
+    reviewBarHolder: { element: wrapper, left: 0, top: 0 },
   };
 
   let y = 0;
@@ -1888,6 +1897,11 @@ export function renderPage(
       inlinePictureSizing: "authoredExtent" as const,
       ...(inlinePictureViewport === undefined ? {} : { inlinePictureViewport }),
       inlinePictureOriginX: fragment.x,
+      reviewBarHolder: {
+        element: contentEl,
+        left: page.margins.left,
+        top: page.margins.top,
+      },
     };
 
     // Calculate fragment's Y position relative to content area (for per-line margin calculation)
@@ -2065,7 +2079,7 @@ export function renderPage(
       options.footnoteArea,
       contentWidth,
       doc,
-      context,
+      { ...context, reviewBarX: reviewBarXFrom(context, page.margins.left) },
       page.footnoteWindows,
       footnoteSeparatorBandOf(page),
     );
@@ -2155,6 +2169,7 @@ export function renderPage(
         {
           ...context,
           section: "header",
+          reviewBarX: reviewBarXFrom(context, page.margins.left),
           contentWidth: headerContentWidth,
           inlinePictureSizing: "authoredExtent",
           inlinePictureViewport: { left: 0, right: page.size.w },
@@ -2258,6 +2273,7 @@ export function renderPage(
         {
           ...context,
           section: "footer",
+          reviewBarX: reviewBarXFrom(context, page.margins.left),
           contentWidth: footerContentWidth,
           inlinePictureSizing: "authoredExtent",
           inlinePictureViewport: { left: 0, right: page.size.w },
@@ -2491,6 +2507,9 @@ function buildPageRenderArgs(
       runningStyleReferences: options.runningStyleReferences,
     }),
     section: "body",
+    reviewBarX: options.hideReviewBars
+      ? undefined
+      : reviewBarPageX(page.margins.left),
   };
   const pageOptions: RenderPageOptions = { ...options };
   const hasSectionHeaderFooter = applySectionHeaderFooterOptions(
@@ -3216,7 +3235,10 @@ function sortedMapFingerprint<K, V>(
  * pages on screen in place; the shells of the others stay as they are.
  */
 function computePaintContextHash(options: RenderPageOptions): string {
-  const parts: string[] = [`fonts:${options.fontSet ?? ""}`];
+  const parts: string[] = [
+    `fonts:${options.fontSet ?? ""}`,
+    `review-bars:${!options.hideReviewBars}`,
+  ];
   parts.push(
     ...sortedMapFingerprint("section-pages", options.sectionPageCounts),
   );

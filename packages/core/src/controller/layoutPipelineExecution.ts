@@ -1505,6 +1505,7 @@ function runLayoutPipelineMeasured<THfPMs>(
         showShadow: true,
         blockLookup,
         titlePg: hasTitlePg,
+        hideReviewBars: markupView === "no-markup" || markupView === "original",
       };
       if (showMarginGuides) {
         renderOpts.showMarginGuides = true;

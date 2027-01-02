@@ -33,6 +33,7 @@ import {
 } from "./documentColors";
 import { renderParagraphFragment } from "./renderParagraph";
 import type { RenderContext } from "./renderUtils";
+import { REVIEW_BAR_OFFSET_PX } from "./reviewBar";
 
 /**
  * CSS class names for text box elements
@@ -273,6 +274,9 @@ export function renderTextBoxFragment(
         inlinePictureSizing: "textColumnFit",
         inlinePictureViewport: { left: 0, right: innerWidth },
         inlinePictureOriginX: 0,
+        // Beside the text of the box; a box that cuts its content cuts it too.
+        reviewBarX:
+          context.reviewBarX === undefined ? undefined : -REVIEW_BAR_OFFSET_PX,
       },
       {
         document: doc,

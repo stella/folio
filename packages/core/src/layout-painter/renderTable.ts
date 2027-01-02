@@ -129,9 +129,13 @@ import {
   hasImageCrop,
   hasImageVisualAttrs,
 } from "./renderImage";
-import { renderParagraphFragment } from "./renderParagraph";
+import {
+  paragraphHasTrackedChanges,
+  renderParagraphFragment,
+} from "./renderParagraph";
 import { renderTextBoxFragment } from "./renderTextBox";
 import type { RenderContext } from "./renderUtils";
+import { appendTableReviewBars, reviewContextFrom } from "./reviewBar";
 import { ownedRowBottomBorderOffsets } from "./tableRowPaintGeometry";
 
 /**
@@ -503,6 +507,7 @@ function renderCellContent({
         const cellContext = {
           ...context,
           insideTableCell: true as const,
+          reviewBarX: undefined,
           inlinePictureOriginX: 0,
           inlinePictureViewport:
             cell.textDirection === "btLr"
@@ -525,6 +530,13 @@ function renderCellContent({
             ...(nextParagraph !== undefined ? { nextParagraph } : {}),
           },
         );
+
+        if (paragraphHasTrackedChanges(paragraphBlock)) {
+          context.onReviewBand?.({
+            top: placement.contentTop,
+            bottom: placement.contentTop + placement.contentHeight,
+          });
+        }
 
         fragEl.style.position = "relative";
         fragEl.style.boxSizing = "border-box";
@@ -558,7 +570,7 @@ function renderCellContent({
         const nestedTableEl = renderNestedTable(
           block,
           placedTable,
-          context,
+          reviewContextFrom(context, placement.contentTop),
           doc,
           contentWidth,
           visibleBand && bandFromOrigin(visibleBand, placement.contentTop),
@@ -598,7 +610,7 @@ function renderCellContent({
           syntheticFragment,
           textBoxBlock,
           textBoxMeasure,
-          { ...context, insideTableCell: true },
+          { ...context, insideTableCell: true, onReviewBand: undefined },
           { document: doc, renderTable: renderNestedTable },
         );
 
@@ -1242,11 +1254,25 @@ function renderTableCell({
     visibleBand && cellTextRotation === 0
       ? bandFromOrigin(visibleBand, contentBox.contentTop)
       : undefined;
+  // The cell box itself clips nothing: the content element alone is clipped,
+  // to the band the display list clips to, so the cell's own floating
+  // layers paint above it unclipped.
+  const shownBand = contentClip
+    ? intersectBands(contentBox.clip, contentClip)
+    : contentBox.clip;
+  const boxContext = reviewContextFrom(context, y);
   const renderedContent = renderCellContent({
     cell,
     cellMeasure,
     nested,
-    context,
+    // Turned text runs along the cell, so a change in it marks the whole cell.
+    context:
+      cellTextRotation === 0
+        ? reviewContextFrom(boxContext, contentOrigin.y, shownBand)
+        : {
+            ...boxContext,
+            onReviewBand: () => boxContext.onReviewBand?.(shownBand),
+          },
     doc,
     ...(contentBand ? { visibleBand: contentBand } : {}),
     ...(contentWidthOverride !== undefined ? { contentWidthOverride } : {}),
@@ -1271,12 +1297,6 @@ function renderTableCell({
     renderedContent.content.style.top = `${turnCenter.y - topCssBorderPx}px`;
     renderedContent.content.style.transform = `translate(-50%, -50%) rotate(${cellTextRotation}deg)`;
   }
-  // The cell box itself clips nothing: the content element alone is clipped,
-  // to the band the display list clips to, so the cell's own floating
-  // layers paint above it unclipped.
-  const shownBand = contentClip
-    ? intersectBands(contentBox.clip, contentClip)
-    : contentBox.clip;
   if (
     contentClip !== undefined ||
     cellTextRotation !== 0 ||
@@ -1491,6 +1511,7 @@ function renderTableRow({
   bottomBorderOffset = 0,
 }: RenderTableRowOptions): HTMLElement {
   const bordersSeparated = (cellSpacing ?? 0) > 0;
+  const rowContext = reviewContextFrom(context, y);
   const rowEl = doc.createElement("div");
   rowEl.className = TABLE_CLASS_NAMES.row;
 
@@ -1659,7 +1680,7 @@ function renderTableRow({
       collapsedLeftInsetPx: collapsedLeftInset,
       contentLeft,
       keepUnwrapped: keepCellUnwrapped(cell),
-      context,
+      context: rowContext,
       doc,
       ...(boxClip ? { contentClip: boxClip } : {}),
       ...(visibleBand
@@ -1744,7 +1765,7 @@ function renderTableRow({
  * @param fragment - The table fragment to render
  * @param block - The full table block
  * @param measure - The full table measure
- * @param context - Rendering context
+ * @param storyContext - Rendering context of the story holding the table
  * @param options - Rendering options
  * @returns The table DOM element
  */
@@ -1752,9 +1773,16 @@ export function renderTableFragment(
   fragment: TableFragment,
   block: TableBlock,
   measure: TableMeasure,
-  context: RenderContext,
+  storyContext: RenderContext,
   options: RenderTableFragmentOptions = {},
 ): HTMLElement {
+  const reviewBands: VisibleBand[] = [];
+  const context: RenderContext = {
+    ...storyContext,
+    onReviewBand: (band) => {
+      reviewBands.push(band);
+    },
+  };
   const placed = tableFragmentMeasure({ fragment, block, measure });
   const doc = options.document ?? document;
   const tablePageContentPosition = options.pageGeometry
@@ -1911,6 +1939,7 @@ export function renderTableFragment(
 
   const topClip = fragment.topClip ?? 0;
   let contentParent: HTMLElement = tableEl;
+  let contentContext = context;
   if (headerRowCount > 0 && fragment.continuesFromPrev && topClip > 0) {
     const contentClipEl = doc.createElement("div");
     contentClipEl.style.position = "absolute";
@@ -1921,6 +1950,10 @@ export function renderTableFragment(
     contentClipEl.style.overflow = "hidden";
     tableEl.append(contentClipEl);
     contentParent = contentClipEl;
+    contentContext = reviewContextFrom(context, y, {
+      top: y,
+      bottom: fragment.height,
+    });
     y = -topClip;
   } else {
     y -= topClip;
@@ -1954,7 +1987,7 @@ export function renderTableFragment(
       y,
       columnWidths: placed.columnWidths,
       totalRows: block.rows.length,
-      context,
+      context: contentContext,
       doc,
       rowYPositions,
       lastRow: block.rows.length - 1,
@@ -2100,6 +2133,13 @@ export function renderTableFragment(
     }
     tableEl.append(rightHandle);
   }
+
+  appendTableReviewBars(storyContext, {
+    doc,
+    y: fragment.y,
+    bands: reviewBands,
+    height: fragment.height,
+  });
 
   return tableEl;
 }
