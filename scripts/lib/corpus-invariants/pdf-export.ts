@@ -77,7 +77,6 @@ import {
 } from "@stll/folio-core/fields/fieldClock";
 import {
   layoutPageFieldContext,
-  type LineField,
   type LineFieldText,
   lineFieldText,
   type PageFieldContext,
@@ -97,6 +96,7 @@ import {
   footnoteBlockExtents,
   footnoteWindowShows,
 } from "@stll/folio-core/layout-engine/footnoteContinuation";
+import { joinFieldPiece } from "@stll/folio-core/layout-engine/measure/fieldResultText";
 import {
   getMeasureProvider,
   setMeasureProvider,
@@ -111,6 +111,7 @@ import {
   type ImageRun,
   isFloatingImageRun,
   type Measure,
+  type MeasuredFieldText,
   type MeasuredLine,
   type ParagraphBlock,
   type Run,
@@ -995,21 +996,24 @@ const windowParts = (
 };
 
 /**
- * Records each field run's text as the line holding it was measured, pairing
+ * Records each field run's text as the lines holding it were measured, pairing
  * a cell's or text box's blocks with their measures by index, as the builder
  * pairs them.
  */
 const collectFieldTexts = (
   block: FlowBlock,
   measure: Measure | undefined,
-  into: Map<FieldRun, LineField>,
+  into: Map<FieldRun, MeasuredFieldText>,
 ): void => {
   switch (block.kind) {
     case "paragraph":
       if (measure?.kind === "paragraph") {
         for (const line of measure.lines) {
-          for (const [run, text] of lineFieldText(block, line)) {
-            into.set(run, text);
+          for (const [run, shown] of lineFieldText(block, line)) {
+            // A story painted on several pages is read for each of them.
+            const goesOn = shown.type === "fixed" && shown.piece?.from;
+            const before = goesOn ? into.get(run) : undefined;
+            into.set(run, joinFieldPiece(before, shown));
           }
         }
       }
@@ -1048,7 +1052,7 @@ const collectFieldTexts = (
 
 const collectContentFieldTexts = (
   { blocks, measures }: Pick<HeaderFooterContent, "blocks" | "measures">,
-  into: Map<FieldRun, LineField>,
+  into: Map<FieldRun, MeasuredFieldText>,
 ): void => {
   for (const [index, block] of blocks.entries()) {
     collectFieldTexts(block, measures.at(index), into);
@@ -1059,7 +1063,7 @@ const collectContentFieldTexts = (
 const measuredFieldTexts = (
   laidOut: Pick<HeadlessLayoutResult, "layout" | "blockLookup" | "furniture">,
 ): LineFieldText => {
-  const texts = new Map<FieldRun, LineField>();
+  const texts = new Map<FieldRun, MeasuredFieldText>();
   for (const { block, measure } of laidOut.blockLookup.values()) {
     collectFieldTexts(block, measure, texts);
   }

@@ -521,7 +521,10 @@ describe("a field paints the text its layout measured", () => {
             ),
           ]);
           if (field.locked) {
-            expect(measured).toEqual({ type: "fixed", text: field.cached });
+            expect(measured).toMatchObject({
+              type: "fixed",
+              text: field.cached,
+            });
           }
 
           const fromList = paintedByDisplayList(layout, () =>

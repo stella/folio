@@ -590,7 +590,7 @@ export type MeasuredFieldText = {
     readonly text: string;
     readonly piece?: {
         readonly from: number;
-        readonly shownEnd: ShownEnd;
+        readonly shownEnd?: ShownEnd;
     };
 } | {
     readonly type: "perPage";

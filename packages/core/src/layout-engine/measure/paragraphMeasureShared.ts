@@ -354,7 +354,7 @@ const breakInFont = (
 type BlankLineFont = {
   /** What sizes the line. */
   source: "break" | "mark" | "blank";
-  run: TextRun | TabRun | LineBreakRun;
+  run: TextRun | TabRun | FieldRun | LineBreakRun;
 };
 
 /**
@@ -369,17 +369,25 @@ export const blankLineFont = (
     fromChar,
     toRun,
     toChar,
-  }: Pick<LineState, "fromRun" | "fromChar" | "toRun" | "toChar">,
+    fieldText,
+  }: Pick<LineState, "fromRun" | "fromChar" | "toRun" | "toChar"> &
+    Pick<MeasuredLine, "fieldText">,
 ): BlankLineFont => {
   const ending = runs[toRun];
   if (ending !== undefined && isLineBreakRun(ending)) {
     return { source: "break", run: breakInFont(attrs, ending) };
   }
+  const endingField = fieldText?.get(toRun);
+  const fieldGoesOn =
+    endingField?.type === "fixed" &&
+    endingField.piece?.shownEnd !== undefined &&
+    endingField.piece.shownEnd !== "end";
   // The one line of a paragraph without visible text spans no characters.
   const isOnlyLine = fromRun === toRun && fromChar === toChar;
   const isLastLine =
     ending === undefined ||
     (toRun === runs.length - 1 &&
+      !fieldGoesOn &&
       (!isTextRun(ending) || toChar >= ending.text.length));
   if (isOnlyLine || isLastLine) {
     return {
@@ -387,12 +395,12 @@ export const blankLineFont = (
       run: runInFont(attrs, resolveParagraphMarkFont(attrs)),
     };
   }
-  let largest: TextRun | TabRun | undefined;
+  let largest: TextRun | TabRun | FieldRun | undefined;
   for (let index = fromRun; index <= toRun; index += 1) {
     const run = runs[index];
     if (
       run !== undefined &&
-      (isTabRun(run) || isTextRun(run)) &&
+      (isTabRun(run) || isTextRun(run) || isFieldRun(run)) &&
       run.fontSize !== undefined &&
       run.fontSize > (largest?.fontSize ?? 0)
     ) {

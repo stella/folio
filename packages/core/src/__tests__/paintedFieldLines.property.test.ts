@@ -1,7 +1,8 @@
 /**
  * Both painters draw the lines of a field whose text is settled as they draw
  * the same text in a plain run: what hangs past a line's end in one takes no
- * width in the other, whichever runs the spaces are spread over.
+ * width in the other, whichever runs the spaces are spread over, and what
+ * stands beside a tab or another script is placed alike.
  */
 import { panic } from "better-result";
 import {
@@ -30,8 +31,11 @@ import {
   NO_FIELD_VALUES,
 } from "../layout-engine/measure/measureParagraph";
 import type {
+  FieldTextValues,
+  MeasuredFieldText,
   MeasuredLine,
   ParagraphBlock,
+  ParagraphMeasure,
   Run,
   TextRun,
 } from "../layout-engine/types";
@@ -60,37 +64,84 @@ const FORMATS = {
   hidden: { hidden: true },
   commented: { commentIds: [3] },
   linked: { hyperlink: { href: "#Target" } },
+  large: { fontSize: 24 },
+  otherFont: { fontFamily: "Courier New" },
+  raised: { positionPx: 6 },
+  eastAsian: { eastAsiaFontFamily: "MS Mincho" },
 } satisfies Record<string, Omit<TextRun, "kind" | "text">>;
+
+/** Formats whose spaces show at a line's edge. */
+const SHOWS_EDGE_SPACES: ReadonlySet<keyof typeof FORMATS> = new Set([
+  "inserted",
+  "deleted",
+  "hidden",
+  "commented",
+  "linked",
+]);
 
 type Part = {
   readonly text: string;
-  readonly kind: "text" | "field";
+  readonly kind: "text" | "field" | "tab";
   readonly format?: keyof typeof FORMATS;
+  /** The result a field was saved with, when it now shows another. */
+  readonly cached?: string | undefined;
 };
 
-/** The parts as authored, or every one of them as plain text. */
+type Paragraph = {
+  readonly block: ParagraphBlock;
+  readonly fieldValues: FieldTextValues;
+};
+
+/** The parts as authored, or every field among them as plain text. */
 const paragraph = (
   parts: readonly Part[],
   alignment: Alignment,
   as: "authored" | "text",
-): ParagraphBlock => ({
-  kind: "paragraph",
-  id: "p",
-  attrs: { alignment },
-  runs: parts.map(({ text, kind, format = "plain" }): Run => {
-    const shared = FORMATS[format];
-    return kind === "field" && as === "authored"
-      ? { ...shared, kind: "field", fieldType: "OTHER", fallback: text }
-      : { ...shared, kind: "text", text };
-  }),
-});
+): Paragraph => {
+  const fieldValues = new Map<number, MeasuredFieldText>();
+  let pmEnd = 1;
+  const runs = parts.map(({ text, kind, format = "plain", cached }): Run => {
+    const pmStart = pmEnd;
+    const isField = kind === "field" && as === "authored";
+    pmEnd += isField || kind === "tab" ? 1 : text.length;
+    const shared = {
+      ...FORMATS[format],
+      automaticTextSpacing: { latin: true, numbers: true },
+      pmStart,
+      pmEnd,
+    };
+    if (kind === "tab") return { ...shared, kind };
+    if (!isField) return { ...shared, kind: "text", text };
+    if (cached !== undefined) fieldValues.set(pmStart, { type: "fixed", text });
+    return {
+      ...shared,
+      kind,
+      fieldType: "OTHER",
+      fallback: cached ?? text,
+    };
+  });
+  return {
+    block: { kind: "paragraph", id: "p", attrs: { alignment }, runs },
+    fieldValues,
+  };
+};
 
-const measured = (block: ParagraphBlock, width: number) =>
-  measureParagraph(block, width, { fieldValues: NO_FIELD_VALUES });
+const measured = (
+  { block, fieldValues }: Paragraph,
+  width: number,
+): ParagraphMeasure => measureParagraph(block, width, { fieldValues });
+
+/** A line's markup without the places in the document its runs stand for. */
+const markupOf = (line: HTMLElement): string =>
+  line.outerHTML.replaceAll(
+    / data-(?:pm-start|pm-end|shown-end|decoration-text-offset)="[^"]*"/gu,
+    "",
+  );
 
 /** What the page painter puts on each line. */
-const pageLines = (block: ParagraphBlock, width: number) => {
-  const { lines } = measured(block, width);
+const pageLines = (shown: Paragraph, width: number) => {
+  const { block } = shown;
+  const { lines } = measured(shown, width);
   return lines.map((line: MeasuredLine, index) => {
     const element = renderLine(
       block,
@@ -112,12 +163,26 @@ const pageLines = (block: ParagraphBlock, width: number) => {
       element.querySelectorAll<HTMLElement>("span.layout-run-text"),
     );
     return {
+      markup: markupOf(element),
       width: line.width,
+      lineHeight: line.lineHeight,
+      boxHeight: [element.style.height, element.style.lineHeight],
+      // A strut seats a line that holds only blanks.
+      strut: Array.from(element.querySelectorAll<HTMLElement>("span"))
+        .filter(({ textContent }) => textContent === "\u200B")
+        .map(({ style }) => [style.fontSize, style.fontFamily]),
       textAlign: element.style.textAlign,
       wordSpacing: element.style.wordSpacing,
       runs: spans.map(({ textContent, style, dataset }) => ({
         text: textContent,
         takesWidth: style.fontSize !== "0" && style.fontSize !== "0px",
+        seat: [
+          style.fontSize,
+          style.fontFamily,
+          style.position,
+          style.top,
+          style.verticalAlign,
+        ],
         side: [
           dataset["collapsedLeadingSpaces"],
           dataset["collapsedTrailingSpaces"],
@@ -139,8 +204,9 @@ const glyphRunsOf = (
   });
 
 /** Every character the display list places on each line. */
-const displayLines = (block: ParagraphBlock, width: number) => {
-  const measure = measured(block, width);
+const displayLines = (shown: Paragraph, width: number) => {
+  const { block } = shown;
+  const measure = measured(shown, width);
   const layout = layoutDocument([block], [measure], {
     pageSize: { w: width, h: 10_000 },
     margins: { top: 0, right: 0, bottom: 0, left: 0 },
@@ -149,7 +215,10 @@ const displayLines = (block: ParagraphBlock, width: number) => {
     layout,
     blockLookup: new Map([[String(block.id), { block, measure }]]),
   });
-  const lines = new Map<number, { text: string; x: number; end: number }[]>();
+  const lines = new Map<
+    number,
+    { text: string; x: number; end: number; baseline: number }[]
+  >();
   for (const run of list.pages.flatMap(({ primitives }) =>
     glyphRunsOf(primitives),
   )) {
@@ -158,7 +227,12 @@ const displayLines = (block: ParagraphBlock, width: number) => {
     let x = run.xPx;
     for (const [index, char] of [...run.text].entries()) {
       const end = x + (run.advancesPx[index] ?? 0);
-      line.push({ text: char, x: rounded(x), end: rounded(end) });
+      line.push({
+        text: char,
+        x: rounded(x),
+        end: rounded(end),
+        baseline: rounded(run.baselineYPx),
+      });
       x = end;
     }
   }
@@ -246,10 +320,13 @@ describe("the spaces a line ends with take no width", () => {
 test("a field that opens a wrapped line gives its first spaces no width", () => {
   const linesOf = (kind: "text" | "field") => {
     const parts = [text("ab"), { ...field("  cd"), kind }];
-    const block = paragraph(parts, "right", "authored");
-    const fieldText = new Map([[1, { type: "fixed" as const, text: "  cd" }]]);
+    const shown = paragraph(parts, "right", "authored");
+    const { block } = shown;
+    const fieldText = new Map([
+      [1, { type: "fixed" as const, text: "  cd", piece: { from: 0 } }],
+    ]);
     const line: MeasuredLine = {
-      ...itemAt(measured(block, 400).lines, 0),
+      ...itemAt(measured(shown, 400).lines, 0),
       fromRun: 1,
       fromChar: 0,
       toRun: 1,
@@ -302,7 +379,10 @@ test("a field whose spaces hang keeps its two ends", () => {
   });
   const caretsOn = (result: string) => {
     const block = blockOf(result);
-    const { lines } = measured(block, 9 * CHAR);
+    const { lines } = measured(
+      { block, fieldValues: NO_FIELD_VALUES },
+      9 * CHAR,
+    );
     const { painted, release } = paintLineGrid(block, lines);
     try {
       const spans = itemAt(painted, 0).spans;
@@ -320,8 +400,117 @@ test("a field whose spaces hang keeps its two ends", () => {
   expect(caretsOn(" Section")).toEqual({ start: " ", end: undefined });
 });
 
+test.each(["large", "otherFont", "raised"] as const)(
+  "a blank %s field inside a line leaves its words on their baseline",
+  (format) => {
+    const parts = [text("ab"), field("  ", format), text("cd")];
+    const WIDTH = 40 * CHAR;
+    const block = paragraph(parts, "left", "authored");
+    const plain = paragraph(parts, "left", "text");
+    const [line] = pageLines(block, WIDTH);
+    expect(line?.runs[1]?.seat.slice(2)).not.toEqual(["", "", ""]);
+    expect(pageLines(block, WIDTH)).toEqual(pageLines(plain, WIDTH));
+    expect(displayLines(block, WIDTH)).toEqual(displayLines(plain, WIDTH));
+  },
+);
+
+test("a line of only a field's blanks is seated as the same text is", () => {
+  const parts = [field("  longword", "large"), text("cd")];
+  const WIDTH = 18 * CHAR;
+  const lines = pageLines(paragraph(parts, "left", "authored"), WIDTH);
+  expect(lines[0]?.runs.map((run) => run.text)).toEqual(["  "]);
+  expect(lines).toEqual(pageLines(paragraph(parts, "left", "text"), WIDTH));
+});
+
+const TAB: Part = { kind: "tab", text: "\t" };
+
+const PLACED_ALIKE: [
+  name: string,
+  parts: readonly Part[],
+  alignment: Alignment,
+  columns: number,
+][] = [
+  [
+    "a line of blanks beside a field saved with a blank result",
+    [field("    "), { ...field("xxxx"), cached: " " }],
+    "left",
+    4,
+  ],
+  [
+    "a field that starts with a space after a justified line's last tab",
+    [text("ab"), TAB, field("  cd ef"), text(" gh ijklmnop")],
+    "justify",
+    20,
+  ],
+  [
+    "a field that ends in another script than the text after it",
+    [field("中"), text("A")],
+    "center",
+    20,
+  ],
+  [
+    "a field that starts in another script than the text before it",
+    [text("中"), field("1")],
+    "right",
+    20,
+  ],
+  [
+    "a field of two scripts in two fonts after a tab",
+    [TAB, field("A中B", "eastAsian"), field("中")],
+    "left",
+    20,
+  ],
+];
+
+test.each(PLACED_ALIKE)(
+  "%s is placed as text",
+  (_name, parts, alignment, columns) => {
+    const block = paragraph(parts, alignment, "authored");
+    const plain = paragraph(parts, alignment, "text");
+    const width = columns * CHAR;
+    expect(displayLines(block, width)).toEqual(displayLines(plain, width));
+    expect(pageLines(block, width)).toEqual(pageLines(plain, width));
+  },
+);
+
+test.each([
+  ["the saved result", "123", "123", 0],
+  ["another first character", " 123", "123", undefined],
+  ["a shorter one", "1234", "123", undefined],
+] as const)(
+  "a field that shows %s is marked only at its own characters",
+  (_name, cached, shown, textOffset) => {
+    const { block, fieldValues } = paragraph(
+      [{ ...field(shown), cached }],
+      "left",
+      "authored",
+    );
+    const measure = measured({ block, fieldValues }, 400);
+    const layout = layoutDocument([block], [measure], {
+      pageSize: { w: 400, h: 400 },
+      margins: { top: 0, right: 0, bottom: 0, left: 0 },
+    });
+    const { pages } = buildDisplayList({
+      layout,
+      blockLookup: new Map([[String(block.id), { block, measure }]]),
+    });
+    const [run] = pages.flatMap(({ primitives }) => glyphRunsOf(primitives));
+    expect(run?.text).toBe(shown);
+    expect(run?.decorationRange?.textOffset).toBe(textOffset);
+  },
+);
+
 const formats = fc.oneof(
   { weight: 5, arbitrary: fc.constant<keyof typeof FORMATS>("plain") },
+  {
+    weight: 2,
+    arbitrary: fc.constantFrom<(keyof typeof FORMATS)[]>(
+      "large",
+      "otherFont",
+      "raised",
+      "eastAsian",
+    ),
+  },
   {
     weight: 1,
     arbitrary: fc.constantFrom<(keyof typeof FORMATS)[]>(
@@ -334,16 +523,34 @@ const formats = fc.oneof(
     ),
   },
 );
-const part: fc.Arbitrary<Part> = fc.record({
+const words: fc.Arbitrary<Part> = fc.record({
   text: fc
-    .array(fc.constantFrom(" ", " ", "a", "word", "longer", "bar baz"), {
-      minLength: 1,
-      maxLength: 6,
-    })
+    .array(
+      fc.constantFrom(
+        " ",
+        " ",
+        "\u2002",
+        "a",
+        "word",
+        "longer",
+        "bar baz",
+        "中文",
+        "1",
+      ),
+      {
+        minLength: 1,
+        maxLength: 6,
+      },
+    )
     .map((pieces) => pieces.join("")),
   kind: fc.constantFrom("field", "field", "text"),
   format: formats,
+  cached: fc.option(fc.constantFrom(" ", "", "a"), { freq: 4, nil: undefined }),
 });
+const part = fc.oneof(
+  { weight: 6, arbitrary: words },
+  { weight: 1, arbitrary: fc.constant(TAB) },
+);
 
 test(
   "fields are painted as the same words in plain text",
@@ -367,7 +574,10 @@ test(
           // What is measured as hanging is what is painted at no width.
           if (
             parts.some(
-              ({ format }) => format !== "plain" && format !== "underlined",
+              ({ kind, format }) =>
+                kind === "tab" ||
+                (format !== undefined &&
+                  (format === "raised" || SHOWS_EDGE_SPACES.has(format))),
             ) ||
             alignment === "justify"
           )

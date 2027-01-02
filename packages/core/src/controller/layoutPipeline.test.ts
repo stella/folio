@@ -1124,7 +1124,9 @@ describe("runLayoutPipeline", () => {
           return text === undefined ? [] : [text];
         });
       });
-      expect(measured).toEqual([{ type: "fixed", text: String(expected) }]);
+      expect(measured).toEqual([
+        { type: "fixed", text: String(expected), piece: { from: 0 } },
+      ]);
       expect(layoutErrors).toHaveLength(0);
     },
   );

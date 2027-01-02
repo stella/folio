@@ -17,12 +17,8 @@
  * put a right-aligned line's tabs on the wrong stops.
  */
 
-import {
-  lineFieldText,
-  paintedFieldText,
-  shownFieldPiece,
-} from "../../fields/paintedFieldText";
-import { sliceTextRun } from "../../internal/textRunSlice";
+import { lineFieldText, paintedFieldText } from "../../fields/paintedFieldText";
+import { type PreviewTextRun, sliceTextRun } from "../../internal/textRunSlice";
 import { automaticRunGap } from "../../layout-engine/measure/automaticTextSpacing";
 import {
   getListMarkerInlineWidth,
@@ -549,20 +545,33 @@ const resolveJustification = ({
  * document it came from can be routed into it instead.
  */
 const modelRangeOf = (
-  run: TextRun,
+  run: PreviewTextRun,
   context: BuildContext,
-): DisplayGlyphRun["pmRange"] =>
-  run.pmStart === undefined || run.pmEnd === undefined
-    ? undefined
-    : { start: run.pmStart, end: run.pmEnd, story: context.story };
+): Pick<DisplayGlyphRun, "pmRange" | "decorationRange"> => {
+  if (run.pmStart === undefined || run.pmEnd === undefined) return {};
+  const range = { start: run.pmStart, end: run.pmEnd, story: context.story };
+  if (run.field === undefined) return { pmRange: range };
+  // A field is one place in the document. What is found in its cached result
+  // is marked in it, where the piece shows that result at the same offset.
+  const { run: field, from } = run.field;
+  const cached = field.fallback ?? "";
+  const reachesEnd = run.shownEnd === undefined || run.shownEnd === "end";
+  return field.partlyHiddenResult === undefined &&
+    cached.startsWith(run.text, from) &&
+    (!reachesEnd || from + run.text.length === cached.length)
+    ? { decorationRange: { ...range, textOffset: from } }
+    : {};
+};
 
 type DirectionPiece = LevelPiece & {
   readonly direction: DisplayGlyphRun["direction"];
 };
 
 /** A stretch of a text run, with the model range its characters hold. */
-const textRunPiece = (run: TextRun, { start, end }: LevelPiece): TextRun =>
-  sliceTextRun(run, start, end);
+const textRunPiece = (
+  run: TextRun,
+  { start, end }: LevelPiece,
+): PreviewTextRun => sliceTextRun(run, start, end);
 
 type EmitGlyphRunOptions = {
   readonly sink: LineSink;
@@ -1147,6 +1156,10 @@ const paintLine = ({
   markerInlineWidthPx,
   inlinePictureViewport,
 }: PaintLineOptions): PaintedLine => {
+  const context: BuildContext = {
+    ...storyContext,
+    lineFields: lineFieldText(block, line),
+  };
   const sink: LineSink = {
     visibleBand,
     backgrounds: [],
@@ -1160,14 +1173,12 @@ const paintLine = ({
   // disagree about a space.
   const {
     runs: lineRuns,
-    fields: lineFields,
     collapsedLeadingRuns,
     collapsedTrailingRuns,
-  } = splitCollapsibleLineEdgeSpaces(splitTextRunsByEastAsia(slicedRuns), {
-    collapseLeading: startsAfterSoftWrap(block, line),
-    fields: lineFieldText(block, line),
-  });
-  const context: BuildContext = { ...storyContext, lineFields };
+  } = splitCollapsibleLineEdgeSpaces(
+    splitTextRunsByEastAsia(slicedRuns),
+    startsAfterSoftWrap(block, line),
+  );
   // The painter's own plan, too, decides which spaces take a justified line's
   // slack, and splits off the spaces that sit at the last tab's stop.
   const justifiedSpaces = planJustifiedLineSpaces(
@@ -1207,7 +1218,7 @@ const paintLine = ({
     const direction = unresolvedDirection(runs[index]!, isRtl);
     return [{ start, end, level: 0, direction }];
   };
-  const isCollapsedEdgeRun = (run: TextRun | FieldRun): boolean =>
+  const isCollapsedEdgeRun = (run: TextRun): boolean =>
     collapsedLeadingRuns.has(run) || collapsedTrailingRuns.has(run);
 
   /**
@@ -1218,9 +1229,9 @@ const paintLine = ({
    * style, which is what the painter measured for the same purpose.
    */
   const collapsedEdgeOf = (
-    run: TextRun | FieldRun,
+    run: TextRun,
     style: FontStyle,
-    leading: ReadonlySet<TextRun | FieldRun>,
+    leading: ReadonlySet<TextRun>,
   ): DisplayGlyphRun["collapsedEdge"] =>
     isCollapsedEdgeRun(run)
       ? {
@@ -1237,7 +1248,7 @@ const paintLine = ({
       if (!isCollapsedEdgeRun(run)) {
         shrinkableSpaces += countCompressibleSpaces(run.text);
       }
-    } else if (run.kind === "field" && !isCollapsedEdgeRun(run)) {
+    } else if (run.kind === "field") {
       shrinkableSpaces += countCompressibleSpaces(
         resolveFieldText(run, context),
       );
@@ -1315,7 +1326,7 @@ const paintLine = ({
               ? automaticRunGap(run, runs[index + 1])
               : 0,
           });
-          const pmRange = modelRangeOf(pieceRun, context);
+          const modelRange = modelRangeOf(pieceRun, context);
           const collapsedEdge = collapsedEdgeOf(
             run,
             style,
@@ -1334,7 +1345,7 @@ const paintLine = ({
               lineHeightPx: line.lineHeight,
               characterFillBand: line.characterFillBand,
               direction: piece.direction,
-              ...(pmRange === undefined ? {} : { pmRange }),
+              ...modelRange,
               ...(collapsedEdge === undefined ? {} : { collapsedEdge }),
             });
           });
@@ -1349,15 +1360,6 @@ const paintLine = ({
         const text = paintableText(run, context);
         const textRun = { ...run, kind: "text" as const, text };
         let textOffset = 0;
-        const shown = resolveFieldText(run, context);
-        const cached = run.fallback ?? "";
-        const shownPiece = shownFieldPiece(run, lineFields);
-        const shownFrom = lineFields.get(run)?.from ?? 0;
-        // Spaces that hang past the line's end are not painted.
-        const showsCachedResult =
-          shownPiece === undefined
-            ? shown.trim() === cached.trim()
-            : cached.startsWith(shown, shownFrom);
         // A field result carries the field run's whole `w:rPr`; painting it
         // through the text path is what keeps a footer page number in the
         // footer's font rather than the document default.
@@ -1381,24 +1383,19 @@ const paintLine = ({
               style,
               allCaps: run.allCaps === true,
               spaceDeltaPx,
-              collapsed: isCollapsedEdgeRun(run),
+              collapsed: false,
             });
-            const collapsedEdge = collapsedEdgeOf(
-              run,
-              style,
-              collapsedLeadingRuns,
-            );
             const decorationRange =
               run.pmStart === undefined ||
               run.pmEnd === undefined ||
               run.partlyHiddenResult !== undefined ||
-              !showsCachedResult
+              resolveFieldText(run, context) !== run.fallback
                 ? undefined
                 : {
                     start: run.pmStart,
                     end: run.pmEnd,
                     story: context.story,
-                    textOffset: shownFrom + piece.start,
+                    textOffset: piece.start,
                   };
             const widthPx =
               run.resultShape === "checkbox"
@@ -1410,7 +1407,6 @@ const paintLine = ({
                 context,
                 run: { ...fieldSegment, text: pieceText },
                 ...(decorationRange === undefined ? {} : { decorationRange }),
-                ...(collapsedEdge === undefined ? {} : { collapsedEdge }),
                 glyphs,
                 style,
                 paintXPx,
@@ -2105,12 +2101,8 @@ const lineModel = ({
   runs,
   context,
 }: LineModelOptions): DisplayHitRegionModel => {
-  const fields = lineFieldText(block, line);
   const positions = runs.flatMap((run) =>
-    (run.kind === "text" ||
-      (run.kind === "field" && shownFieldPiece(run, fields) !== undefined)) &&
-    run.pmStart !== undefined &&
-    run.pmEnd !== undefined
+    run.kind === "text" && run.pmStart !== undefined && run.pmEnd !== undefined
       ? [{ start: run.pmStart, end: run.pmEnd }]
       : [],
   );

@@ -2,19 +2,22 @@
  * A field whose text is settled when it is measured is laid out as a text run
  * of that text, so it breaks where the same text in a plain run breaks. The
  * paragraph keeps the field as one run: a line's range counts it as one
- * character, and the line carries the piece of its text it shows.
+ * character, and the line carries the piece of its text it shows. That piece
+ * is the one record of the choice: {@link fieldAsText} reads the field of a
+ * line back as text for the painters and the caret.
  *
  * A field that shows each page's own text stays one box, as its lines on one
  * page need not be those on another; so do a checkbox, an empty result and
  * the blank results of a paragraph that shows nothing else.
  */
-import { shownEndOf } from "../../internal/textRunSlice";
+import { type PreviewTextRun, shownEndOf } from "../../internal/textRunSlice";
 import type {
   FieldRun,
   FieldTextValues,
   MeasuredFieldText,
   MeasuredLine,
   ParagraphBlock,
+  Run,
 } from "../types";
 import {
   isBlankText,
@@ -25,7 +28,7 @@ import {
 } from "./paragraphMeasureShared";
 
 /** Whether a field is laid out as text in a paragraph that shows something. */
-export const isFieldLaidOutAsText = (
+const isFieldLaidOutAsText = (
   run: FieldRun,
   measured: MeasuredFieldText,
 ): measured is MeasuredFieldText & { type: "fixed" } =>
@@ -34,7 +37,7 @@ export const isFieldLaidOutAsText = (
   measured.text !== "";
 
 /** Whether a paragraph shows blank text and blank settled fields only. */
-export const showsOnlyBlanks = (
+const showsOnlyBlanks = (
   runs: ParagraphBlock["runs"],
   fixedTextOf: (run: FieldRun, index: number) => string | undefined,
 ): boolean =>
@@ -110,12 +113,34 @@ export const addFieldText = (
     fieldText.set(index, {
       type: "fixed",
       text: text.slice(from, to),
-      ...(shownEnd === undefined ? {} : { piece: { from, shownEnd } }),
+      piece: { from, ...(shownEnd === undefined ? {} : { shownEnd }) },
     });
     if (index === fromRun) line.fromChar = 0;
     if (index === toRun) line.toChar = 1;
   }
   if (fieldText.size > 0) line.fieldText = fieldText;
+};
+
+/** What a line shows of a field laid out as text, as a run; any other run as it is. */
+export const fieldAsText = (
+  run: Run,
+  measured: MeasuredFieldText | undefined,
+): Run => {
+  if (
+    run.kind !== "field" ||
+    measured?.type !== "fixed" ||
+    measured.piece === undefined
+  )
+    return run;
+  const { from, shownEnd } = measured.piece;
+  const text: PreviewTextRun = {
+    ...run,
+    kind: "text",
+    text: measured.text,
+    field: { run, from },
+    ...(shownEnd === undefined ? {} : { shownEnd }),
+  };
+  return text;
 };
 
 /** A field's text from the pieces its lines show, taken in line order. */

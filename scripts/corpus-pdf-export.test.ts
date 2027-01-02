@@ -721,6 +721,67 @@ describe("a seeded drop in the display list", () => {
     expect(drops.at(0)?.item).toContain("MERGEFIELD GreetingLine");
   });
 
+  const TITLE = Array.from(
+    { length: 40 },
+    (_, index) => `Title${String(index)}`,
+  );
+  const titleField = (words: readonly string[]): string =>
+    MERGE_FIELD.replace(FIELD_RESULT, words.join(" "));
+
+  test("a line of a long field result the builder skipped is reported as dropped", async () => {
+    const audit = await exported(`${titleField(TITLE)}${BODY}`);
+    expect(auditFindings(audit).unwrap()).toEqual({ drops: [], gaps: [] });
+    for (const line of [TITLE.at(0), TITLE.at(20), TITLE.at(-1)]) {
+      const drops = displayListDrops(itemsOf(audit), {
+        ...audit,
+        list: withFirstEmptied(audit.list, isGlyphRunOf(line ?? "")),
+      });
+      expect(drops).toEqual([
+        expect.objectContaining({
+          kind: PDF_ITEM_KINDS.text,
+          item: expect.stringContaining("MERGEFIELD GreetingLine"),
+        }),
+      ]);
+    }
+  });
+
+  test("a long field result in a header is expected once on every page", async () => {
+    const audit = await exported(
+      `<w:p><w:r><w:t>${BODY_TEXT}</w:t></w:r><w:r><w:br w:type="page"/></w:r></w:p>${BODY}`,
+      { header: titleField(TITLE) },
+    );
+    expect(audit.list.pages.length).toBeGreaterThan(1);
+    expect(auditFindings(audit).unwrap()).toEqual({ drops: [], gaps: [] });
+    expect(
+      new Set(fieldCodePointsOf(audit).map((points) => points.join(""))),
+    ).toEqual(new Set([TITLE.join("").toUpperCase()]));
+  });
+
+  test("a long field result in a footnote is expected on each page line by line", async () => {
+    const words = Array.from(
+      { length: 1500 },
+      (_, index) => `Note${String(index)}`,
+    );
+    const audit = await exported(
+      `<w:p><w:r><w:t>${BODY_TEXT}</w:t></w:r><w:r><w:footnoteReference w:id="1"/></w:r></w:p>`,
+      { footnote: titleField(words) },
+    );
+    expect(audit.laidOut.layout.pages.at(1)?.footnoteWindows).toHaveLength(1);
+    expect(auditFindings(audit).unwrap()).toEqual({ drops: [], gaps: [] });
+    for (const [word, pageIndex] of [
+      ["Note0 ", 0],
+      ["Note1499", audit.list.pages.length - 1],
+    ] as const) {
+      const drops = displayListDrops(itemsOf(audit), {
+        ...audit,
+        list: withFirstEmptied(audit.list, isGlyphRunOf(word)),
+      });
+      expect(new Set(drops.map((drop) => drop.pageIndex))).toEqual(
+        new Set([pageIndex]),
+      );
+    }
+  });
+
   test("a skipped picture the builder reported by item is not a silent drop", async () => {
     const audit = await exported();
     const reported = withReports(withFirstEmptied(audit.list, isImage), [

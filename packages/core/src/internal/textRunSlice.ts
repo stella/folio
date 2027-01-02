@@ -1,9 +1,18 @@
-import type { ShownEnd, TextRun } from "../layout-engine/types";
+import type { FieldRun, ShownEnd, TextRun } from "../layout-engine/types";
 
 /** A text run with the marker's end it shows, when several runs paint one value; each has the whole range. */
 export type PreviewTextRun = TextRun & {
   shownEnd?: ShownEnd;
+  /** The field whose result the run shows, and where its text starts in it. */
+  field?: { readonly run: FieldRun; readonly from: number };
 };
+
+/** Whether a run's text stands in place of something it has no character in common with. */
+export const isValueRun = ({
+  templatePreview,
+  field,
+}: PreviewTextRun): boolean =>
+  templatePreview !== undefined || field !== undefined;
 
 /** The one end of its marker that a value's pieces on a line show, or undefined for both and neither. */
 export const onlyEndShown = (
@@ -22,12 +31,13 @@ export const onlyEndShown = (
  * (`end`) there covers.
  */
 export const textRunPositionAt = (
-  { text, pmStart, pmEnd, templatePreview }: TextRun & { pmStart: number },
+  run: PreviewTextRun & { pmStart: number },
   char: number,
   edge: "start" | "end",
 ): number => {
+  const { text, pmStart, pmEnd } = run;
   const end = pmEnd ?? pmStart + text.length;
-  if (templatePreview === undefined) return Math.min(pmStart + char, end);
+  if (!isValueRun(run)) return Math.min(pmStart + char, end);
   if (char <= 0) return pmStart;
   if (char >= text.length) return end;
   return edge === "start" ? pmStart : end;
@@ -65,19 +75,21 @@ export const sliceTextRun = (
   if (from <= 0 && to >= run.text.length) return run;
   const { shownEnd: _whole, ...rest } = run;
   const { pmStart } = run;
-  const shownEnd =
-    run.templatePreview === undefined
-      ? undefined
-      : shownEndOf({
-          length: run.text.length,
-          from,
-          to,
-          shownEnd: run.shownEnd,
-        });
+  const shownEnd = isValueRun(run)
+    ? shownEndOf({
+        length: run.text.length,
+        from,
+        to,
+        shownEnd: run.shownEnd,
+      })
+    : undefined;
   return {
     ...rest,
     text: run.text.slice(from, to),
     ...(shownEnd === undefined ? {} : { shownEnd }),
+    ...(run.field === undefined
+      ? {}
+      : { field: { run: run.field.run, from: run.field.from + from } }),
     ...(pmStart === undefined
       ? {}
       : {

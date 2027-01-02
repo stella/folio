@@ -51,7 +51,9 @@ const sharedFieldText = (
 ): Pick<ParagraphFragment, "openingFieldText" | "closingFieldText"> => {
   const pieceAt = (line: MeasuredLine | undefined, runIndex = -1) => {
     const shown = line?.fieldText?.get(runIndex);
-    return shown?.type === "fixed" && shown.piece ? shown : undefined;
+    return shown?.type === "fixed" && shown.piece?.shownEnd !== undefined
+      ? shown
+      : undefined;
   };
   const textOf = (runIndex: number | undefined): string =>
     lines

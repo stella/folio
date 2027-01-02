@@ -28,7 +28,10 @@ import { remapMarkupViewBlocks } from "../layout-bridge/convert/markupViewFlow";
 import { toFlowBlocks } from "../layout-bridge/convert/toFlowBlocks";
 import { findPositionInSpan } from "../layout-bridge/dom/clickToPositionDom";
 import { measurePaintedSpanRange } from "../layout-bridge/dom/textStreamDom";
-import { clickToPositionInParagraph } from "../layout-bridge/engine/clickToPosition";
+import {
+  clickToPositionInParagraph,
+  positionToX,
+} from "../layout-bridge/engine/clickToPosition";
 import {
   getCaretPosition,
   selectionToRects,
@@ -138,9 +141,11 @@ test(
           type: "fixed",
           text: result,
         });
-        expect(
-          lines.findIndex((line) => lineHoldsCaret(block, line, START)),
-        ).toBeLessThanOrEqual(first);
+        const startLine = lines.findIndex((line) =>
+          lineHoldsCaret(block, line, START),
+        );
+        expect(startLine).toBeGreaterThanOrEqual(0);
+        expect(startLine).toBeLessThanOrEqual(first);
         for (const [index, line] of lines.entries()) {
           if (index > first)
             expect(lineHoldsCaret(block, line, START)).toBe(false);
@@ -347,6 +352,43 @@ describe("a field result on three lines", () => {
     if (caret.type !== "shown") panic("The caret after the field shows.");
     expect(Math.round(caret.caret.y / lineHeight)).toBe(LAST_PIECE_LINE);
     expect(caret.caret.x).toBeGreaterThan(4 * CHAR);
+    // The place after it is the end of its last piece, not in the text beside.
+    const atEnd = positionToX(block, measure, end, WIDTH);
+    expect(atEnd?.lineIndex).toBe(LAST_PIECE_LINE);
+    expect(atEnd?.x).toBeCloseTo(caret.caret.x, 3);
+  });
+
+  test("keeps the text after a field of several positions in its place", () => {
+    const end = 8;
+    const block: ParagraphBlock = {
+      kind: "paragraph",
+      id: "p",
+      pmStart: 0,
+      pmEnd: end + 4,
+      runs: [
+        {
+          kind: "field",
+          fieldType: "OTHER",
+          fallback: "c",
+          pmStart: 1,
+          pmEnd: end,
+        },
+        { kind: "text", text: " cd", pmStart: end, pmEnd: end + 3 },
+      ],
+    };
+    const measure = measured(block, 400);
+    const glyph = itemAt(measure.lines, 0).width / 4;
+    for (const [position, glyphs] of [
+      [1, 0],
+      [end, 1],
+      [end + 1, 2],
+      [end + 3, 4],
+    ] as const) {
+      expect(positionToX(block, measure, position, 400)?.x).toBeCloseTo(
+        glyphs * glyph,
+        3,
+      );
+    }
   });
 
   test("splits across pages, its first end on one and its last on the other", () => {

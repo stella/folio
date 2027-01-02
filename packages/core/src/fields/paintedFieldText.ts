@@ -8,10 +8,6 @@
  * to paint time is a `perPage` field's value on the page it is drawn on.
  */
 
-import {
-  isFieldLaidOutAsText,
-  showsOnlyBlanks,
-} from "../layout-engine/measure/fieldResultText";
 import type {
   FieldRun,
   MeasuredFieldText,
@@ -95,61 +91,25 @@ export const pageFieldsOf = ({
   ...(runningStyle === undefined ? {} : { runningStyle }),
 });
 
-/** What a line shows of a field run. */
-export type LineField = {
-  readonly measured: MeasuredFieldText;
-  /** Where the shown text starts in the field's whole text. */
-  readonly from: number;
-  /** Laid out as text, whose spaces hang at a line's edge, or as one box. */
-  readonly layout: "text" | "box";
-};
-
 /**
  * One line's field runs, by the run object a painter holds, to the text the
  * line was measured at. A painter's slice of a line keeps each field run as
  * the block's own object, so the lookup survives slicing.
  */
-export type LineFieldText = ReadonlyMap<FieldRun, LineField>;
+export type LineFieldText = ReadonlyMap<FieldRun, MeasuredFieldText>;
 
 export const lineFieldText = (
   block: ParagraphBlock,
   line: MeasuredLine,
 ): LineFieldText => {
-  const fields = new Map<FieldRun, LineField>();
-  if (line.fieldText === undefined) return fields;
-  const isBlank = showsOnlyBlanks(block.runs, (run, index) =>
-    wholeTextOf(line.fieldText?.get(index), run),
-  );
-  for (const [runIndex, measured] of line.fieldText) {
+  const fields = new Map<FieldRun, MeasuredFieldText>();
+  for (const [runIndex, text] of line.fieldText ?? []) {
     const run = block.runs[runIndex];
-    if (run?.kind !== "field") continue;
-    fields.set(run, {
-      measured,
-      from: measured.type === "fixed" ? (measured.piece?.from ?? 0) : 0,
-      layout: !isBlank && isFieldLaidOutAsText(run, measured) ? "text" : "box",
-    });
+    if (run?.kind === "field") {
+      fields.set(run, text);
+    }
   }
   return fields;
-};
-
-/** A field's whole settled text, unless it wraps: a blank one never does. */
-const wholeTextOf = (
-  measured: MeasuredFieldText | undefined,
-  run: FieldRun,
-): string | undefined => {
-  if (measured === undefined) return run.fallback;
-  return measured.type === "fixed" && measured.piece === undefined
-    ? measured.text
-    : undefined;
-};
-
-/** The piece of its text a line shows of a field that wraps. */
-export const shownFieldPiece = (
-  run: FieldRun,
-  fields: LineFieldText | undefined,
-) => {
-  const measured = fields?.get(run)?.measured;
-  return measured?.type === "fixed" ? measured.piece : undefined;
 };
 
 const NO_BOOKMARK_PAGES: FieldContext["bookmarkPages"] = new Map();
@@ -165,7 +125,7 @@ export const paintedFieldText = (
   fields: LineFieldText | undefined,
   page: PageFieldContext,
 ): string => {
-  const measured = fields?.get(run)?.measured;
+  const measured = fields?.get(run);
   if (measured === undefined) {
     return run.fallback ?? "";
   }

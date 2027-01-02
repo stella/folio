@@ -1327,8 +1327,8 @@ export type MeasuredLine = {
  * formula or running style reference, painted on many pages: it paints its own
  * page's value and is measured at `measureText`, the widest any page shows.
  *
- * A `fixed` text that wraps gives each of its lines the piece it shows, and
- * `piece` says which; without it the text is the field's whole.
+ * `piece` marks a `fixed` text laid out as a run of text, which breaks across
+ * lines: it says what the line shows of it. Without one the field is a box.
  */
 export type MeasuredFieldText =
   | {
@@ -1337,7 +1337,8 @@ export type MeasuredFieldText =
       readonly piece?: {
         /** Where the piece starts in the field's whole text. */
         readonly from: number;
-        readonly shownEnd: ShownEnd;
+        /** Absent on a line that shows the whole text. */
+        readonly shownEnd?: ShownEnd;
       };
     }
   | { readonly type: "perPage"; readonly measureText: string };

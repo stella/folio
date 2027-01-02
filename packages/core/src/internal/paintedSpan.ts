@@ -40,7 +40,9 @@ export const valueOnLine = (span: HTMLElement) => {
   const start = readPaintedStart(span);
   const painted = span
     .closest(".layout-line")
-    ?.querySelectorAll<HTMLElement>(`.${TEMPLATE_PREVIEW_RUN_CLASS}`);
+    ?.querySelectorAll<HTMLElement>(
+      `.${TEMPLATE_PREVIEW_RUN_CLASS}, [data-shown-end]`,
+    );
   const beside = Array.from(painted ?? []).filter(
     (piece) => readPaintedStart(piece) === start,
   );
