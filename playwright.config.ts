@@ -94,7 +94,8 @@ const managedConfig = defineConfig({
     {
       name: "webkit-parity",
       testDir: "./tests/parity",
-      testMatch: /host-field-focus\.spec\.ts/u,
+      testMatch:
+        /(?:host-field-focus|toolbar-overlay|side-panels|scroll-root)\.spec\.ts/u,
       use: { browserName: "webkit" },
     },
     {
