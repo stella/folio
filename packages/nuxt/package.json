@@ -59,10 +59,10 @@
   "devDependencies": {
     "@nuxt/schema": "^4.7.1",
     "prosemirror-history": "^1.5.3",
-    "prosemirror-model": "^1.25.13",
+    "prosemirror-model": "^1.26.0",
     "prosemirror-state": "^1.4.4",
     "prosemirror-tables": "^1.8.5",
-    "prosemirror-view": "^1.44.4",
+    "prosemirror-view": "^1.46.0",
     "vue": "^3.5.48"
   },
   "peerDependencies": {
