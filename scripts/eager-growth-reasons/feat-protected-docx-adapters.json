@@ -1,0 +1,5 @@
+{
+  "reason": "Both editors track cancellation from the start of each load, cancel only the load of the source taken away, resume a load that hiding interrupted, cap repeated wrong passwords, retry dynamic dialog loading in state, and include opening messages in the shared English fallback catalog.",
+  "react": { "minified": 6100, "gzip": 2750 },
+  "vue": { "minified": 5100, "gzip": 2350 }
+}

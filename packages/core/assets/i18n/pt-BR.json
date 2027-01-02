@@ -509,6 +509,18 @@
     "numberedList": "Lista numerada",
     "parseError": "O documento não pôde ser analisado. Ele pode estar corrompido ou em um formato não compatível.",
     "parseErrorTitle": "Não foi possível analisar o documento",
+    "passwordDialog": {
+      "DOCX_DECRYPTION_FAILED": "Não foi possível ler o arquivo protegido. Peça outra cópia ao remetente.",
+      "DOCX_ENCRYPTION_RESOURCE_LIMIT": "O arquivo excede os limites de abertura de documentos protegidos. Abra o arquivo no Word.",
+      "DOCX_ENCRYPTION_TIME_LIMIT": "A abertura demorou demais. Digite a senha para tentar novamente.",
+      "DOCX_ENCRYPTION_UNSUPPORTED": "Este tipo de proteção por senha não é compatível. Abra o arquivo no Word.",
+      "DOCX_LEGACY_FORMAT": "Este arquivo usa um formato antigo. Abra o arquivo no Word.",
+      "DOCX_PASSWORD_INVALID": "Senha incorreta. Tente novamente.",
+      "DOCX_PASSWORD_REQUIRED": "Você pode copiar, pesquisar e imprimir, mas não pode editar nem salvar o documento.",
+      "cancelled": "O documento não foi aberto.",
+      "password": "Senha",
+      "title": "Abrir para leitura"
+    },
     "paste": "Colar",
     "pasteUnformatted": "Colar sem formatar",
     "previousChange": "Alteração anterior",

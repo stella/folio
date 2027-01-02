@@ -509,6 +509,18 @@
     "numberedList": "Numurēts saraksts",
     "parseError": "Dokumentu neizdevās apstrādāt. Iespējams, tas ir bojāts vai neatbalstītā formātā.",
     "parseErrorTitle": "Dokumentu nevar parsēt",
+    "passwordDialog": {
+      "DOCX_DECRYPTION_FAILED": "Neizdevās nolasīt aizsargāto failu. Lūdziet sūtītājam citu kopiju.",
+      "DOCX_ENCRYPTION_RESOURCE_LIMIT": "Fails pārsniedz aizsargātu dokumentu atvēršanas ierobežojumus. Atveriet failu programmā Word.",
+      "DOCX_ENCRYPTION_TIME_LIMIT": "Atvēršana aizņēma pārāk ilgu laiku. Lai mēģinātu vēlreiz, ievadiet paroli.",
+      "DOCX_ENCRYPTION_UNSUPPORTED": "Šis paroles aizsardzības veids netiek atbalstīts. Atveriet failu programmā Word.",
+      "DOCX_LEGACY_FORMAT": "Šis ir vecāks faila formāts. Atveriet failu programmā Word.",
+      "DOCX_PASSWORD_INVALID": "Nepareiza parole. Mēģiniet vēlreiz.",
+      "DOCX_PASSWORD_REQUIRED": "Varat kopēt, meklēt un drukāt, bet nevarat rediģēt vai saglabāt šo dokumentu.",
+      "cancelled": "Dokuments netika atvērts.",
+      "password": "Parole",
+      "title": "Atvērt lasīšanai"
+    },
     "paste": "Ielīmēt",
     "pasteUnformatted": "Ielīmēt bez formatējuma",
     "previousChange": "Iepriekšējā izmaiņa",

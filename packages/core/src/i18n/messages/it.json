@@ -509,6 +509,18 @@
     "numberedList": "Elenco numerato",
     "parseError": "Impossibile elaborare il documento. Potrebbe essere danneggiato o in un formato non supportato.",
     "parseErrorTitle": "Impossibile analizzare il documento",
+    "passwordDialog": {
+      "DOCX_DECRYPTION_FAILED": "Impossibile leggere il file protetto. Chiedi un’altra copia al mittente.",
+      "DOCX_ENCRYPTION_RESOURCE_LIMIT": "Il file supera i limiti per l’apertura dei documenti protetti. Apri il file in Word.",
+      "DOCX_ENCRYPTION_TIME_LIMIT": "L’apertura ha richiesto troppo tempo. Inserisci la password per riprovare.",
+      "DOCX_ENCRYPTION_UNSUPPORTED": "Questo tipo di protezione con password non è supportato. Apri il file in Word.",
+      "DOCX_LEGACY_FORMAT": "Il file è in un formato precedente. Apri il file in Word.",
+      "DOCX_PASSWORD_INVALID": "Password errata. Riprova.",
+      "DOCX_PASSWORD_REQUIRED": "Puoi copiare, cercare e stampare, ma non puoi modificare né salvare il documento.",
+      "cancelled": "Documento non aperto.",
+      "password": "Password del documento",
+      "title": "Apri in sola lettura"
+    },
     "paste": "Incolla",
     "pasteUnformatted": "Incolla senza formattazione",
     "previousChange": "Modifica precedente",

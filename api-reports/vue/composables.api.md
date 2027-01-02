@@ -52,6 +52,7 @@ import { PreparePrint } from '@stll/folio-core/controller/preparePrint';
 import { ReadonlyDocument } from '@stll/folio-core/types/documentModel';
 import { Ref } from 'vue';
 import { ReplaceAllSummary } from '@stll/folio-core/utils/findReplace';
+import { RequestPassword } from '@stll/folio-core/docx/passwordLoad';
 import { runsToClipboardContent } from '@stll/folio-core/utils/clipboard';
 import { ShallowRef } from 'vue';
 import { TemplateSlashMenuKeyAction } from '@stll/folio-core/prosemirror/plugins/templateSlashMenu';
@@ -152,6 +153,7 @@ export type UseDocxEditorOptions = {
     showMarginGuides?: MaybeRefOrGetter<boolean | undefined>;
     marginGuideColor?: MaybeRefOrGetter<string | undefined>;
     password?: MaybeRefOrGetter<string | undefined>;
+    requestPassword?: RequestPassword | undefined;
     editorMode?: MaybeRefOrGetter<"editing" | "suggesting" | "viewing">;
     author?: MaybeRefOrGetter<string>;
     externalPlugins?: readonly Plugin_2[];
@@ -208,6 +210,8 @@ export type UseDocxEditorReturn = {
     syncCoordinator: LayoutSelectionGate;
     loadBuffer: (buffer: DocxInput) => Promise<void>;
     loadDocument: (doc: Document_2) => void;
+    cancelLoad: () => void;
+    loadCancelled: Ref<boolean>;
     save: (options?: FolioSaveOptions) => Promise<Blob | null>;
     getDocument: () => Document_2 | null;
     readDocument: () => ReadonlyDocument | null;

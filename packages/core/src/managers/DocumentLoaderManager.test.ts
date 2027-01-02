@@ -8,13 +8,17 @@ import {
   validateOpsDocument,
 } from "@stll/docx-core/ops";
 
+import { openFixtureWithFixedClock } from "../../../../test/passwordRetries";
 import {
   CanonicalDocxInputError,
   prepareCanonicalDocumentInput,
   prepareCanonicalDocxInput,
 } from "../docx/canonicalSessionInput";
 import { compoundFileWithoutPackage } from "../docx/encryption/__tests__/compoundFiles";
-import { LEGACY_CONTAINER_MESSAGE } from "../docx/encryption/errors";
+import {
+  DocxEncryptionError,
+  LEGACY_CONTAINER_MESSAGE,
+} from "../docx/encryption/errors";
 import { getParagraphText } from "../docx/paragraphParser";
 import { parseDocx } from "../docx/parser";
 import { createDocx } from "../docx/rezip";
@@ -100,8 +104,7 @@ describe("DocumentLoaderManager", () => {
     {
       name: "encrypted package",
       bytes: () => new Uint8Array(readFileSync(ENCRYPTED_FIXTURE_PATH)),
-      message:
-        "Password-protected documents are unavailable in the experimental canonical session.",
+      message: "A password is required to open this document.",
     },
     {
       name: "legacy container",
@@ -115,7 +118,10 @@ describe("DocumentLoaderManager", () => {
       [undefined, "provided-password"].map((password) => ({
         name,
         bytes,
-        message,
+        message:
+          name === "encrypted package" && password
+            ? "The password is incorrect."
+            : message,
         password,
       })),
     ),
@@ -125,16 +131,19 @@ describe("DocumentLoaderManager", () => {
       const { callbacks, recorded } = makeCallbacks();
       callbacks.getExperimentalSession = () => "canonical";
       const manager = new DocumentLoaderManager(callbacks);
-      await manager.loadBuffer(bytes(), { password });
+      await openFixtureWithFixedClock(() =>
+        manager.loadBuffer(bytes(), { password }),
+      );
       expect(recorded.history.state).toBeNull();
       expect(recorded.errors).toHaveLength(1);
-      expect(recorded.errors.at(0)).toBeInstanceOf(CanonicalDocxInputError);
+      expect(recorded.errors.at(0)).toBeInstanceOf(DocxEncryptionError);
       expect(recorded.errors.at(0)?.message).toBe(message);
       expect(recorded.loadStates.at(-1)).toEqual({
         status: "error",
         message: recorded.errors.at(0)?.message,
       });
     },
+    120000,
   );
 
   test("canonical ZIP normalization failures preserve the typed error and cause", async () => {
@@ -284,5 +293,64 @@ describe("DocumentLoaderManager", () => {
     expect(recorded.history.state).toBe(parsed);
     expect(recorded.identities).toHaveLength(1);
     expect(recorded.loadStates.at(-1)).toEqual({ status: "ready" });
+  });
+
+  test("requestPassword returning undefined cancels instead of looping", async () => {
+    const { callbacks, recorded } = makeCallbacks();
+    let calls = 0;
+    callbacks.requestPassword = (() => {
+      calls += 1;
+      if (calls > 2) return null;
+      return undefined;
+    }) as unknown as DocumentLoaderCallbacks["requestPassword"];
+    const manager = new DocumentLoaderManager(callbacks);
+    await manager.loadBuffer(
+      new Uint8Array(readFileSync(ENCRYPTED_FIXTURE_PATH)),
+    );
+    expect(calls).toBe(1);
+    expect(recorded.errors).toEqual([]);
+    expect(recorded.loadStates.at(-1)).toEqual({ status: "ready" });
+  });
+
+  test("withdrawing a source cancels its own load only", async () => {
+    const { callbacks, recorded } = makeCallbacks();
+    const manager = new DocumentLoaderManager(callbacks);
+    const first = await createDocx(createEmptyDocument({ initialText: "1" }));
+    const second = await createDocx(createEmptyDocument({ initialText: "2" }));
+    const withdrawn = manager.loadBuffer(first);
+    expect(manager.withdrawSource(first)).toBe(true);
+    expect(recorded.loadStates.at(-1)).toEqual({ status: "ready" });
+    await withdrawn;
+    expect(recorded.history.state).toBeNull();
+
+    const current = manager.loadBuffer(second);
+    expect(manager.withdrawSource(first)).toBe(false);
+    await current;
+    expect(recorded.identities).toHaveLength(1);
+    expect(recorded.errors).toEqual([]);
+  });
+
+  test("withdrawing a source that waits for its password leaves no error behind", async () => {
+    const { callbacks, recorded } = makeCallbacks();
+    const manager = new DocumentLoaderManager(callbacks);
+    const locked = new Uint8Array(readFileSync(ENCRYPTED_FIXTURE_PATH));
+    await manager.loadBuffer(locked);
+    expect(recorded.loadStates.at(-1)?.status).toBe("error");
+    expect(manager.withdrawSource(locked)).toBe(true);
+    expect(recorded.loadStates.at(-1)).toEqual({ status: "ready" });
+    expect(manager.passwords.waiting).toBeUndefined();
+  });
+
+  test("a load started after an interruption replaces the interrupted one", async () => {
+    const { callbacks, recorded } = makeCallbacks();
+    const manager = new DocumentLoaderManager(callbacks);
+    const bytes = await createDocx(createEmptyDocument({ initialText: "1" }));
+    const stopped = manager.loadBuffer(bytes);
+    manager.interruptLoad();
+    await stopped;
+    const replacement = createEmptyDocument({ initialText: "2" });
+    manager.loadParsedDocument(replacement);
+    expect(manager.resumeLoad({})).toBe(false);
+    expect(recorded.history.state).toBe(replacement);
   });
 });

@@ -73,6 +73,7 @@
       "plugins",
       "preserveDocumentWhileLoading",
       "readOnly",
+      "requestPassword",
       "reviewDisplayMode",
       "showCommentHighlights",
       "rulerUnit",

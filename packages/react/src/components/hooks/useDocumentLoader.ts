@@ -24,6 +24,7 @@ import type {
 import type { Document } from "@stll/folio-core/types/document";
 import type { ReadonlyDocument } from "@stll/folio-core/types/documentModel";
 import { getDocumentLoadSource } from "@stll/folio-core/utils/documentLoaderBehavior";
+import type { DocumentLoadSource } from "@stll/folio-core/utils/documentLoaderBehavior";
 import type { DocxInput } from "@stll/folio-core/utils/docxInput";
 
 import type { UseHistoryReturn } from "../../hooks/useHistory";
@@ -44,6 +45,9 @@ type UseDocumentLoaderParams = {
   initialDocument: Document | null | undefined;
   /** Password for Agile-encrypted .docx files (Office 2010+). */
   password?: string | undefined;
+  requestPassword?:
+    import("@stll/folio-core/docx/passwordLoad").RequestPassword | undefined;
+  clearPrompt: () => void;
   /** History instance — used to reset/push document state. */
   history: UseHistoryReturn<ReadonlyDocument | null>;
   /** Called when an unrecoverable parse error occurs. */
@@ -89,6 +93,7 @@ type UseDocumentLoaderReturn = {
    * loaded document round-tripping back through state.
    */
   loadedDocumentIdentity: string;
+  manager: DocumentLoaderManager;
 };
 
 // ---------------------------------------------------------------------------
@@ -99,6 +104,8 @@ export const useDocumentLoader = ({
   documentBuffer,
   initialDocument,
   password,
+  requestPassword,
+  clearPrompt,
   history,
   onError,
   onCompatibilityChange,
@@ -139,6 +146,7 @@ export const useDocumentLoader = ({
   // Re-bind host callbacks so the manager always sees the latest closures.
   useLayoutEffect(() => {
     manager.setCallbacks({
+      requestPassword,
       history,
       onError,
       onCompatibilityChange,
@@ -149,6 +157,7 @@ export const useDocumentLoader = ({
     });
   }, [
     manager,
+    requestPassword,
     history,
     onError,
     onCompatibilityChange,
@@ -157,13 +166,10 @@ export const useDocumentLoader = ({
     setDocumentLoadState,
   ]);
 
-  type CommittedSourceOptions = {
-    source: ReturnType<typeof getDocumentLoadSource>;
-    loadPassword: typeof password;
-  };
   const loadCommittedSource = useEffectEvent(
-    ({ source, loadPassword }: CommittedSourceOptions) => {
+    (source: Exclude<DocumentLoadSource, { type: "none" }>) => {
       manager.setCallbacks({
+        requestPassword,
         history,
         onError,
         onCompatibilityChange,
@@ -172,41 +178,66 @@ export const useDocumentLoader = ({
         setDocumentLoadState,
         setLoadedDocumentIdentity,
       });
-      if (source.type === "none") {
-        return;
-      }
-
+      clearPrompt();
       if (source.type === "parsed-document") {
         api.loadParsedDocument(source.document);
         return;
       }
 
-      void api.loadBuffer(source.buffer, { password: loadPassword });
+      void api.loadBuffer(source.buffer, { password });
     },
   );
+  // Only the source taken away stops opening: a load through the ref is the
+  // host's own, and may have started before this effect.
+  const withdrawSource = useEffectEvent((source: DocumentLoadSource) => {
+    if (source.type === "none") return;
+    const withdrawn =
+      source.type === "buffer" ? source.buffer : source.document;
+    if (manager.withdrawSource(withdrawn)) clearPrompt();
+  });
+  const resumeLoad = useEffectEvent(() => {
+    const isResumed = manager.resumeLoad({ password });
+    if (isResumed) clearPrompt();
+    return isResumed;
+  });
   // An editor hidden and shown again runs this effect again for the document
   // it already shows, whose edits another load would drop.
   const isReopened = useEffectEvent(() => isReopenedWhenShown);
   const committedSourceRef = useRef<Pick<
     UseDocumentLoaderParams,
-    "documentBuffer" | "initialDocument" | "password"
+    "documentBuffer" | "initialDocument"
   > | null>(null);
   useEffect(() => {
     const committed = committedSourceRef.current;
+    const isResumed = resumeLoad();
     if (
       committed !== null &&
-      !isReopened() &&
+      (isResumed || !isReopened()) &&
       committed.documentBuffer === documentBuffer &&
-      committed.initialDocument === initialDocument &&
-      committed.password === password
+      committed.initialDocument === initialDocument
     )
       return;
-    committedSourceRef.current = { documentBuffer, initialDocument, password };
-    loadCommittedSource({
-      source: getDocumentLoadSource({ documentBuffer, initialDocument }),
-      loadPassword: password,
-    });
-  }, [documentBuffer, initialDocument, password]);
+    committedSourceRef.current = { documentBuffer, initialDocument };
+    const source = getDocumentLoadSource({ documentBuffer, initialDocument });
+    if (source.type !== "none") loadCommittedSource(source);
+    else if (committed !== null)
+      withdrawSource(getDocumentLoadSource(committed));
+  }, [documentBuffer, initialDocument]);
+  // Hiding the editor and unmounting it both end here; shown again, the
+  // effect above goes on with whichever load was running.
+  useEffect(() => () => manager.interruptLoad(), [manager]);
+
+  const clearPromptOnPasswordRetry = useEffectEvent(clearPrompt);
+  // A simultaneous source change starts its own load before this retry.
+  useEffect(() => {
+    if (password === undefined) return;
+    const { update, waiting } = manager.passwords;
+    if (update) update(password);
+    else if (waiting) {
+      clearPromptOnPasswordRetry();
+      void manager.loadBuffer(waiting, { password });
+    }
+  }, [manager, password]);
 
   // A saved baseline belongs to this load; internal edits must not replace it.
   useEffect(() => {
@@ -222,6 +253,7 @@ export const useDocumentLoader = ({
 
   return {
     loadBuffer: api.loadBuffer,
+    manager,
     loadParsedDocument: api.loadParsedDocument,
     openedSource: api.openedSource,
     heldUnreferencedNotes: api.heldUnreferencedNotes,

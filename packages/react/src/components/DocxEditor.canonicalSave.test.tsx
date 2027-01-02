@@ -4,11 +4,12 @@ import { itemAt } from "../../../../test/itemAt";
 
 GlobalRegistrator.register();
 
-import { act, createRef } from "react";
+import { act, Activity, createRef } from "react";
 import { createRoot } from "react-dom/client";
 
 import { panic } from "better-result";
 import { afterAll, expect, spyOn, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import { TextSelection } from "prosemirror-state";
 import { IntlProvider } from "use-intl";
 
@@ -23,6 +24,7 @@ import { parseDocx } from "@stll/folio-core/docx/parser";
 import { createDocx, validateDocx } from "@stll/folio-core/docx/rezip";
 import type { SaveDiagnostic } from "@stll/folio-core/docx/saveDiagnostics";
 import { getFolioMessages } from "@stll/folio-core/i18n/messages";
+import { AutoSaveManager } from "@stll/folio-core/managers/AutoSaveManager";
 import { toProseDoc } from "@stll/folio-core/prosemirror/conversion/toProseDoc";
 import { paragraphChangeTrackerKey } from "@stll/folio-core/prosemirror/paragraphChangeTrackerMeta";
 import type { Comment } from "@stll/folio-core/types/content";
@@ -40,6 +42,16 @@ import {
   canonicalSaveParagraphXml,
   canonicalSaveSequence,
 } from "../../../../test/canonicalSaveSequence";
+import {
+  checkDecryptionChunkFailure,
+  checkPasswordNoLeakage,
+  checkPasswordPreservesEditingState,
+  checkPasswordRetries,
+  checkRepeatedWrongPasswordCap,
+  checkRepeatingWrongPasswordStopsOnSourceChange,
+  delayedPasswordFixture,
+  openFixtureWithFixedClock,
+} from "../../../../test/passwordRetries";
 import { propertyTestTimeout } from "../../../../test/property-testing";
 import { reviewDifferences } from "../../../../test/reviewDifferences";
 import {
@@ -77,6 +89,131 @@ const createHostMutationObserver = () => {
     },
   };
 };
+
+const createSaveObserver = () => {
+  const errors: Error[] = [];
+  let saves = 0;
+  return {
+    errors,
+    onError: (error: Error) => errors.push(error),
+    onSave: () => {
+      saves++;
+    },
+    get saves() {
+      return saves;
+    },
+  };
+};
+
+test("password changes retry only the waiting source", async () => {
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  const editor = createRef<DocxEditorRef>();
+  const observer = createSaveObserver();
+  try {
+    await checkPasswordRetries({
+      errors: observer.errors,
+      view: () =>
+        editor.current?.getEditor()?.getView() ?? panic("Expected body editor"),
+      render: async (buffer, password) => {
+        await act(async () =>
+          root.render(
+            <IntlProvider
+              locale="en"
+              timeZone="UTC"
+              messages={getFolioMessages("en")}
+            >
+              <DocxEditor
+                ref={editor}
+                accessibleName="Document editor"
+                documentBuffer={buffer}
+                password={password}
+                onError={observer.onError}
+                showToolbar={false}
+              />
+            </IntlProvider>,
+          ),
+        );
+      },
+      flush: async (work) => {
+        await act(work);
+        await act(async () =>
+          editor.current?.ensureEditorView({ focus: false }),
+        );
+      },
+    });
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
+
+test("password input permits reading but no save, export or autosave", async () => {
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  const editor = createRef<DocxEditorRef>();
+  const observer = createSaveObserver();
+  const key = "protected-docx-test";
+  const auto = new AutoSaveManager({ storageKey: key });
+  try {
+    const bytes = readFileSync(
+      new URL(
+        "../../../core/src/docx/encryption/fixtures/encrypted-agile-example.docx",
+        import.meta.url,
+      ),
+    );
+    await act(async () =>
+      root.render(
+        <IntlProvider
+          locale="en"
+          timeZone="UTC"
+          messages={getFolioMessages("en")}
+        >
+          <DocxEditor
+            ref={editor}
+            accessibleName="Document editor"
+            mode="editing"
+            password="Password1234_"
+            onSave={observer.onSave}
+            onError={observer.onError}
+            showToolbar={false}
+          />
+        </IntlProvider>,
+      ),
+    );
+    await openFixtureWithFixedClock(async () =>
+      act(async () => editor.current?.loadDocumentBuffer(bytes)),
+    );
+    await act(async () => editor.current?.ensureEditorView({ focus: false }));
+    const api = editor.current?.getEditor() ?? panic("Expected editor");
+    const view = api.getView() ?? panic("Expected view");
+    expect(view.editable).toBe(false);
+    expect(view.state.doc.textContent.length).toBeGreaterThan(0);
+    expect(await editor.current?.save()).toBeNull();
+    expect(await api.getDocx()).toBeNull();
+    expect(observer.saves).toBe(0);
+    const model = editor.current?.getDocument() ?? panic("Expected model");
+    auto.onDocumentChanged(model);
+    expect(auto.save()).toBe(false);
+    expect(localStorage.getItem(key)).toBeNull();
+    expect(observer.errors).toEqual([]);
+    const plain = await createDocx(
+      createEmptyDocument({ initialText: "Plain" }),
+    );
+    await act(async () => editor.current?.loadDocumentBuffer(plain));
+    await act(async () => editor.current?.ensureEditorView({ focus: false }));
+    expect(editor.current?.getEditor()?.getView()?.editable).toBe(true);
+    expect(await editor.current?.save()).not.toBeNull();
+    expect(observer.saves).toBe(1);
+  } finally {
+    auto.destroy();
+    localStorage.removeItem(key);
+    await act(async () => root.unmount());
+    container.remove();
+  }
+}, 120000);
 
 test("document history shortcuts leave canonical history to the editor", async () => {
   const container = document.createElement("div");
@@ -1780,3 +1917,844 @@ test(`React host tripwire exceptions propagate after save acknowledgement`, asyn
     container.remove();
   }
 });
+
+test.each(["cancel", "replace", "open", "host", "retry"] as const)(
+  "password opening handles %s and commits only the current result",
+  async (action) => {
+    const fixture = await delayedPasswordFixture();
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    const editor = createRef<DocxEditorRef>();
+    const observer = createSaveObserver();
+    const reasons: string[] = [];
+    const ask = ({ reason }: { reason: string }) => {
+      reasons.push(reason);
+      return fixture.secret;
+    };
+    const render = async (buffer: ArrayBuffer) => {
+      await act(async () =>
+        root.render(
+          <IntlProvider
+            locale="en"
+            timeZone="UTC"
+            messages={getFolioMessages("en")}
+          >
+            <DocxEditor
+              ref={editor}
+              accessibleName="test"
+              documentBuffer={buffer}
+              onError={observer.onError}
+              requestPassword={action === "host" ? ask : undefined}
+              showToolbar={false}
+            />
+          </IntlProvider>,
+        ),
+      );
+      if (buffer !== fixture.locked) {
+        await act(async () => {
+          await fixture.open.mock.results.at(-1)?.value;
+        });
+        await act(async () =>
+          editor.current?.ensureEditorView({ focus: false }),
+        );
+      }
+    };
+    const submit = async (value: string) => {
+      const field = container.querySelector("input[type=password]");
+      if (!(field instanceof HTMLInputElement))
+        panic("Expected password input");
+      expect(document.activeElement === field).toBe(true);
+      expect(field.value).toBe("");
+      field.value = value;
+      await act(async () => {
+        field.form?.dispatchEvent(
+          new Event("submit", { bubbles: true, cancelable: true }),
+        );
+      });
+      expect(field.value).toBe("");
+    };
+    try {
+      if (action !== "retry") await render(fixture.previous);
+      await render(fixture.locked);
+      if (action === "retry") {
+        await act(async () => {
+          container.querySelector("dialog")?.dispatchEvent(new Event("cancel"));
+        });
+        expect(container.querySelector("dialog")).toBeNull();
+        expect(container.textContent).toContain("Document not opened.");
+        await act(async () => {
+          container.querySelector("button")?.click();
+        });
+      }
+      if (action === "host") {
+        expect(container.querySelector("dialog")).toBeNull();
+        expect(reasons).toEqual(["required"]);
+      } else {
+        expect(container.querySelector("dialog")?.open).toBe(true);
+        await submit("wrong");
+        expect(container.querySelector("dialog")?.textContent).toContain(
+          "Incorrect password",
+        );
+        await submit("slow");
+        expect(container.querySelector("dialog")?.textContent).toContain(
+          "Opening took too long",
+        );
+        await submit(fixture.secret);
+        expect(container.querySelector("dialog")?.textContent).toContain(
+          "Loading document",
+        );
+      }
+      await fixture.started;
+      if (action === "cancel")
+        await act(async () => {
+          container
+            .querySelector("dialog button")
+            ?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+        });
+      if (action === "replace") await render(fixture.next);
+      await act(fixture.finish);
+      await act(async () => editor.current?.ensureEditorView({ focus: false }));
+      expect(container.querySelector("dialog")).toBeNull();
+      const view = editor.current?.getEditor()?.getView();
+      const expected = {
+        replace: "New document",
+        cancel: "Earlier work",
+        retry: "Previous protected file",
+        open: "Previous protected file",
+        host: "Previous protected file",
+      };
+      expect(view?.state.doc.textContent).toBe(expected[action]);
+      expect(view?.editable).toBe(action === "replace" || action === "cancel");
+      expect(JSON.stringify(observer.errors)).not.toContain(fixture.secret);
+    } finally {
+      fixture.dispose();
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  },
+  15000,
+);
+
+test.each([
+  "terminal",
+  "host",
+  "unsupported switch",
+  "locked switch",
+  "prop",
+  "imperative",
+  "clear dialog",
+  "clear host",
+] as const)(
+  "password review: %s",
+  async (action) => {
+    const fixture = await delayedPasswordFixture();
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    const editor = createRef<DocxEditorRef>();
+    const observer = createSaveObserver();
+    const answer = Promise.withResolvers<string | null>();
+    const signals: AbortSignal[] = [];
+    const ask = ({ signal }: { signal: AbortSignal }) => {
+      signals.push(signal);
+      return answer.promise;
+    };
+    const render = async (buffer: ArrayBuffer, password?: string) => {
+      await act(async () =>
+        root.render(
+          <IntlProvider
+            locale="en"
+            timeZone="UTC"
+            messages={getFolioMessages("en")}
+          >
+            <DocxEditor
+              accessibleName="test"
+              ref={editor}
+              documentBuffer={action === "imperative" ? null : buffer}
+              password={password}
+              onError={observer.onError}
+              requestPassword={
+                action === "host" ||
+                action === "prop" ||
+                action === "clear host" ||
+                action === "imperative"
+                  ? ask
+                  : undefined
+              }
+              showToolbar={false}
+            />
+          </IntlProvider>,
+        ),
+      );
+    };
+    const field = () => {
+      const input = container.querySelector("input[type=password]");
+      if (!(input instanceof HTMLInputElement))
+        panic("Expected password input");
+      return input;
+    };
+    try {
+      if (action === "clear dialog" || action === "clear host") {
+        await render(fixture.locked, "wrong");
+        if (action === "clear dialog") field().value = "partially typed";
+        await render(fixture.locked);
+        if (action === "clear host") {
+          expect(signals.at(0)?.aborted).toBe(false);
+          expect(signals).toHaveLength(1);
+        } else {
+          expect(field().value).toBe("partially typed");
+          expect(container.querySelector("dialog")?.textContent).toContain(
+            "Incorrect password",
+          );
+        }
+        expect(fixture.open).toHaveBeenCalledTimes(1);
+        return;
+      }
+      if (action === "host") {
+        await render(fixture.unsupported);
+        expect(observer.errors.at(0)).toMatchObject({
+          code: "DOCX_ENCRYPTION_UNSUPPORTED",
+        });
+        expect(signals).toHaveLength(0);
+        expect(container.querySelector("dialog") === null).toBe(true);
+        expect(container.textContent).toContain("Cannot open this file");
+        return;
+      }
+      await render(
+        action === "unsupported switch" ? fixture.unsupported : fixture.locked,
+      );
+      if (action === "imperative") {
+        await act(async () => {
+          void editor.current?.loadDocumentBuffer(fixture.locked);
+        });
+      }
+      if (action === "prop" || action === "imperative") {
+        expect(signals).toHaveLength(1);
+        await render(fixture.locked, fixture.secret);
+        expect(signals.at(0)?.aborted).toBe(true);
+        await fixture.started;
+        await act(async () => {
+          answer.resolve("wrong");
+          await fixture.finish();
+          await fixture.open.mock.results.at(-1)?.value;
+        });
+        expect(fixture.open).toHaveBeenCalledTimes(2);
+        expect(observer.errors).toEqual([]);
+        expect(container.querySelector("dialog") === null).toBe(true);
+        return;
+      }
+      if (action === "locked switch") field().value = "discard me";
+      if (action !== "terminal") await render(fixture.other);
+      const input = field();
+      expect(input.value).toBe("");
+      input.value = "over-limit";
+      await act(async () => {
+        input.form?.dispatchEvent(
+          new Event("submit", { bubbles: true, cancelable: true }),
+        );
+      });
+      if (action !== "terminal") {
+        expect(fixture.open.mock.calls.at(-1)?.[0] === fixture.other).toBe(
+          true,
+        );
+        return;
+      }
+      const dialog = container.querySelector("dialog");
+      expect(dialog?.textContent).toContain("exceeds the limits");
+      expect(dialog?.querySelectorAll("input")).toHaveLength(0);
+      expect(
+        Array.from(
+          dialog?.querySelectorAll("button") ?? [],
+          (button) => button.textContent,
+        ),
+      ).toEqual(["Close"]);
+    } finally {
+      answer.resolve(null);
+      fixture.dispose();
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  },
+  15000,
+);
+
+test("password never appears in logs, errors, storage, or room messages", async () => {
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  const observer = createSaveObserver();
+  try {
+    await checkPasswordNoLeakage({
+      errors: observer.errors,
+      flush: (work) => act(work),
+      render: async (buffer, options) => {
+        await act(async () => {
+          root.render(
+            <IntlProvider
+              locale="en"
+              timeZone="UTC"
+              messages={getFolioMessages("en")}
+            >
+              <DocxEditor
+                accessibleName="Document editor"
+                documentBuffer={buffer}
+                password={options?.password}
+                requestPassword={options?.requestPassword}
+                onError={observer.onError}
+                showToolbar={false}
+              />
+            </IntlProvider>,
+          );
+        });
+      },
+    });
+    // Also exercise typing into the built-in PasswordDialog input.
+    const fixture = await delayedPasswordFixture();
+    const captured: string[] = [];
+    const origLog = console.log;
+    const origWarn = console.warn;
+    const origError = console.error;
+    console.log = (...args: unknown[]) =>
+      captured.push(args.map(String).join(" "));
+    console.warn = (...args: unknown[]) =>
+      captured.push(args.map(String).join(" "));
+    console.error = (...args: unknown[]) =>
+      captured.push(args.map(String).join(" "));
+    try {
+      await act(async () => {
+        root.render(
+          <IntlProvider
+            locale="en"
+            timeZone="UTC"
+            messages={getFolioMessages("en")}
+          >
+            <DocxEditor
+              key="dialog-leak"
+              accessibleName="Document editor"
+              documentBuffer={fixture.locked}
+              onError={observer.onError}
+              showToolbar={false}
+            />
+          </IntlProvider>,
+        );
+      });
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 30));
+      });
+      const typedWrong = "TypedDialogWrong_9f2a!";
+      const input = container.querySelector<HTMLInputElement>("dialog input");
+      expect(input).not.toBeNull();
+      if (input) {
+        input.value = typedWrong;
+        await act(async () => {
+          input.form?.dispatchEvent(
+            new Event("submit", { bubbles: true, cancelable: true }),
+          );
+        });
+      }
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 30));
+      });
+      const blob = JSON.stringify({
+        captured,
+        errors: observer.errors.map((e) => [e.message, e.stack]),
+        html: container.innerHTML,
+      });
+      expect(blob).not.toContain(typedWrong);
+    } finally {
+      console.log = origLog;
+      console.warn = origWarn;
+      console.error = origError;
+      fixture.dispose();
+    }
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+}, 15000);
+
+test("wrong password, cancel, and file change preserve unsaved typing, selection, and undo", async () => {
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  const editor = createRef<DocxEditorRef>();
+  try {
+    await checkPasswordPreservesEditingState({
+      flush: async (work) => {
+        await act(work);
+        await act(async () =>
+          editor.current?.ensureEditorView({ focus: false }),
+        );
+      },
+      render: async (buffer, options) => {
+        await act(async () => {
+          root.render(
+            <IntlProvider
+              locale="en"
+              timeZone="UTC"
+              messages={getFolioMessages("en")}
+            >
+              <DocxEditor
+                ref={editor}
+                accessibleName="Document editor"
+                documentBuffer={buffer}
+                password={options?.password}
+                requestPassword={options?.requestPassword}
+                showToolbar={false}
+              />
+            </IntlProvider>,
+          );
+        });
+      },
+      view: () =>
+        editor.current?.getEditor()?.getView() ?? panic("Expected editor view"),
+      undo: async () => {
+        await act(async () => {
+          editor.current?.getEditor()?.undo();
+        });
+      },
+    });
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+}, 15000);
+
+test("repeating wrong password callback stops immediately on a new source", async () => {
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  const editor = createRef<DocxEditorRef>();
+  try {
+    await checkRepeatingWrongPasswordStopsOnSourceChange({
+      flush: async (work) => {
+        await act(work);
+        await act(async () =>
+          editor.current?.ensureEditorView({ focus: false }),
+        );
+      },
+      render: async (buffer, options) => {
+        await act(async () => {
+          root.render(
+            <IntlProvider
+              locale="en"
+              timeZone="UTC"
+              messages={getFolioMessages("en")}
+            >
+              <DocxEditor
+                ref={editor}
+                accessibleName="Document editor"
+                documentBuffer={buffer}
+                password={options?.password}
+                requestPassword={options?.requestPassword}
+                showToolbar={false}
+              />
+            </IntlProvider>,
+          );
+        });
+      },
+      view: () =>
+        editor.current?.getEditor()?.getView() ?? panic("Expected editor view"),
+    });
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+}, 15000);
+
+test("corrupt plain file shows error view even when a protected document is open", async () => {
+  const fixture = await delayedPasswordFixture();
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  const observer = createSaveObserver();
+  const corrupt = new ArrayBuffer(4);
+  const render = async (buffer: ArrayBuffer, password?: string) => {
+    await act(async () => {
+      root.render(
+        <IntlProvider
+          locale="en"
+          timeZone="UTC"
+          messages={getFolioMessages("en")}
+        >
+          <DocxEditor
+            accessibleName="Document editor"
+            documentBuffer={buffer}
+            password={password}
+            onError={observer.onError}
+            showToolbar={false}
+          />
+        </IntlProvider>,
+      );
+    });
+  };
+  try {
+    await render(fixture.locked, fixture.secret);
+    await fixture.started;
+    await act(fixture.finish);
+    await render(corrupt);
+    await act(async () => {
+      await fixture.open.mock.results.at(-1)?.value;
+    });
+    expect(observer.errors).toHaveLength(1);
+    expect(container.textContent).toContain(observer.errors[0]?.message ?? "");
+    expect(container.textContent).not.toContain("Previous protected file");
+  } finally {
+    fixture.dispose();
+    await act(async () => root.unmount());
+    container.remove();
+  }
+}, 15000);
+
+test("two editors on one page: cancelling a password prompt in one leaves the other untouched", async () => {
+  const fixture = await delayedPasswordFixture();
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  const editorA = createRef<DocxEditorRef>();
+  const editorB = createRef<DocxEditorRef>();
+  const plainA = fixture.previous;
+  const plainB = fixture.next;
+  const signalsB: AbortSignal[] = [];
+  const answerB = Promise.withResolvers<string | null>();
+  const promptedB = Promise.withResolvers<void>();
+  const prompts = {
+    a: () => null,
+    b: ({ signal }: { signal: AbortSignal }) => {
+      signalsB.push(signal);
+      promptedB.resolve();
+      return answerB.promise;
+    },
+  };
+  const renderPair = async (bufA: ArrayBuffer, bufB: ArrayBuffer) => {
+    await act(async () => {
+      root.render(
+        <IntlProvider
+          locale="en"
+          timeZone="UTC"
+          messages={getFolioMessages("en")}
+        >
+          <DocxEditor
+            ref={editorA}
+            accessibleName="Editor A"
+            documentBuffer={bufA}
+            requestPassword={prompts.a}
+            showToolbar={false}
+          />
+          <DocxEditor
+            ref={editorB}
+            accessibleName="Editor B"
+            documentBuffer={bufB}
+            requestPassword={prompts.b}
+            showToolbar={false}
+          />
+        </IntlProvider>,
+      );
+    });
+    await act(async () => {
+      await Promise.all(fixture.open.mock.results.map(({ value }) => value));
+    });
+    await act(async () => {
+      editorA.current?.ensureEditorView({ focus: false });
+      editorB.current?.ensureEditorView({ focus: false });
+    });
+  };
+  try {
+    await renderPair(plainA, plainB);
+    expect(editorA.current?.getEditor()?.getView()?.state.doc.textContent).toBe(
+      "Earlier work",
+    );
+    expect(editorB.current?.getEditor()?.getView()?.state.doc.textContent).toBe(
+      "New document",
+    );
+    await renderPair(fixture.locked, fixture.other);
+    await promptedB.promise;
+    // Editor A cancelled immediately; Editor B's prompt is still active and untouched.
+    expect(editorA.current?.getEditor()?.getView()?.state.doc.textContent).toBe(
+      "Earlier work",
+    );
+    expect(signalsB.at(0)?.aborted).toBe(false);
+    expect(editorB.current?.getEditor()?.getView()?.state.doc.textContent).toBe(
+      "New document",
+    );
+  } finally {
+    answerB.resolve(null);
+    fixture.dispose();
+    await act(async () => root.unmount());
+    container.remove();
+  }
+}, 15000);
+
+test("same wrong password stops after 5 repeated attempts and a different password resets the count", async () => {
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  const observer = createSaveObserver();
+  try {
+    await checkRepeatedWrongPasswordCap({
+      errors: observer.errors,
+      flush: (work) => act(work),
+      render: async (buffer, options) => {
+        await act(async () => {
+          root.render(
+            <IntlProvider
+              locale="en"
+              timeZone="UTC"
+              messages={getFolioMessages("en")}
+            >
+              <DocxEditor
+                accessibleName="Document editor"
+                documentBuffer={buffer}
+                password={options?.password}
+                requestPassword={options?.requestPassword}
+                onError={observer.onError}
+                showToolbar={false}
+              />
+            </IntlProvider>,
+          );
+        });
+      },
+    });
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+}, 15000);
+
+test("decryption failure keeps open document and reports DECRYPTION_FAILED", async () => {
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  const editor = createRef<DocxEditorRef>();
+  const observer = createSaveObserver();
+  try {
+    await checkDecryptionChunkFailure({
+      errors: observer.errors,
+      flush: async (work) => {
+        await act(work);
+        await act(async () =>
+          editor.current?.ensureEditorView({ focus: false }),
+        );
+      },
+      render: async (buffer, options) => {
+        await act(async () => {
+          root.render(
+            <IntlProvider
+              locale="en"
+              timeZone="UTC"
+              messages={getFolioMessages("en")}
+            >
+              <DocxEditor
+                ref={editor}
+                accessibleName="Document editor"
+                documentBuffer={buffer}
+                requestPassword={options?.requestPassword}
+                onError={observer.onError}
+                showToolbar={false}
+              />
+            </IntlProvider>,
+          );
+        });
+      },
+      view: () =>
+        editor.current?.getEditor()?.getView() ?? panic("Expected editor view"),
+    });
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+}, 15000);
+
+test("Activity hide/show during swap loads plain B and keeps password field for protected B", async () => {
+  const fixture = await delayedPasswordFixture();
+  const realOpen = fixture.open.getMockImplementation();
+  if (!realOpen) throw new Error("Expected open mock implementation");
+  const settle = () =>
+    act(async () => {
+      for (let i = 0; i < 15; i += 1)
+        await new Promise((r) => setTimeout(r, 10));
+    });
+  const mount = () => {
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    const editor = createRef<DocxEditorRef>();
+    const render = (
+      buffer: ArrayBuffer | null,
+      mode: "visible" | "hidden" = "visible",
+    ) =>
+      act(async () => {
+        root.render(
+          <IntlProvider
+            locale="en"
+            timeZone="UTC"
+            messages={getFolioMessages("en")}
+          >
+            <Activity mode={mode}>
+              <DocxEditor
+                ref={editor}
+                accessibleName="Document editor"
+                documentBuffer={buffer}
+                showToolbar={false}
+              />
+            </Activity>
+          </IntlProvider>,
+        );
+      });
+    const text = async () => {
+      await act(async () => {
+        editor.current?.ensureEditorView({ focus: false });
+      });
+      return editor.current?.getEditor()?.getView()?.state.doc.textContent;
+    };
+    const done = async () => {
+      await act(async () => root.unmount());
+      container.remove();
+    };
+    return { container, render, text, done };
+  };
+  try {
+    // Plain A -> plain B interrupted by Activity hide/show before B finishes
+    const gate = Promise.withResolvers<void>();
+    fixture.open.mockImplementation(async (input, opts) => {
+      if (input === fixture.next) await gate.promise;
+      return realOpen(input, opts);
+    });
+    const plain = mount();
+    try {
+      await plain.render(fixture.previous);
+      await settle();
+      expect(await plain.text()).toBe("Earlier work");
+      await plain.render(fixture.next);
+      await plain.render(fixture.next, "hidden");
+      await plain.render(fixture.next, "visible");
+      gate.resolve();
+      await settle();
+      expect(await plain.text()).toBe("New document");
+    } finally {
+      await plain.done();
+    }
+
+    // Plain A -> protected B interrupted by Activity hide/show while dialog waits
+    fixture.open.mockImplementation(realOpen);
+    const locked = mount();
+    try {
+      await locked.render(fixture.previous);
+      await settle();
+      await locked.render(fixture.locked);
+      await settle();
+      expect(locked.container.querySelector("dialog input")).not.toBeNull();
+      await locked.render(fixture.locked, "hidden");
+      await locked.render(fixture.locked, "visible");
+      await settle();
+      expect(locked.container.querySelector("dialog input")).not.toBeNull();
+    } finally {
+      await locked.done();
+    }
+  } finally {
+    fixture.dispose();
+  }
+}, 20000);
+
+test("new password prop while built-in dialog is open clears prompt and opens document", async () => {
+  const fixture = await delayedPasswordFixture();
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  const editor = createRef<DocxEditorRef>();
+  const render = (password?: string) =>
+    act(async () => {
+      root.render(
+        <IntlProvider
+          locale="en"
+          timeZone="UTC"
+          messages={getFolioMessages("en")}
+        >
+          <DocxEditor
+            ref={editor}
+            accessibleName="Document editor"
+            documentBuffer={fixture.locked}
+            password={password}
+            showToolbar={false}
+          />
+        </IntlProvider>,
+      );
+    });
+  try {
+    await render();
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 30));
+    });
+    expect(container.querySelector("dialog input")).not.toBeNull();
+    await render(fixture.secret);
+    await fixture.started;
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    // Prompt is cleared during decrypt (no inputless Close-only dialog).
+    expect(container.querySelector("dialog")).toBeNull();
+    await act(fixture.finish);
+    await act(async () => {
+      editor.current?.ensureEditorView({ focus: false });
+    });
+    expect(editor.current?.getEditor()?.getView()?.state.doc.textContent).toBe(
+      "Previous protected file",
+    );
+  } finally {
+    fixture.dispose();
+    await act(async () => root.unmount());
+    container.remove();
+  }
+}, 15000);
+
+test("PasswordDialog wrong password uses role=alert and wires aria-invalid and aria-describedby", async () => {
+  const fixture = await delayedPasswordFixture();
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await act(async () => {
+      root.render(
+        <IntlProvider
+          locale="en"
+          timeZone="UTC"
+          messages={getFolioMessages("en")}
+        >
+          <DocxEditor
+            accessibleName="Document editor"
+            documentBuffer={fixture.locked}
+            showToolbar={false}
+          />
+        </IntlProvider>,
+      );
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 30));
+    });
+    const input = container.querySelector<HTMLInputElement>("dialog input");
+    expect(input).not.toBeNull();
+    if (input) {
+      input.value = "wrong";
+      await act(async () => {
+        input.form?.dispatchEvent(
+          new Event("submit", { bubbles: true, cancelable: true }),
+        );
+      });
+    }
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 30));
+    });
+    const alert = container.querySelector("dialog [role='alert']");
+    const inputAfter =
+      container.querySelector<HTMLInputElement>("dialog input");
+    expect(alert?.textContent).toContain("Incorrect password");
+    expect(alert?.id).toBeTruthy();
+    expect(inputAfter?.getAttribute("aria-invalid")).toBe("true");
+    expect(inputAfter?.getAttribute("aria-describedby")).toBe(alert?.id ?? "");
+  } finally {
+    fixture.dispose();
+    await act(async () => root.unmount());
+    container.remove();
+  }
+}, 15000);

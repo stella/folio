@@ -509,6 +509,18 @@
     "numberedList": "רשימה ממוספרת",
     "parseError": "לא ניתן היה לנתח את המסמך. ייתכן שהוא פגום או בפורמט שאינו נתמך.",
     "parseErrorTitle": "לא ניתן לנתח את המסמך",
+    "passwordDialog": {
+      "DOCX_DECRYPTION_FAILED": "לא ניתן לקרוא את הקובץ המוגן. בקשו מהשולח עותק נוסף.",
+      "DOCX_ENCRYPTION_RESOURCE_LIMIT": "הקובץ חורג מהמגבלות לפתיחת מסמכים מוגנים. פתחו את הקובץ ב־Word במקום זאת.",
+      "DOCX_ENCRYPTION_TIME_LIMIT": "הפתיחה ארכה זמן רב מדי. הזינו את הסיסמה כדי לנסות שוב.",
+      "DOCX_ENCRYPTION_UNSUPPORTED": "אין תמיכה בסוג זה של הגנה באמצעות סיסמה. פתחו את הקובץ ב־Word במקום זאת.",
+      "DOCX_LEGACY_FORMAT": "זהו פורמט קובץ ישן. פתחו את הקובץ ב־Word במקום זאת.",
+      "DOCX_PASSWORD_INVALID": "הסיסמה שגויה. נסו שוב.",
+      "DOCX_PASSWORD_REQUIRED": "אפשר להעתיק, לחפש ולהדפיס, אך אי אפשר לערוך או לשמור את המסמך.",
+      "cancelled": "המסמך לא נפתח.",
+      "password": "סיסמה",
+      "title": "פתיחה לקריאה"
+    },
     "paste": "הדבק",
     "pasteUnformatted": "הדבק ללא עיצוב",
     "previousChange": "השינוי הקודם",

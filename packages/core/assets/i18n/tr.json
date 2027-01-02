@@ -509,6 +509,18 @@
     "numberedList": "Numaralı liste",
     "parseError": "Belge ayrıştırılamadı. Bozuk veya desteklenmeyen bir biçimde olabilir.",
     "parseErrorTitle": "Belge Ayrıştırılamadı",
+    "passwordDialog": {
+      "DOCX_DECRYPTION_FAILED": "Korumalı dosya okunamadı. Gönderenden başka bir kopya isteyin.",
+      "DOCX_ENCRYPTION_RESOURCE_LIMIT": "Bu dosya korumalı belgeleri açma sınırlarını aşıyor. Dosyayı Word’de açın.",
+      "DOCX_ENCRYPTION_TIME_LIMIT": "Açma işlemi çok uzun sürdü. Tekrar denemek için parolayı girin.",
+      "DOCX_ENCRYPTION_UNSUPPORTED": "Bu tür parola koruması desteklenmiyor. Dosyayı Word’de açın.",
+      "DOCX_LEGACY_FORMAT": "Bu eski bir dosya biçimidir. Dosyayı Word’de açın.",
+      "DOCX_PASSWORD_INVALID": "Parola yanlış. Tekrar deneyin.",
+      "DOCX_PASSWORD_REQUIRED": "Metin kopyalayabilir, arama yapabilir ve yazdırabilirsiniz ancak belgeyi düzenleyemez veya kaydedemezsiniz.",
+      "cancelled": "Belge açılmadı.",
+      "password": "Parola",
+      "title": "Okumak için aç"
+    },
     "paste": "Yapıştır",
     "pasteUnformatted": "Biçimlendirmeden yapıştır",
     "previousChange": "Önceki Değişiklik",

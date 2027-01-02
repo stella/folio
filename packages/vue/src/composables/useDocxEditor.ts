@@ -26,7 +26,7 @@ import type { EditorView } from "prosemirror-view";
  * `handleScrollToSelection: suppressHiddenEditorScrollToSelection` on the view,
  * so no local scroll-flag stripping is needed here.
  */
-import { onScopeDispose, ref, shallowRef, toValue, watch } from "vue";
+import { computed, onScopeDispose, ref, shallowRef, toValue, watch } from "vue";
 import type { MaybeRefOrGetter, Ref } from "vue";
 
 import type {
@@ -110,10 +110,15 @@ import {
 } from "@stll/folio-core/display-list/editor/pageRenderer";
 import {
   holdsUniqueParagraphIds,
-  openOwnedCanonicalDocx,
   prepareCanonicalDocumentInput,
 } from "@stll/folio-core/docx/canonicalSessionInput";
 import { cloneDocumentWithParagraphPropertySources } from "@stll/folio-core/docx/document-clone";
+import { DocxEncryptionError } from "@stll/folio-core/docx/encryption/errors";
+import {
+  PasswordLoad,
+  type RequestPassword,
+} from "@stll/folio-core/docx/passwordLoad";
+import { isProtectedDocument } from "@stll/folio-core/docx/protectedDocument";
 import type { FolioSelectiveSaveFlags } from "@stll/folio-core/docx/selectiveSaveFlags";
 import type { TripwireResult } from "@stll/folio-core/docx/selectiveSaveTripwire";
 import { getFootnoteText } from "@stll/folio-core/docx/storyPlainText";
@@ -180,6 +185,7 @@ import {
   VUE_LAYOUT_INPUT_KEYS,
   type VueLayoutInputKey,
 } from "./layoutInputsInternal";
+import { registerSourceWithdrawal } from "./sourceWithdrawal";
 import { useVisualLineNavigation } from "./useVisualLineNavigation";
 
 // ============================================================================
@@ -399,6 +405,7 @@ export type UseDocxEditorOptions = {
   marginGuideColor?: MaybeRefOrGetter<string | undefined>;
   /** Password for Agile-encrypted .docx files (Office 2010+). Reactive. */
   password?: MaybeRefOrGetter<string | undefined>;
+  requestPassword?: RequestPassword | undefined;
   /**
    * Editor mode. `'suggesting'` sets the canonical session's mode so typed
    * text becomes tracked changes. Reactive — flip at runtime.
@@ -556,6 +563,10 @@ export type UseDocxEditorReturn = {
   loadBuffer: (buffer: DocxInput) => Promise<void>;
   /** Load an already-parsed `Document` directly. */
   loadDocument: (doc: Document) => void;
+  /** Cancel an active or waiting document load. */
+  cancelLoad: () => void;
+  /** True when the last load ended by cancellation without an open document. */
+  loadCancelled: Ref<boolean>;
   /** Serialize the current document to a DOCX blob. */
   save: (options?: FolioSaveOptions) => Promise<Blob | null>;
   /**
@@ -604,7 +615,7 @@ export function useDocxEditor(
     hiddenHeaderFooterContainer,
     noteEditorContainer,
     pagesContainer,
-    readOnly = false,
+    readOnly: hostReadOnly = false,
     pageGap = DEFAULT_PAGE_GAP,
     pageRenderer,
     openingPreview,
@@ -648,6 +659,10 @@ export function useDocxEditor(
   // `docModel` (not `document`) so the global `document` stays reachable for the
   // FontFaceSet probe + DOM host lookups.
   const docModel = shallowRef<ReadonlyDocument | null>(null);
+  const protectedView = computed(
+    () => docModel.value !== null && isProtectedDocument(docModel.value),
+  );
+  const readOnly = computed(() => protectedView.value || toValue(hostReadOnly));
   /** The model's styles, for a reader that takes plain style definitions. */
   const readModelStyles = () => {
     const model = docModel.value;
@@ -665,7 +680,7 @@ export function useDocxEditor(
   const editorView = shallowRef<EditorView | null>(null);
   const editorState = shallowRef<EditorState | null>(null);
   const canonicalRoom = (): CanonicalRoomCollaboration | undefined =>
-    toValue(collaboration);
+    protectedView.value ? undefined : toValue(collaboration);
   const remoteSelections = shallowRef<HiddenProseMirrorRemoteSelection[]>([]);
   const headerFooterSelection = shallowRef<HeaderFooterSelectionState | null>(
     null,
@@ -1159,7 +1174,7 @@ export function useDocxEditor(
     deferView: () =>
       toValue(deferView) &&
       pagesContainer.value !== null &&
-      toValue(collaboration) === undefined,
+      canonicalRoom() === undefined,
     getInteractionContainer: () => toValue(interactionContainer) ?? null,
   });
 
@@ -1169,7 +1184,7 @@ export function useDocxEditor(
 
   // The room editor reports its peers' selections itself.
   watch(
-    () => toValue(collaboration),
+    () => canonicalRoom(),
     () => {
       remoteSelections.value = [];
       manager.retryViewCreation();
@@ -1385,7 +1400,7 @@ export function useDocxEditor(
     // next document, and its `v-model` would take this one back in.
     // `onUnreportedChange` has had it before.
     changeNotifiers.cancelAll();
-    const eager = !toValue(deferView) || toValue(collaboration) !== undefined;
+    const eager = !toValue(deferView) || canonicalRoom() !== undefined;
     if (eager) {
       manager.ensureView();
       syncSecondaryStoryEditors();
@@ -1450,7 +1465,7 @@ export function useDocxEditor(
       if (hiddenContainer.value && docModel.value && !manager.getView()) {
         if (
           !toValue(deferView) ||
-          toValue(collaboration) !== undefined ||
+          canonicalRoom() !== undefined ||
           manager.isViewRequested()
         ) {
           mountView();
@@ -1470,19 +1485,64 @@ export function useDocxEditor(
 
   // A load started later supersedes one still preparing its document.
   let loadGeneration = 0;
+  const loadCancelled = ref(false);
+  const prompt = new PasswordLoad();
+  // The load asked for last. An encrypted file that did not open stays
+  // "unopened": a password may still open it.
+  let lastLoad: {
+    source: DocxInput | Document;
+    status: "unopened" | "settled";
+  } | null = null;
+  function startLoad(source: DocxInput | Document): number {
+    lastLoad = { source, status: "unopened" };
+    loadCancelled.value = false;
+    parseError.value = null;
+    return (loadGeneration += 1);
+  }
+  function settleLoad(): void {
+    if (lastLoad) lastLoad.status = "settled";
+  }
+  /** The load ended without a document: the one open before, if any, stays. */
+  function settleCancelledLoad(): void {
+    settleLoad();
+    parseError.value = null;
+    isReady.value = manager.readCurrentState() !== null;
+    loadCancelled.value = !isReady.value;
+  }
+  function cancelLoad(): void {
+    prompt.cancel();
+    loadGeneration += 1;
+    if (lastLoad?.status === "unopened") settleCancelledLoad();
+  }
+  registerSourceWithdrawal(editor, (source) => {
+    if (lastLoad?.source === source) cancelLoad();
+  });
+  // A simultaneous source change starts its own load before this retry.
+  watch(
+    () => toValue(password),
+    (value) => {
+      if (value === undefined) return;
+      if (prompt.update) prompt.update(value);
+      else if (prompt.waiting) void loadBuffer(prompt.waiting);
+    },
+    { flush: "post" },
+  );
   type DocumentLoad = { generation: number; source: DocxInput | Document };
 
   async function loadBuffer(buffer: DocxInput): Promise<void> {
     if (destroyed) return;
-    const generation = (loadGeneration += 1);
-    parseError.value = null;
+    const generation = startLoad(buffer);
     isReady.value = false;
     try {
-      // The editor keeps the document to itself until it seeds a session.
-      const opened = await openOwnedCanonicalDocx(buffer, {
+      const opened = await prompt.open(buffer, {
         password: toValue(password),
+        requestPassword: options.requestPassword,
       });
       if (generation !== loadGeneration) return;
+      if (!opened) {
+        settleCancelledLoad();
+        return;
+      }
       if (opened.isErr()) throw opened.error;
       commitLoadedDocument(opened.value.document, {
         generation,
@@ -1491,7 +1551,14 @@ export function useDocxEditor(
     } catch (err) {
       if (generation !== loadGeneration) return;
       const error = err instanceof Error ? err : new Error(String(err));
-      parseError.value = error.message;
+      const isEncrypted = error instanceof DocxEncryptionError;
+      if (!isEncrypted) settleLoad();
+      if (docModel.value && isEncrypted)
+        isReady.value = manager.readCurrentState() !== null;
+      else {
+        isReady.value = false;
+        parseError.value = error.message;
+      }
       onError?.(error);
     }
   }
@@ -1503,8 +1570,8 @@ export function useDocxEditor(
     const raw = rawDocument(doc);
     // Throws on a malformed model, before it could supersede a running load.
     const hasIds = holdsUniqueParagraphIds(raw);
-    const generation = (loadGeneration += 1);
-    parseError.value = null;
+    prompt.cancel();
+    const generation = startLoad(doc);
     if (hasIds) {
       commitLoadedDocument(raw, { generation, source: doc });
       return;
@@ -1521,6 +1588,7 @@ export function useDocxEditor(
     const prepared = await prepareCanonicalDocumentInput(doc);
     if (load.generation !== loadGeneration) return;
     if (prepared.isErr()) {
+      settleLoad();
       parseError.value = prepared.error.message;
       onError?.(prepared.error);
       return;
@@ -1536,6 +1604,7 @@ export function useDocxEditor(
     // The host may have opened yet another document from there, or closed.
     if (generation !== loadGeneration) return;
     openedSource = source;
+    settleLoad();
     docModel.value = doc;
     remountForNewDocument();
   }
@@ -1555,7 +1624,7 @@ export function useDocxEditor(
   ): Promise<SerializedDocxResult | null> {
     const view = editorView.value;
     const currentDocument = docModel.value;
-    if (!view || !currentDocument) {
+    if (!view || !currentDocument || protectedView.value) {
       return null;
     }
     try {
@@ -1718,7 +1787,9 @@ export function useDocxEditor(
 
   function destroy(): void {
     destroyed = true;
+    prompt.cancel();
     loadGeneration += 1;
+    settleLoad();
     reportUnreportedChange();
     if (pagesContainer.value) {
       releaseDisplayPageResources(pagesContainer.value);
@@ -1772,6 +1843,8 @@ export function useDocxEditor(
     syncCoordinator,
     loadBuffer,
     loadDocument,
+    cancelLoad,
+    loadCancelled,
     save,
     getDocument,
     readDocument,

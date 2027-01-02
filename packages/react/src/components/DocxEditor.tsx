@@ -98,7 +98,12 @@ import {
 } from "@stll/folio-core/controller/refViewPolicy";
 import { commentThreads } from "@stll/folio-core/docx/commentThreads";
 import { cloneDocumentWithParagraphPropertySources } from "@stll/folio-core/docx/document-clone";
+import {
+  type DocxEncryptionError,
+  isDocxEncryptionError,
+} from "@stll/folio-core/docx/encryption/errors";
 import { getCachedNumberingMap } from "@stll/folio-core/docx/numberingParser";
+import { isProtectedDocument } from "@stll/folio-core/docx/protectedDocument";
 import {
   findHeaderFooterOnPage,
   headerFooterPageSelector,
@@ -333,6 +338,9 @@ type BuiltDocumentChange = {
   settles?: "later";
 };
 
+type PasswordDialogComponent =
+  (typeof import("./dialogs/PasswordDialog"))["default"];
+let loadedPasswordDialog: PasswordDialogComponent | null = null;
 const HorizontalRuler = lazy(() =>
   import("./ui/HorizontalRuler").then(({ HorizontalRuler: Ruler }) => ({
     default: Ruler,
@@ -594,6 +602,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
       accessibleName,
       documentBuffer,
       password,
+      requestPassword,
       document: initialDocument,
       onSave,
       author = "User",
@@ -622,7 +631,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
       enableWheelZoom = true,
       keyboardShortcuts = DEFAULT_KEYBOARD_SHORTCUT_SCOPE,
       hostShortcuts: hostShortcutsProp,
-      readOnly: readOnlyProp = false,
+      readOnly: hostReadOnly = false,
       reviewDisplayMode,
       showCommentHighlights = true,
       autoOpenReviewSidebar = true,
@@ -682,7 +691,20 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
     }: DocxEditorProps,
     ref,
   ) {
-    const canonicalRoom = collaboration;
+    // History hook for undo/redo - start with null document
+    const history = useDocumentHistory<ReadonlyDocument | null>(
+      initialDocument || null,
+      {
+        maxEntries: 100,
+        groupingInterval: 500,
+        enableKeyboardShortcuts: false,
+      },
+    );
+
+    const protectedView =
+      history.state !== null && isProtectedDocument(history.state);
+    const readOnlyProp = hostReadOnly || protectedView;
+    const canonicalRoom = protectedView ? undefined : collaboration;
     const pagedEditorRef = useRef<PagedEditorRef>(null);
     const [pagedEditorBinding] = useState(createPagedEditorBinding);
     const scrollContainerRef = useRef<HTMLDivElement>(null);
@@ -887,16 +909,6 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
     // Read once: the extension manager below binds the undo keys when it is built.
     const [hostShortcuts] = useState(() => hostShortcutsProp ?? []);
     const historyShortcuts = historyShortcutOwner(hostShortcuts);
-
-    // History hook for undo/redo - start with null document
-    const history = useDocumentHistory<ReadonlyDocument | null>(
-      initialDocument || null,
-      {
-        maxEntries: 100,
-        groupingInterval: 500,
-        enableKeyboardShortcuts: false,
-      },
-    );
 
     // Before the editor holds a session, a section change has nowhere to go.
     const refuseSectionChangeBeforeReady = useCallback(() => {
@@ -1722,12 +1734,20 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
     );
 
     // Document loading (parse buffer, reset UI, keep original buffer for save)
+    const [openingError, setOpeningError] = useState<DocxEncryptionError>();
     const documentLoader = useDocumentLoader({
       documentBuffer: documentBuffer ?? null,
       initialDocument: initialDocument ?? null,
       password,
+      requestPassword,
+      clearPrompt: () => setOpeningError(undefined),
       history,
-      onError,
+      onError: (error) => {
+        setOpeningError(
+          !requestPassword && isDocxEncryptionError(error) ? error : undefined,
+        );
+        onError?.(error);
+      },
       onCompatibilityChange,
       onLeaveDocument: useCallback(
         (source: DocumentSource) => {
@@ -1738,6 +1758,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
         [tellUnreported],
       ),
       onReset: useCallback(() => {
+        setOpeningError(undefined);
         const initialScroll = initialScrollRef.current;
         if (initialScroll.status === "scheduled") initialScroll.cancel();
         assignRef(initialScrollRef, { status: "waiting" });
@@ -1794,11 +1815,18 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
         canonicalRoom !== undefined || state.documentLoad.status === "error",
     });
     const {
-      loadBuffer,
+      loadBuffer: loadWithOptions,
       loadParsedDocument,
       openedSource,
       loadedDocumentIdentity,
     } = documentLoader;
+    const loadBuffer = useCallback(
+      (input: Parameters<typeof loadWithOptions>[0]) => {
+        setOpeningError(undefined);
+        return loadWithOptions(input, { password });
+      },
+      [loadWithOptions, password],
+    );
     const handleUnreportedChange = useCallback(
       (model: ReadonlyDocument) => {
         const source = openedSource();
@@ -5229,10 +5257,73 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
     // it, so its placeholder gives way to both at once.
     if (showToolbar && !readOnlyProp) preloadDefaultPrimitives(components);
 
-    // Render loading state
+    const [dialogStatus, setDialogStatus] = useState<
+      "idle" | "loaded" | "failed"
+    >(() => (loadedPasswordDialog ? "loaded" : "idle"));
+    useEffect(() => {
+      if (!openingError || loadedPasswordDialog || dialogStatus !== "idle")
+        return undefined;
+      let active = true;
+      void import("./dialogs/PasswordDialog").then(
+        ({ default: Dialog }) => {
+          loadedPasswordDialog = Dialog;
+          if (active) setDialogStatus("loaded");
+          return undefined;
+        },
+        () => {
+          if (active) setDialogStatus("failed");
+          return undefined;
+        },
+      );
+      return () => {
+        active = false;
+      };
+    }, [openingError, dialogStatus]);
+    const retryPasswordLoad = useCallback(() => {
+      setDialogStatus("idle");
+      const source = documentLoader.manager.passwords.waiting;
+      if (source) void documentLoader.manager.loadBuffer(source);
+    }, [documentLoader.manager]);
+    const closePasswordLoad = useCallback(() => {
+      documentLoader.manager.passwords.cancel();
+      setOpeningError(undefined);
+      setDialogStatus("idle");
+    }, [documentLoader.manager]);
+
+    let prompt: React.ReactNode = null;
+    const isPasswordDialogLoading =
+      Boolean(openingError) && !loadedPasswordDialog && dialogStatus === "idle";
+    if (openingError) {
+      const Dialog = loadedPasswordDialog;
+      if (Dialog) {
+        prompt = (
+          <Dialog
+            error={openingError}
+            manager={documentLoader.manager}
+            prior={!!history.state}
+          />
+        );
+      } else if (dialogStatus === "failed") {
+        prompt = (
+          <div role="alert" className="folio-root">
+            {t("loadDocumentFailedTitle")}{" "}
+            <button type="button" onClick={retryPasswordLoad}>
+              {t("tryAgain")}
+            </button>{" "}
+            <button type="button" onClick={closePasswordLoad}>
+              {t("common.closeDialog")}
+            </button>
+          </div>
+        );
+      }
+    }
+    if (prompt && !history.state) return prompt;
+    // Render loading state. An open document stays mounted while its
+    // successor still needs a password.
     if (
-      state.documentLoad.status === "loading" &&
-      (!preserveDocumentWhileLoading || !history.state)
+      (state.documentLoad.status === "loading" &&
+        (!preserveDocumentWhileLoading || !history.state)) ||
+      (isPasswordDialogLoading && !history.state)
     ) {
       return (
         <FolioUIOverridesProvider components={components}>
@@ -5290,6 +5381,10 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
                 formatPainterMode !== "off" ? "armed" : undefined
               }
             >
+              {prompt}
+              {protectedView && (
+                <div role="status">{t("readOnlyReason.hostReadOnly")}</div>
+              )}
               {/* Main content area */}
               <div
                 inert={isInitialFitPending}

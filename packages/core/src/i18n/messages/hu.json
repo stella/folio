@@ -509,6 +509,18 @@
     "numberedList": "Számozott lista",
     "parseError": "A dokumentumot nem sikerült feldolgozni. Lehet, hogy sérült, vagy nem támogatott formátumú.",
     "parseErrorTitle": "Nem lehet feldolgozni a dokumentumot",
+    "passwordDialog": {
+      "DOCX_DECRYPTION_FAILED": "A védett fájl nem olvasható. Kérjen újabb példányt a feladótól.",
+      "DOCX_ENCRYPTION_RESOURCE_LIMIT": "A fájl meghaladja a védett dokumentumok megnyitására vonatkozó korlátokat. Nyissa meg a fájlt a Wordben.",
+      "DOCX_ENCRYPTION_TIME_LIMIT": "A megnyitás túl sokáig tartott. Az újrapróbálkozáshoz adja meg a jelszót.",
+      "DOCX_ENCRYPTION_UNSUPPORTED": "Ez a jelszóvédelmi típus nem támogatott. Nyissa meg a fájlt a Wordben.",
+      "DOCX_LEGACY_FORMAT": "Ez egy régebbi fájlformátum. Nyissa meg a fájlt a Wordben.",
+      "DOCX_PASSWORD_INVALID": "Hibás jelszó. Próbálja újra.",
+      "DOCX_PASSWORD_REQUIRED": "Másolhat, kereshet és nyomtathat, de a dokumentum nem szerkeszthető és nem menthető.",
+      "cancelled": "A dokumentum nem nyílt meg.",
+      "password": "Jelszó",
+      "title": "Megnyitás olvasásra"
+    },
     "paste": "Beillesztés",
     "pasteUnformatted": "Beillesztés formázás nélkül",
     "previousChange": "Előző módosítás",

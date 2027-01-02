@@ -60,6 +60,40 @@ Every edit is a typed operation on the OOXML document model, the same one the
 headless engine and the agent tools apply. An edit the engine cannot make yet is
 refused with a notice instead of being applied partly.
 
+## Password-protected documents
+
+React asks for a password when opening an Agile-encrypted DOCX. Supply
+`requestPassword` to replace the built-in prompt entirely. With a callback,
+React opens no password dialog, even for unsupported formats or resource
+limits. Those errors go to `onError`. The current document stays open, or
+the usual error view appears if no document is open.
+
+`requestPassword({ reason, signal })` receives `"required"`, `"incorrect"` or
+`"timeout"`. Return the password or `null` to cancel, directly or in a promise.
+After `"incorrect"` or `"timeout"`, return `null` to stop instead of returning
+the same stored password again; folio stops after 5 repeated attempts with the
+same password and reports the error. A different password resets the count.
+Use the abort signal to dismiss your prompt when the source changes or the
+editor unmounts. Supplying a new password while the prompt is open aborts
+the prompt and retries with the new value. Clearing the `password` prop to
+`undefined` leaves the prompt or current attempt intact. Late answers are ignored.
+
+The editor allows **copy, search and print**. It disables editing, autosave
+and collaboration even in editing mode. Both `save()` and `getDocx()` return
+`null` because exporting a new DOCX would remove the original protection.
+The runtime `Document.editorProtection` field travels with model copies.
+Markdown and ProseMirror projections remain readable, just like copied text.
+The editor lock leaves displayed text unencrypted, so a host can rebuild a file from it.
+A plain DOCX keeps its usual editing and saving behavior.
+
+You can also supply the initial `password` prop. Clear it after opening.
+Supplying a new value retries a missing or incorrect password and leaves an
+already open document and its edits intact. In `onError`, use
+`isDocxEncryptionError(error)` from `@stll/folio-core/docx` to distinguish
+`DOCX_PASSWORD_REQUIRED`, `DOCX_PASSWORD_INVALID` and retryable
+`DOCX_ENCRYPTION_TIME_LIMIT` from unsupported formats or resource limits.
+Keep the password in memory only. Do not store it in a URL or log.
+
 ## Read-only review views
 
 ```tsx

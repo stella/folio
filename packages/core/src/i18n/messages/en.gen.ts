@@ -513,6 +513,18 @@ export const messages: FolioMessages = {
     "numberedList": "Numbered List",
     "parseError": "The document could not be parsed. It may be corrupted or in an unsupported format.",
     "parseErrorTitle": "Unable to Parse Document",
+    "passwordDialog": {
+      "DOCX_DECRYPTION_FAILED": "This protected file couldn’t be read. Ask the sender for another copy.",
+      "DOCX_ENCRYPTION_RESOURCE_LIMIT": "This file exceeds the limits for opening protected documents. Open the file in Word instead.",
+      "DOCX_ENCRYPTION_TIME_LIMIT": "Opening took too long. Enter the password to try again.",
+      "DOCX_ENCRYPTION_UNSUPPORTED": "This kind of password protection isn’t supported. Open the file in Word instead.",
+      "DOCX_LEGACY_FORMAT": "This is an older file format. Open the file in Word instead.",
+      "DOCX_PASSWORD_INVALID": "Incorrect password. Try again.",
+      "DOCX_PASSWORD_REQUIRED": "You can copy, search and print, but you can’t edit or save this document.",
+      "cancelled": "Document not opened.",
+      "password": "Password",
+      "title": "Open for reading"
+    },
     "paste": "Paste",
     "pasteUnformatted": "Paste without formatting",
     "previousChange": "Previous Change",

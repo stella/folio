@@ -52,7 +52,7 @@
       </DocxEditorMenuBar>
 
       <Toolbar
-        v-if="showToolbar"
+        v-if="showToolbar && !protectedView"
         :view="activeEditorView"
         :get-commands="getCommands"
         :state-tick="stateTick"
@@ -154,7 +154,7 @@
       </slot>
     </div>
     <div
-      v-else-if="!isReady && !hasDocumentInput"
+      v-else-if="!isReady && (!hasDocumentInput || loadCancelled)"
       class="docx-editor-vue__placeholder"
     >
       <slot name="placeholder">
@@ -579,6 +579,7 @@ import { observePanelWidth } from "@stll/folio-core/controller/observePanelWidth
 import { isReadOnlySelectionKey } from "@stll/folio-core/controller/readOnlySelection";
 import { commentThreads } from "@stll/folio-core/docx/commentThreads";
 import { inspectDocxCompatibility } from "@stll/folio-core/docx/compatibility";
+import { isProtectedDocument } from "@stll/folio-core/docx/protectedDocument";
 import { findBodyPmAnchors } from "@stll/folio-core/layout-bridge/dom/findBodyPmSpans";
 import { HIDDEN_EDITOR_WRAPPER_CLASS } from "@stll/folio-core/layout-bridge/dom/imeCaretAnchor";
 import {
@@ -645,6 +646,7 @@ import type { TablePropertiesCommand } from "@stll/folio-core/utils/tableOperati
 import type { Watermark } from "@stll/folio-core/watermark";
 
 import { documentChrome } from "../composables/documentChrome";
+import { withdrawEditorSource } from "../composables/sourceWithdrawal";
 import { useTrackedChangesFromState } from "../composables/trackedChangesInternal";
 import { useColorMode } from "../composables/useColorMode";
 import { useCommentLifecycle } from "../composables/useCommentLifecycle";
@@ -812,10 +814,11 @@ const displayMode = computed(() =>
     ? internalDisplayMode.value
     : reviewDisplayModeToDisplayMode(props.reviewDisplayMode),
 );
+const protectedView = ref(false);
 const readOnlyReason = computed(() =>
   getEditorReadOnlyReason({
     editingMode: editorMode.value,
-    readOnlyProp: props.readOnly,
+    readOnlyProp: props.readOnly || protectedView.value,
     displayMode: displayMode.value,
   }),
 );
@@ -1021,6 +1024,7 @@ const {
   syncCoordinator,
   loadBuffer,
   loadDocument,
+  loadCancelled,
   save: saveDocument,
   getDocument,
   readDocument,
@@ -1051,6 +1055,9 @@ const {
   editorMode,
   author: () => props.author,
   password: () => props.password,
+  get requestPassword() {
+    return props.requestPassword;
+  },
   pageRenderer: () => props.pageRenderer,
   openingPreview: () => props.onOpeningPreview,
   markupView: displayMode,
@@ -1181,6 +1188,7 @@ const showLoadingIndicator = computed(
   () =>
     !isReady.value &&
     hasDocumentInput.value &&
+    !loadCancelled.value &&
     !(
       props.preserveDocumentWhileLoading === true &&
       hasRenderedDocumentOnce.value
@@ -1924,11 +1932,19 @@ function handleTablePropertiesApply(properties: TablePropertiesCommand): void {
 
 // ---- Loading + lifecycle -------------------------------------------------
 const sidebarAutoOpenedRef = ref(false);
+watch(
+  modelDocument,
+  (model) => {
+    protectedView.value = model !== null && isProtectedDocument(model);
+  },
+  { flush: "sync" },
+);
 useDocumentLifecycle({
   documentBuffer: () => props.documentBuffer ?? null,
   document: () => props.document ?? null,
   loadDocumentBuffer: loadBuffer,
   loadDocument,
+  withdrawSource: (source) => withdrawEditorSource(editor, source),
   sidebarAutoOpenedRef,
 });
 

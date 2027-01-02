@@ -509,6 +509,18 @@
     "numberedList": "Lista numerowana",
     "parseError": "Nie udało się przetworzyć dokumentu. Może być uszkodzony lub w nieobsługiwanym formacie.",
     "parseErrorTitle": "Nie można przeanalizować dokumentu",
+    "passwordDialog": {
+      "DOCX_DECRYPTION_FAILED": "Nie można odczytać chronionego pliku. Poproś nadawcę o kolejną kopię.",
+      "DOCX_ENCRYPTION_RESOURCE_LIMIT": "Plik przekracza limity otwierania chronionych dokumentów. Otwórz plik w programie Word.",
+      "DOCX_ENCRYPTION_TIME_LIMIT": "Otwieranie trwało zbyt długo. Wpisz hasło, aby spróbować ponownie.",
+      "DOCX_ENCRYPTION_UNSUPPORTED": "Ten rodzaj ochrony hasłem nie jest obsługiwany. Otwórz plik w programie Word.",
+      "DOCX_LEGACY_FORMAT": "To starszy format pliku. Otwórz plik w programie Word.",
+      "DOCX_PASSWORD_INVALID": "Nieprawidłowe hasło. Spróbuj ponownie.",
+      "DOCX_PASSWORD_REQUIRED": "Możesz kopiować, wyszukiwać i drukować, ale nie możesz edytować ani zapisywać dokumentu.",
+      "cancelled": "Nie otwarto dokumentu.",
+      "password": "Hasło",
+      "title": "Otwórz do odczytu"
+    },
     "paste": "Wklej",
     "pasteUnformatted": "Wklej bez formatowania",
     "previousChange": "Poprzednia zmiana",

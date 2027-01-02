@@ -509,6 +509,18 @@
     "numberedList": "Nummerierte Liste",
     "parseError": "Das Dokument konnte nicht verarbeitet werden. Möglicherweise ist es beschädigt oder liegt in einem nicht unterstützten Format vor.",
     "parseErrorTitle": "Dokument kann nicht analysiert werden",
+    "passwordDialog": {
+      "DOCX_DECRYPTION_FAILED": "Die geschützte Datei konnte nicht gelesen werden. Bitten Sie den Absender um eine neue Kopie.",
+      "DOCX_ENCRYPTION_RESOURCE_LIMIT": "Diese Datei überschreitet die Grenzwerte für das Öffnen geschützter Dokumente. Öffnen Sie die Datei stattdessen in Word.",
+      "DOCX_ENCRYPTION_TIME_LIMIT": "Das Öffnen hat zu lange gedauert. Geben Sie das Passwort erneut ein.",
+      "DOCX_ENCRYPTION_UNSUPPORTED": "Diese Art des Passwortschutzes wird nicht unterstützt. Öffnen Sie die Datei stattdessen in Word.",
+      "DOCX_LEGACY_FORMAT": "Diese Datei hat ein älteres Format. Öffnen Sie die Datei stattdessen in Word.",
+      "DOCX_PASSWORD_INVALID": "Falsches Passwort. Versuchen Sie es erneut.",
+      "DOCX_PASSWORD_REQUIRED": "Sie können Text kopieren, suchen und drucken. Sie können das Dokument weder bearbeiten noch speichern.",
+      "cancelled": "Dokument nicht geöffnet.",
+      "password": "Passwort",
+      "title": "Zum Lesen öffnen"
+    },
     "paste": "Einfügen",
     "pasteUnformatted": "Ohne Formatierung einfügen",
     "previousChange": "Vorherige Änderung",

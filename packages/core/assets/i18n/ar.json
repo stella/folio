@@ -509,6 +509,18 @@
     "numberedList": "قائمة مرقّمة",
     "parseError": "تعذّر تحليل المستند. قد يكون تالفًا أو بتنسيق غير مدعوم.",
     "parseErrorTitle": "تعذر تحليل المستند",
+    "passwordDialog": {
+      "DOCX_DECRYPTION_FAILED": "تعذرت قراءة الملف المحمي. اطلب نسخة أخرى من المرسل.",
+      "DOCX_ENCRYPTION_RESOURCE_LIMIT": "يتجاوز هذا الملف حدود فتح المستندات المحمية. افتح الملف في Word بدلاً من ذلك.",
+      "DOCX_ENCRYPTION_TIME_LIMIT": "استغرق الفتح وقتًا طويلاً. أدخل كلمة المرور للمحاولة مرة أخرى.",
+      "DOCX_ENCRYPTION_UNSUPPORTED": "هذا النوع من الحماية بكلمة مرور غير مدعوم. افتح الملف في Word بدلاً من ذلك.",
+      "DOCX_LEGACY_FORMAT": "هذا تنسيق ملف قديم. افتح الملف في Word بدلاً من ذلك.",
+      "DOCX_PASSWORD_INVALID": "كلمة المرور غير صحيحة. حاول مرة أخرى.",
+      "DOCX_PASSWORD_REQUIRED": "يمكنك نسخ النص والبحث والطباعة، لكن لا يمكنك تعديل هذا المستند أو حفظه.",
+      "cancelled": "لم يُفتح المستند.",
+      "password": "كلمة المرور",
+      "title": "فتح للقراءة"
+    },
     "paste": "لصق",
     "pasteUnformatted": "لصق بدون تنسيق",
     "previousChange": "التغيير السابق",
