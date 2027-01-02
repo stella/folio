@@ -144,6 +144,7 @@ export const holdPrintFrame = async (page: Page): Promise<void> => {
       frame.style.cssText =
         "position:fixed;inset:0;width:100vw;height:100vh;border:0;background:white;z-index:2147483647";
       frame.dataset["printed"] = "true";
+      globalThis.dispatchEvent(new Event("beforeprint"));
     };
   });
 };

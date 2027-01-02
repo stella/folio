@@ -67,6 +67,7 @@ test("a reply through the ref takes a fresh id from the session under its parent
           focus: unused,
           getDocument: editor.getDocument,
           readDocumentModel: editor.readDocumentModel,
+          preparePrint: editor.preparePrint,
           getActiveView: () => editor.editorView.value,
           openHeaderFooter: unused,
           closeNoteStory: unused,

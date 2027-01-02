@@ -1,0 +1,35 @@
+import { survivingComments } from "@stll/docx-core/ops";
+
+import { revisionIdsIn } from "../ai-edits/read";
+import type { DisplayMode } from "../managers/EditorModeManager";
+import { readModel, type ReadonlyDocument } from "../types/documentModel";
+
+export type ReviewState = {
+  /** The view of the tracked changes on screen. */
+  view: DisplayMode;
+  /** Whether a tracked change stands in the body, a header, a footer or a note. */
+  changes: boolean;
+  /** Whether a comment stands beside a passage that is still there. */
+  comments: boolean;
+};
+
+/** What of a review the document holds, whatever the view shows of it. */
+export const readReviewState = (
+  model: ReadonlyDocument,
+  view: DisplayMode,
+): ReviewState => {
+  const document = readModel(model);
+  const { package: parts } = document;
+  const stories = [
+    parts.document,
+    parts.headers,
+    parts.footers,
+    parts.footnotes,
+    parts.endnotes,
+  ];
+  return {
+    view,
+    changes: revisionIdsIn(stories).size > 0,
+    comments: survivingComments(document).length > 0,
+  };
+};

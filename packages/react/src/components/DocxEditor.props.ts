@@ -39,6 +39,8 @@ import type {
   FolioSaveOptions,
   TextPosition,
 } from "@stll/folio-core/controller/folioEditor";
+import type { PreparePrint } from "@stll/folio-core/controller/preparePrint";
+import type { ReviewState } from "@stll/folio-core/controller/readReviewState";
 import type { PageRendererName } from "@stll/folio-core/display-list/editor/pageRenderer";
 import type { DocxCompatibility } from "@stll/folio-core/docx/compatibility";
 import type { FolioSelectiveSaveFlags } from "@stll/folio-core/docx/selectiveSaveFlags";
@@ -644,6 +646,18 @@ export type DocxEditorRef = {
   openPrintPreview: () => void;
   /** Print the document directly */
   print: () => void;
+  /**
+   * Lay the document out in the chosen view and make it ready to print, while
+   * the editor keeps its own view. Call the result's `print` from the reader's
+   * press. Never calls `onPrint`. Resolves to null when the pages, or a font or
+   * picture they need, could not be made ready.
+   */
+  preparePrint: PreparePrint;
+  /**
+   * The view on screen, and whether any part of the document, headers and notes
+   * included, holds tracked changes or comments. Null before a document is open.
+   */
+  getReviewState: () => ReviewState | null;
   /** Open the find dialog, seeded with the current text selection when there is one. */
   openFind: () => void;
   /** Open the replace dialog, seeded with the current text selection when there is one. */

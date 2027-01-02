@@ -53,6 +53,7 @@ import {
   OP_STORIES,
 } from "@stll/folio-core/controller/folioEditor";
 import { captureBodyCommentSelection } from "@stll/folio-core/controller/hostActions";
+import { readReviewState } from "@stll/folio-core/controller/readReviewState";
 import {
   bindRefWithViewPolicy,
   DOCX_EDITOR_REF_NO_VIEW_KEYS,
@@ -174,6 +175,7 @@ export type UseDocxEditorRefApiOptions = {
   getDocument: () => Document | null;
   /** The session's own document in a canonical session, without a copy; otherwise null. */
   readDocumentModel: () => ReadonlyDocument | null;
+  preparePrint: DocxEditorRef["preparePrint"];
   getActiveView: () => EditorView | null;
   getActiveCanonicalStory?: () => OpStory;
   openHeaderFooter: DocxEditorRef["openHeaderFooter"];
@@ -340,6 +342,7 @@ export function useDocxEditorRefApi(opts: UseDocxEditorRefApiOptions): {
         getEditor: () => opts.editor,
         getDocument: () => opts.editor.getDocument(),
         readDocumentModel: opts.readDocumentModel,
+        preparePrint: opts.preparePrint,
         getState: () => opts.editor.getState(),
         getView: () => opts.editor.getView(),
         getActiveView: opts.getActiveView,
@@ -502,6 +505,13 @@ export function useDocxEditorRefApi(opts: UseDocxEditorRefApiOptions): {
     scrollToParaId,
     openPrintPreview: () => print(),
     print,
+    preparePrint: opts.preparePrint,
+    getReviewState: () => {
+      const model = opts.readDocumentModel();
+      return (
+        model && readReviewState(model, opts.markupView?.value ?? "all-markup")
+      );
+    },
     openFind: () => opts.openFindReplace(),
     find: opts.search.find,
     findNext: opts.search.findNext,

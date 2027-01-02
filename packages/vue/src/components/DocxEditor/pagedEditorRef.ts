@@ -3,6 +3,7 @@ import type { EditorView } from "prosemirror-view";
 
 import type { FolioEditor } from "@stll/folio-core/controller/folioEditor";
 import type { HeaderFooterEditorManager } from "@stll/folio-core/controller/headerFooterEditorManager";
+import type { PreparePrint } from "@stll/folio-core/controller/preparePrint";
 import type { Layout } from "@stll/folio-core/layout-engine";
 import type { BlockRect } from "@stll/folio-core/paged-layout/blockGeometry";
 import type { ScrollToParaIdOptions } from "@stll/folio-core/paged-layout/paragraphFlash";
@@ -35,6 +36,8 @@ export type PagedEditorRef = {
    * session's own document (read it, never write it); otherwise null.
    */
   readDocumentModel: () => ReadonlyDocument | null;
+  /** Backs `DocxEditorRef.preparePrint`. */
+  preparePrint: PreparePrint;
   /** Get the ProseMirror EditorState. */
   getState: () => EditorState | null;
   /** Get the ProseMirror EditorView. */
