@@ -265,6 +265,59 @@ for (const host of HOSTS) {
     expect(await printCount(page)).toBe(2);
   });
 
+  test(`the caret is back in the text after a print, a refusal or an error [${host.name}]`, async ({
+    page,
+  }) => {
+    await open(page, host, REVIEWED);
+    const prepared = await prepare(page, {
+      view: "no-markup",
+      comments: false,
+    });
+    const text = page.locator(".layout-page").first();
+    await text.getByText("START").first().click();
+    await page.keyboard.press("Home");
+    const endDialog = () =>
+      page
+        .locator(PRINT_FRAME)
+        .evaluate((frame: HTMLIFrameElement) =>
+          frame.contentWindow?.dispatchEvent(new Event("afterprint")),
+        );
+
+    expect(await prepared.print()).toBe("opened");
+    await endDialog();
+    await page.keyboard.type("one");
+    await expect(text).toContainText("oneSTART");
+
+    await page.evaluate(() => {
+      globalThis.__prints.refuse = true;
+    });
+    expect(await prepared.print()).toBe("not-seen-to-open");
+    await page.keyboard.type("two");
+    await expect(text).toContainText("onetwoSTART");
+
+    await page.evaluate(() => {
+      globalThis.__prints.fail = true;
+    });
+    await expect(prepared.print()).rejects.toThrow("Printing is not available");
+    await page.keyboard.type("six");
+    await expect(text).toContainText("onetwosixSTART");
+
+    // Somebody who moved on meanwhile keeps the place they chose.
+    await page.evaluate(() => {
+      globalThis.__prints.fail = false;
+      globalThis.__prints.refuse = false;
+    });
+    expect(await prepared.print()).toBe("opened");
+    await page.evaluate(() => {
+      const field = document.createElement("input");
+      field.id = "elsewhere";
+      document.body.append(field);
+      field.focus();
+    });
+    await endDialog();
+    await expect(page.locator("#elsewhere")).toBeFocused();
+  });
+
   test(`a print that cannot be made ready leaves nothing behind [${host.name}]`, async ({
     page,
   }) => {
