@@ -51,7 +51,7 @@
   },
   "dependencies": {
     "@modelcontextprotocol/server": "2.6.0",
-    "@stll/agent-input": "0.8.0",
+    "@stll/agent-input": "0.8.1",
     "@stll/docx-core": "workspace:^",
     "@stll/folio-agents": "workspace:^",
     "@stll/folio-core": "workspace:^",
