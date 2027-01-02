@@ -1,5 +1,16 @@
 # @stll/folio-vue
 
+## 0.52.0
+
+### Minor Changes
+
+- [#5160](https://github.com/stella/folio/pull/5160) [`19b75f1`](https://github.com/stella/folio/commit/19b75f1001fbd1874d808c1ce86366031a6212ff) Thanks [@jan-kubica](https://github.com/jan-kubica)! - React and Vue can open password-protected DOCX files read-only with a custom `requestPassword` callback. Changing the `password` prop alone preserves edits to open React documents. React now prompts for a password by default, so hosts that open a password window from `onError` should move that prompt to `requestPassword` to avoid two dialogs.
+
+### Patch Changes
+
+- Updated dependencies [[`19b75f1`](https://github.com/stella/folio/commit/19b75f1001fbd1874d808c1ce86366031a6212ff), [`5dd6ec1`](https://github.com/stella/folio/commit/5dd6ec1d27fa4f17fcb6d3d32d868fc50ec85762)]:
+  - @stll/folio-core@0.113.0
+
 ## 0.51.0
 
 ### Minor Changes
