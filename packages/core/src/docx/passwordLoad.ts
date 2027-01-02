@@ -66,7 +66,7 @@ export class PasswordLoad {
             return opened;
           }
         }
-        if (reason !== "timeout" && latest !== options.password) {
+        if (latest !== options.password) {
           options.password = latest;
           continue;
         }
