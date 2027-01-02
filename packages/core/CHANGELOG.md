@@ -1,5 +1,49 @@
 # @stll/folio-core
 
+## 0.112.0
+
+### Minor Changes
+
+- [#5223](https://github.com/stella/folio/pull/5223) [`51cf845`](https://github.com/stella/folio/commit/51cf84587669ec18e93f32d60a4cbdd5a6072ef1) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Print the margin line of tracked changes, and paint it beside changed table cells. The line stands in the left margin of the page on screen and on paper, in All Markup and Simple Markup, and stays on the sheet beside a narrow margin. It is an element (`.layout-review-bar`) painted by folio-core; the custom properties `--folio-review-bar-offset` and `--folio-review-bar-color` are gone.
+
+- [#5224](https://github.com/stella/folio/pull/5224) [`3b6e140`](https://github.com/stella/folio/commit/3b6e140c9d48ef774ad8ee4b0dac6d4ae5684eec) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Print a document in another view of its tracked changes than the one on screen. `preparePrint({ view, comments })` on the editor ref lays the document out in that view and makes the print ready while the editor stays as it is; its result prints from the reader's press and answers `opened`, or `not-seen-to-open` when the browser did not announce the print. `getReviewState()` names the view on screen and whether any part of the document holds tracked changes or comments. A print now also has the character shading of lines with an exact height on pages not shown yet, no longer paints selected table cells as selected, and no longer waits for a font that does not arrive.
+
+### Patch Changes
+
+- [#5226](https://github.com/stella/folio/pull/5226) [`832dd06`](https://github.com/stella/folio/commit/832dd06e9f46e25baac5e1138f80254c138d7832) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep the caret after printing: when the browser's print ends, is not opened or fails, the focus returns to where it was, unless the reader moved on meanwhile.
+
+- [#5206](https://github.com/stella/folio/pull/5206) [`f368019`](https://github.com/stella/folio/commit/f36801905b084443a90a6333d652cf50c56cc28f) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Apply suggested insertions beside a deleted last paragraph when the batch also adds a block after it.
+
+- [#5199](https://github.com/stella/folio/pull/5199) [`dfd0381`](https://github.com/stella/folio/commit/dfd03816c4c7e5542374ea49e64f4c355107fdac) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep suggested paragraphs in request order when the same batch first deletes the paragraph that follows them.
+
+- [#5212](https://github.com/stella/folio/pull/5212) [`6f0cf17`](https://github.com/stella/folio/commit/6f0cf17c8794ce396b772c9b3144dfbc71827433) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Write adjacent text with the same formatting in an HTML table cell as one element in Markdown export.
+
+- [#5228](https://github.com/stella/folio/pull/5228) [`30a1810`](https://github.com/stella/folio/commit/30a18108d21e80ef733e03978c264fe7132fead8) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Place a passage highlight on the drawn text, show a whole paragraph as one even box, and clear it when another document is loaded.
+
+- [#5213](https://github.com/stella/folio/pull/5213) [`640115c`](https://github.com/stella/folio/commit/640115cd3352f13a4a0feee4f0766130d55db289) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Place the caret, selection and clicks beside a field by the width of its result.
+
+- [#5215](https://github.com/stella/folio/pull/5215) [`d519305`](https://github.com/stella/folio/commit/d5193051a840ec4d42d26d992282f2139560dba2) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep the original editor container as the boundary in `isFocusOutside` when climbing across shadow roots so slotted light-DOM fields count as outside.
+
+- [#5214](https://github.com/stella/folio/pull/5214) [`a454e30`](https://github.com/stella/folio/commit/a454e30158097df4afdce2bcb9fb4681d71a7ff1) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Apply hidden formatting to field results as to text.
+
+- [#5207](https://github.com/stella/folio/pull/5207) [`58cf765`](https://github.com/stella/folio/commit/58cf76528d44264b1933959a6de8bdc2655c3bd0) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep focus in a search field opened from the keyboard.
+
+- [#5218](https://github.com/stella/folio/pull/5218) [`fa3f825`](https://github.com/stella/folio/commit/fa3f8256a1eebdda8daf39af4fd25de93f830f4d) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep a hyperlink intact when rejecting an insertion made between its runs before rejecting a later deletion across it.
+
+- [#5210](https://github.com/stella/folio/pull/5210) [`5c0f418`](https://github.com/stella/folio/commit/5c0f4185b2b4450effe3f040ee5bcd615cc8f09b) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep bookmarks and move boundaries at the same hyperlink edges when rejecting revisions together or separately.
+
+  All editors of a shared room and the room itself have to run the same version. Save a room that has stored history to a new base document before the update: an undo recorded before it may not replay, and such a room is then refused with `restoreFailed`, its records left as they are.
+
+- [#5222](https://github.com/stella/folio/pull/5222) [`92d1a50`](https://github.com/stella/folio/commit/92d1a50f2712f24a8e8bcb9eb23f7eb6d321b9b8) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep a hyperlink intact when an insertion under a later deletion is accepted or holds another deletion.
+
+- [#5216](https://github.com/stella/folio/pull/5216) [`658bd33`](https://github.com/stella/folio/commit/658bd336df175221faf9b67367a68f19dcc10eb8) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Allow staggered single-line table rows containing nested tables to split across pages when their footnotes exceed the page height.
+
+- [#5215](https://github.com/stella/folio/pull/5215) [`d519305`](https://github.com/stella/folio/commit/d5193051a840ec4d42d26d992282f2139560dba2) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Close toolbar menus on Escape and return focus to the document when opened by mouse or to the trigger button when opened by keyboard.
+
+- [#5213](https://github.com/stella/folio/pull/5213) [`640115c`](https://github.com/stella/folio/commit/640115cd3352f13a4a0feee4f0766130d55db289) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep Home and End on the painted line when a previewed template value wraps across lines.
+- Updated dependencies [[`fa3f825`](https://github.com/stella/folio/commit/fa3f8256a1eebdda8daf39af4fd25de93f830f4d), [`5c0f418`](https://github.com/stella/folio/commit/5c0f4185b2b4450effe3f040ee5bcd615cc8f09b), [`92d1a50`](https://github.com/stella/folio/commit/92d1a50f2712f24a8e8bcb9eb23f7eb6d321b9b8), [`df6673a`](https://github.com/stella/folio/commit/df6673ab14532a3f172550cbdc639e1a90266190)]:
+  - @stll/docx-core@0.68.1
+
 ## 0.111.1
 
 ### Patch Changes

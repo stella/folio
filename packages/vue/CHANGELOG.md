@@ -1,5 +1,27 @@
 # @stll/folio-vue
 
+## 0.51.0
+
+### Minor Changes
+
+- [#5223](https://github.com/stella/folio/pull/5223) [`51cf845`](https://github.com/stella/folio/commit/51cf84587669ec18e93f32d60a4cbdd5a6072ef1) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Print the margin line of tracked changes, and paint it beside changed table cells. The line stands in the left margin of the page on screen and on paper, in All Markup and Simple Markup, and stays on the sheet beside a narrow margin. It is an element (`.layout-review-bar`) painted by folio-core; the custom properties `--folio-review-bar-offset` and `--folio-review-bar-color` are gone.
+
+- [#5224](https://github.com/stella/folio/pull/5224) [`3b6e140`](https://github.com/stella/folio/commit/3b6e140c9d48ef774ad8ee4b0dac6d4ae5684eec) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Print a document in another view of its tracked changes than the one on screen. `preparePrint({ view, comments })` on the editor ref lays the document out in that view and makes the print ready while the editor stays as it is; its result prints from the reader's press and answers `opened`, or `not-seen-to-open` when the browser did not announce the print. `getReviewState()` names the view on screen and whether any part of the document holds tracked changes or comments. A print now also has the character shading of lines with an exact height on pages not shown yet, no longer paints selected table cells as selected, and no longer waits for a font that does not arrive.
+
+### Patch Changes
+
+- [#5226](https://github.com/stella/folio/pull/5226) [`832dd06`](https://github.com/stella/folio/commit/832dd06e9f46e25baac5e1138f80254c138d7832) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep the caret after printing: when the browser's print ends, is not opened or fails, the focus returns to where it was, unless the reader moved on meanwhile.
+
+- [#5228](https://github.com/stella/folio/pull/5228) [`30a1810`](https://github.com/stella/folio/commit/30a18108d21e80ef733e03978c264fe7132fead8) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Place a passage highlight on the drawn text, show a whole paragraph as one even box, and clear it when another document is loaded.
+
+- [#5215](https://github.com/stella/folio/pull/5215) [`d519305`](https://github.com/stella/folio/commit/d5193051a840ec4d42d26d992282f2139560dba2) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Focus and select the find/replace search field immediately on every open or re-open without a timer delay.
+
+- [#5207](https://github.com/stella/folio/pull/5207) [`58cf765`](https://github.com/stella/folio/commit/58cf76528d44264b1933959a6de8bdc2655c3bd0) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep focus in a search field opened from the keyboard.
+
+- [#5215](https://github.com/stella/folio/pull/5215) [`d519305`](https://github.com/stella/folio/commit/d5193051a840ec4d42d26d992282f2139560dba2) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Close toolbar menus on Escape and return focus to the document when opened by mouse or to the trigger button when opened by keyboard.
+- Updated dependencies [[`832dd06`](https://github.com/stella/folio/commit/832dd06e9f46e25baac5e1138f80254c138d7832), [`f368019`](https://github.com/stella/folio/commit/f36801905b084443a90a6333d652cf50c56cc28f), [`dfd0381`](https://github.com/stella/folio/commit/dfd03816c4c7e5542374ea49e64f4c355107fdac), [`6f0cf17`](https://github.com/stella/folio/commit/6f0cf17c8794ce396b772c9b3144dfbc71827433), [`30a1810`](https://github.com/stella/folio/commit/30a18108d21e80ef733e03978c264fe7132fead8), [`640115c`](https://github.com/stella/folio/commit/640115cd3352f13a4a0feee4f0766130d55db289), [`d519305`](https://github.com/stella/folio/commit/d5193051a840ec4d42d26d992282f2139560dba2), [`a454e30`](https://github.com/stella/folio/commit/a454e30158097df4afdce2bcb9fb4681d71a7ff1), [`58cf765`](https://github.com/stella/folio/commit/58cf76528d44264b1933959a6de8bdc2655c3bd0), [`fa3f825`](https://github.com/stella/folio/commit/fa3f8256a1eebdda8daf39af4fd25de93f830f4d), [`5c0f418`](https://github.com/stella/folio/commit/5c0f4185b2b4450effe3f040ee5bcd615cc8f09b), [`51cf845`](https://github.com/stella/folio/commit/51cf84587669ec18e93f32d60a4cbdd5a6072ef1), [`92d1a50`](https://github.com/stella/folio/commit/92d1a50f2712f24a8e8bcb9eb23f7eb6d321b9b8), [`3b6e140`](https://github.com/stella/folio/commit/3b6e140c9d48ef774ad8ee4b0dac6d4ae5684eec), [`658bd33`](https://github.com/stella/folio/commit/658bd336df175221faf9b67367a68f19dcc10eb8), [`d519305`](https://github.com/stella/folio/commit/d5193051a840ec4d42d26d992282f2139560dba2), [`640115c`](https://github.com/stella/folio/commit/640115cd3352f13a4a0feee4f0766130d55db289)]:
+  - @stll/folio-core@0.112.0
+
 ## 0.50.3
 
 ### Patch Changes
