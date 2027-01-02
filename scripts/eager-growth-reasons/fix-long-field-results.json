@@ -1,0 +1,4 @@
+{
+  "reason": "A field's result is broken into lines with the words around it, and each line paints its own piece of it. Measuring and painting the first page need this when a document opens.",
+  "react": { "gzip": 1525 }
+}

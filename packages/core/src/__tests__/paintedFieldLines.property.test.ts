@@ -26,6 +26,7 @@ import type { DisplayGlyphRun, DisplayPrimitive } from "../display-list/types";
 import { findCollapsedLineEdgeCaretTarget } from "../layout-bridge/dom/clickToPositionDom";
 import { layoutDocument } from "../layout-engine";
 import { installFixedWidthProvider } from "../layout-engine/measure/__tests__/fixedWidthProvider";
+import { preloadHyphenationDictionaries } from "../layout-engine/measure/hyphenationPreload";
 import {
   measureParagraph,
   NO_FIELD_VALUES,
@@ -40,12 +41,17 @@ import type {
   TextRun,
 } from "../layout-engine/types";
 import { testPageFields } from "../layout-painter/__tests__/testPageFields";
-import { renderLine } from "../layout-painter/renderParagraph";
+import {
+  renderLine,
+  renderParagraphFragment,
+} from "../layout-painter/renderParagraph";
 import { paintLineGrid } from "./paintLineGrid";
 
 let releaseDom = () => {};
-beforeAll(() => {
+beforeAll(async () => {
   releaseDom = acquireHarnessDom();
+  const loaded = await preloadHyphenationDictionaries(["en-US"]);
+  if (loaded.isErr()) panic("The hyphenation dictionary loads.");
 });
 afterAll(() => releaseDom());
 beforeEach(() => installFixedWidthProvider());
@@ -126,17 +132,40 @@ const paragraph = (
   };
 };
 
+/** The same paragraph where automatic hyphenation cuts its words. */
+const hyphenated = ({ block, fieldValues }: Paragraph): Paragraph => ({
+  block: {
+    ...block,
+    attrs: { ...block.attrs, automaticHyphenation: { enabled: true } },
+    runs: block.runs.map((run) =>
+      run.kind === "text" || run.kind === "field"
+        ? { ...run, language: { val: "en-US" } }
+        : run,
+    ),
+  },
+  fieldValues,
+});
+
 const measured = (
   { block, fieldValues }: Paragraph,
   width: number,
 ): ParagraphMeasure => measureParagraph(block, width, { fieldValues });
 
-/** A line's markup without the places in the document its runs stand for. */
-const markupOf = (line: HTMLElement): string =>
-  line.outerHTML.replaceAll(
+/**
+ * A line's markup without the places in the document its runs stand for, and
+ * without the empty run text leaves where a line starts at a run's very end.
+ */
+const markupOf = (line: HTMLElement): string => {
+  const shown = document.createElement("div");
+  shown.innerHTML = line.outerHTML;
+  for (const span of shown.querySelectorAll("span.layout-run-text")) {
+    if (span.textContent === "") span.remove();
+  }
+  return shown.innerHTML.replaceAll(
     / data-(?:pm-start|pm-end|shown-end|decoration-text-offset)="[^"]*"/gu,
     "",
   );
+};
 
 /** What the page painter puts on each line. */
 const pageLines = (shown: Paragraph, width: number) => {
@@ -161,7 +190,7 @@ const pageLines = (shown: Paragraph, width: number) => {
     );
     const spans = Array.from(
       element.querySelectorAll<HTMLElement>("span.layout-run-text"),
-    );
+    ).filter(({ textContent }) => textContent !== "");
     return {
       markup: markupOf(element),
       width: line.width,
@@ -473,6 +502,44 @@ test.each(PLACED_ALIKE)(
   },
 );
 
+test("a field's word cut at a line's end shows its hyphen", () => {
+  const parts = [text("ab "), field("hyphenation", "raised"), text(" cd")];
+  const width = 11 * CHAR;
+  const linesOf = (as: "authored" | "text") =>
+    pageLines(hyphenated(paragraph(parts, "left", as)), width);
+  const lines = linesOf("authored");
+  expect(lines[0]?.runs.at(-1)?.text).toBe("-");
+  expect(lines).toEqual(linesOf("text"));
+});
+
+test("a shown address a field spreads over lines keeps its direction", () => {
+  const address = "https://example.test/a-path-that-wraps";
+  const width = 20 * CHAR;
+  const directions = (as: "authored" | "text") => {
+    const shown = paragraph([field(address, "linked")], "right", as);
+    const block = { ...shown.block, attrs: { bidi: true } };
+    const measure = measured({ ...shown, block }, width);
+    const element = renderParagraphFragment(
+      {
+        kind: "paragraph",
+        blockId: block.id,
+        x: 0,
+        y: 0,
+        width,
+        height: measure.totalHeight,
+        fromLine: 0,
+        toLine: measure.lines.length,
+      },
+      block,
+      measure,
+      { ...testPageFields(), section: "body" },
+    );
+    return Array.from(element.querySelectorAll("a")).map(({ dir }) => dir);
+  };
+  expect(directions("authored")).toEqual(["ltr", "ltr"]);
+  expect(directions("text")).toEqual(["ltr", "ltr"]);
+});
+
 test.each([
   ["the saved result", "123", "123", 0],
   ["another first character", " 123", "123", undefined],
@@ -534,6 +601,8 @@ const words: fc.Arbitrary<Part> = fc.record({
         "word",
         "longer",
         "bar baz",
+        "hyphenation",
+        "information",
         "中文",
         "1",
       ),
@@ -560,12 +629,17 @@ test(
         fc.array(part, { minLength: 1, maxLength: 6 }),
         fc.constantFrom(...ALIGNMENTS),
         fc.integer({ min: 5, max: 40 }),
-        (parts, alignment, columns) => {
+        fc.boolean(),
+        (parts, alignment, columns, hyphenates) => {
           // A paragraph that shows nothing keeps its fields' own boxes.
           fc.pre(parts.some((shown) => shown.text.trim() !== ""));
           const width = columns * CHAR;
-          const authored = paragraph(parts, alignment, "authored");
-          const plain = paragraph(parts, alignment, "text");
+          const shownAs = (as: "authored" | "text") => {
+            const shown = paragraph(parts, alignment, as);
+            return hyphenates ? hyphenated(shown) : shown;
+          };
+          const authored = shownAs("authored");
+          const plain = shownAs("text");
           expect(displayLines(authored, width)).toEqual(
             displayLines(plain, width),
           );
@@ -579,7 +653,8 @@ test(
                 (format !== undefined &&
                   (format === "raised" || SHOWS_EDGE_SPACES.has(format))),
             ) ||
-            alignment === "justify"
+            alignment === "justify" ||
+            hyphenates
           )
             return;
           const { lines } = measured(authored, width);

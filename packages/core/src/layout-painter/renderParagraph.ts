@@ -3834,11 +3834,19 @@ export function renderLine(
   }
 
   if (line.discretionaryHyphen) {
-    const sourceRun = block.runs[line.discretionaryHyphen.runIndex];
+    const { runIndex } = line.discretionaryHyphen;
+    const cutRun = block.runs[runIndex];
+    const sourceRun =
+      cutRun && fieldAsText(cutRun, line.fieldText?.get(runIndex));
     if (sourceRun && isTextRun(sourceRun)) {
-      const hyphenRun = { ...sourceRun, text: "-" };
-      Reflect.deleteProperty(hyphenRun, "pmStart");
-      Reflect.deleteProperty(hyphenRun, "pmEnd");
+      // The hyphen stands for no place in the document.
+      const {
+        pmStart: _pmStart,
+        pmEnd: _pmEnd,
+        shownEnd: _shownEnd,
+        ...format
+      }: PreviewTextRun = sourceRun;
+      const hyphenRun: PreviewTextRun = { ...format, text: "-" };
       const hyphenEl = renderTextRun(hyphenRun, doc);
       hyphenEl.dataset["discretionaryHyphen"] = "true";
       lineEl.append(hyphenEl);
@@ -4173,7 +4181,9 @@ export function renderParagraphFragment(
   const renderedInlineImageKeys =
     options.renderedInlineImageKeys ?? new Set<string>();
   const leftToRightDisplayedUrlHyperlinks = isRtl
-    ? collectLeftToRightDisplayedUrlHyperlinks(block.runs)
+    ? collectLeftToRightDisplayedUrlHyperlinks(
+        measure.lines.flatMap((line) => sliceRunsForLine(block, line)),
+      )
     : undefined;
 
   for (let i = 0; i < lines.length; i++) {
