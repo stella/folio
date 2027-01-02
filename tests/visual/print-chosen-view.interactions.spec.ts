@@ -217,12 +217,12 @@ for (const host of HOSTS) {
     await page.evaluate(() => {
       globalThis.__prints.refuse = true;
     });
-    expect(await prepared.print()).toBe(false);
+    expect(await prepared.print()).toBe("not-seen-to-open");
     await expect(page.locator(PRINT_FRAME)).toHaveAttribute("inert");
     await page.evaluate(() => {
       globalThis.__prints.refuse = false;
     });
-    expect(await prepared.printTwice()).toEqual([true, true]);
+    expect(await prepared.printTwice()).toEqual(["opened", "opened"]);
     expect(await printCount(page)).toBe(1);
     const closeDialog = () =>
       page
@@ -234,11 +234,11 @@ for (const host of HOSTS) {
     await expect(page.locator(PRINT_FRAME)).toHaveCount(0);
 
     // The pages are gone by now: another press makes them ready anew.
-    expect(await prepared.print()).toBe(true);
+    expect(await prepared.print()).toBe("opened");
     expect(await printCount(page)).toBe(2);
     await closeDialog();
     await prepared.dispose();
-    expect(await prepared.print()).toBe(false);
+    expect(await prepared.print()).toBe("not-seen-to-open");
     await expect(page.locator(PRINT_FRAME)).toHaveCount(0);
     expect(await printCount(page)).toBe(2);
   });
@@ -291,7 +291,7 @@ for (const host of HOSTS) {
     await expect(paper(page).locator(".layout-page").first()).toContainText(
       "NEWER START",
     );
-    expect(await printing).toBe(true);
+    expect(await printing).toBe("opened");
     expect(await printCount(page)).toBe(2);
     await expect(page.locator(PRINT_FRAME)).toHaveCount(1);
   });

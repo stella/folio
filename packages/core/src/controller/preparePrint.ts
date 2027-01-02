@@ -13,6 +13,7 @@ import {
   capturePrintPages,
   openPrintFrame,
   type PrintFrame,
+  type PrintOutcome,
 } from "../layout-painter/printPages";
 import { releasePages } from "../layout-painter/renderPage";
 import type { DisplayMode } from "../managers/EditorModeManager";
@@ -30,11 +31,10 @@ export type PrintChoice = {
 
 export type PreparedPrint = {
   /**
-   * Opens the browser's print, at once unless the document changed since. Resolves
-   * to whether it opened; when it did not, the same print can be tried again.
-   * Pressing again while it works prints once.
+   * Opens the browser's print, at once unless the document changed since. One not
+   * seen to open can be tried again. Pressing again while it works prints once.
    */
-  print: () => Promise<boolean>;
+  print: () => Promise<PrintOutcome>;
   /** Call when the print is no longer wanted. */
   dispose: () => void;
 };
@@ -130,8 +130,8 @@ export const preparePrint = async (
   let built = await build(choice, run);
   if (!built) return null;
   let isDisposed = false;
-  let printing: Promise<boolean> | undefined;
-  const printNow = async () => {
+  let printing: Promise<PrintOutcome> | undefined;
+  const printNow = async (): Promise<PrintOutcome> => {
     const now = readSource(run);
     if (
       !built?.frame.isOpen() ||
@@ -142,11 +142,11 @@ export const preparePrint = async (
       built = await build(choice, run);
       if (isDisposed) built?.frame.close();
     }
-    return !isDisposed && built ? built.frame.print() : false;
+    return !isDisposed && built ? built.frame.print() : "not-seen-to-open";
   };
   return {
     print: () => {
-      if (isDisposed) return Promise.resolve(false);
+      if (isDisposed) return Promise.resolve("not-seen-to-open");
       printing ??= printNow().finally(() => {
         printing = undefined;
       });

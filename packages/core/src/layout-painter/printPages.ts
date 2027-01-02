@@ -70,14 +70,20 @@ export async function printImagesReady(doc: Document) {
   }
 }
 
+/**
+ * What a page can know of a print. A browser that refuses one does not say so,
+ * and one may announce a print late: `not-seen-to-open` is no proof that nothing
+ * was printed.
+ */
+export type PrintOutcome = "opened" | "not-seen-to-open";
+
 export type PrintFrame = {
   /**
    * Calls the browser's print at once, so that a press leading here still counts
-   * as the reader's. Resolves to whether the browser opened it: one that
-   * refuses does not say so, its print only never starts.
+   * as the reader's.
    */
-  print: () => Promise<boolean>;
-  /** False once printed, closed, or left unused after a print that did not open. */
+  print: () => Promise<PrintOutcome>;
+  /** False once printed, closed, or left unused after a print not seen to open. */
   isOpen: () => boolean;
   close: () => void;
 };
@@ -221,15 +227,15 @@ export async function openPrintFrame(
       isOpen: () => frame.isConnected,
       print: () =>
         new Promise((resolve) => {
-          const refused = setTimeout(() => {
+          const unseen = setTimeout(() => {
             frame.inert = true;
-            resolve(false);
+            resolve("not-seen-to-open");
           }, PRINT_START_TIMEOUT_MS);
           view.addEventListener(
             "beforeprint",
             () => {
-              clearTimeout(refused);
-              resolve(true);
+              clearTimeout(unseen);
+              resolve("opened");
             },
             { once: true },
           );
