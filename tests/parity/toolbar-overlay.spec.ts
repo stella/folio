@@ -550,33 +550,30 @@ const readPaint = async (page: Page, clip: Clip, picture: Buffer) => {
 /** Letters on paper step by far more; a blurred line by less. */
 const SOFT_STEP = 12;
 
-/**
- * The cases below judge the blur by a picture. This one tells whether pictures
- * show a blur at all, and whether one that takes its size from a custom
- * property or stands under a mask, as the toolbar's does, is painted too.
- */
-test("a picture of the window shows a blurred backdrop", async ({
-  page,
-}, testInfo) => {
-  const blurs = {
-    plain: "-webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px)",
-    fromProperty:
-      "--size: 16px; -webkit-backdrop-filter: blur(var(--size)); backdrop-filter: blur(var(--size))",
-    masked:
-      "-webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); -webkit-mask-image: linear-gradient(black, black); mask-image: linear-gradient(black, black)",
-  };
-  const styles = Object.values(blurs);
+const PICTURES_WITHOUT_BLUR =
+  "this browser's pictures leave every backdrop blur out, so they cannot judge the toolbar's";
+
+const BACKDROP_BLURS = {
+  plain: "-webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px)",
+  fromProperty:
+    "--size: 16px; -webkit-backdrop-filter: blur(var(--size)); backdrop-filter: blur(var(--size))",
+  masked:
+    "-webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); -webkit-mask-image: linear-gradient(black, black); mask-image: linear-gradient(black, black)",
+} as const;
+
+/** Which ways to blur a striped backdrop a picture of the window shows. */
+const readBlurs = async (page: Page) => {
   await page.setContent(
-    `<body style="margin:0;height:600px;background:repeating-linear-gradient(90deg, black 0 4px, white 4px 8px)">${styles
+    `<body style="margin:0;height:600px;background:repeating-linear-gradient(90deg, black 0 4px, white 4px 8px)">${Object.values(
+      BACKDROP_BLURS,
+    )
       .map(
         (style, at) =>
           `<div style="position:absolute;left:0;top:${at * 200}px;width:800px;height:160px;${style}"></div>`,
       )
       .join("")}</body>`,
   );
-  const picture = await page.screenshot({
-    path: testInfo.outputPath("blurred-backdrops.png"),
-  });
+  const picture = await page.screenshot();
   const isSoft = async (at: number) =>
     (
       await readPaint(
@@ -585,11 +582,22 @@ test("a picture of the window shows a blurred backdrop", async ({
         picture,
       )
     ).sharpestStep < SOFT_STEP;
-  expect({
+  return {
     plain: await isSoft(0),
     fromProperty: await isSoft(1),
     masked: await isSoft(2),
-  }).toEqual({ plain: true, fromProperty: true, masked: true });
+  } satisfies Record<keyof typeof BACKDROP_BLURS, boolean>;
+};
+
+/**
+ * The cases below judge the blur by a picture. This one tells whether pictures
+ * show a blur at all, and whether one that takes its size from a custom
+ * property or stands under a mask, as the toolbar's does, is painted too.
+ */
+test("a picture of the window shows a blurred backdrop", async ({ page }) => {
+  const blurs = await readBlurs(page);
+  test.skip(isWebKit(page) && !blurs.plain, PICTURES_WITHOUT_BLUR);
+  expect(blurs).toEqual({ plain: true, fromProperty: true, masked: true });
 });
 
 const GAP_VIEWS = [
@@ -603,6 +611,10 @@ for (const { name, width, dark, sideways } of GAP_VIEWS) {
   forEachAdapter(
     `the page is only soft shapes between the floating toolbar and the ruler: ${name}`,
     async (adapter, { page }) => {
+      test.skip(
+        isWebKit(page) && !(await readBlurs(page)).plain,
+        PICTURES_WITHOUT_BLUR,
+      );
       await openOverlay(page, adapter);
       await page.setViewportSize({ width, height: 700 });
       await page.evaluate((on) => {
