@@ -1,5 +1,13 @@
 # @stll/folio-agents
 
+## 0.23.12
+
+### Patch Changes
+
+- [#5200](https://github.com/stella/folio/pull/5200) [`d8adae4`](https://github.com/stella/folio/commit/d8adae497720fada1cfa26e72eb7ced2ae67759a) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Describe more exactly how the operations of one batch are ordered.
+- Updated dependencies [[`832dd06`](https://github.com/stella/folio/commit/832dd06e9f46e25baac5e1138f80254c138d7832), [`f368019`](https://github.com/stella/folio/commit/f36801905b084443a90a6333d652cf50c56cc28f), [`dfd0381`](https://github.com/stella/folio/commit/dfd03816c4c7e5542374ea49e64f4c355107fdac), [`6f0cf17`](https://github.com/stella/folio/commit/6f0cf17c8794ce396b772c9b3144dfbc71827433), [`30a1810`](https://github.com/stella/folio/commit/30a18108d21e80ef733e03978c264fe7132fead8), [`640115c`](https://github.com/stella/folio/commit/640115cd3352f13a4a0feee4f0766130d55db289), [`d519305`](https://github.com/stella/folio/commit/d5193051a840ec4d42d26d992282f2139560dba2), [`a454e30`](https://github.com/stella/folio/commit/a454e30158097df4afdce2bcb9fb4681d71a7ff1), [`58cf765`](https://github.com/stella/folio/commit/58cf76528d44264b1933959a6de8bdc2655c3bd0), [`fa3f825`](https://github.com/stella/folio/commit/fa3f8256a1eebdda8daf39af4fd25de93f830f4d), [`5c0f418`](https://github.com/stella/folio/commit/5c0f4185b2b4450effe3f040ee5bcd615cc8f09b), [`51cf845`](https://github.com/stella/folio/commit/51cf84587669ec18e93f32d60a4cbdd5a6072ef1), [`92d1a50`](https://github.com/stella/folio/commit/92d1a50f2712f24a8e8bcb9eb23f7eb6d321b9b8), [`3b6e140`](https://github.com/stella/folio/commit/3b6e140c9d48ef774ad8ee4b0dac6d4ae5684eec), [`658bd33`](https://github.com/stella/folio/commit/658bd336df175221faf9b67367a68f19dcc10eb8), [`d519305`](https://github.com/stella/folio/commit/d5193051a840ec4d42d26d992282f2139560dba2), [`640115c`](https://github.com/stella/folio/commit/640115cd3352f13a4a0feee4f0766130d55db289)]:
+  - @stll/folio-core@0.112.0
+
 ## 0.23.11
 
 ### Patch Changes

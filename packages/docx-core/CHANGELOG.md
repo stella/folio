@@ -1,5 +1,19 @@
 # @stll/docx-core
 
+## 0.68.1
+
+### Patch Changes
+
+- [#5218](https://github.com/stella/folio/pull/5218) [`fa3f825`](https://github.com/stella/folio/commit/fa3f8256a1eebdda8daf39af4fd25de93f830f4d) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep a hyperlink intact when rejecting an insertion made between its runs before rejecting a later deletion across it.
+
+- [#5210](https://github.com/stella/folio/pull/5210) [`5c0f418`](https://github.com/stella/folio/commit/5c0f4185b2b4450effe3f040ee5bcd615cc8f09b) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep bookmarks and move boundaries at the same hyperlink edges when rejecting revisions together or separately.
+
+  All editors of a shared room and the room itself have to run the same version. Save a room that has stored history to a new base document before the update: an undo recorded before it may not replay, and such a room is then refused with `restoreFailed`, its records left as they are.
+
+- [#5222](https://github.com/stella/folio/pull/5222) [`92d1a50`](https://github.com/stella/folio/commit/92d1a50f2712f24a8e8bcb9eb23f7eb6d321b9b8) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep a hyperlink intact when an insertion under a later deletion is accepted or holds another deletion.
+
+- [#5219](https://github.com/stella/folio/pull/5219) [`df6673a`](https://github.com/stella/folio/commit/df6673ab14532a3f172550cbdc639e1a90266190) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Retire comment threads whose anchors are removed by direct or retracted table row deletions.
+
 ## 0.68.0
 
 ### Minor Changes
