@@ -36,6 +36,16 @@ jobs:
       - name: Run editor behavior specs under WebKit
         run: bunx playwright test --project=webkit-parity --workers=1 --reporter=list
 
+      # Before the later runs, which empty the output directory.
+      - name: Keep the pictures of failed behavior specs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: webkit-behavior-failures
+          path: test-results/**/*.png
+          retention-days: 3
+          if-no-files-found: ignore
+
       # The Chromium reference is recorded in this job, on this machine, so the
       # comparison does not mix in machine or font differences. Any failure here
       # or in the WebKit layout step is a harness error and fails the job.
